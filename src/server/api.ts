@@ -1170,7 +1170,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       // be confirmed.
       const idx = indiceSugerencias();
       if (idx) {
-        for (const s of matchPending(db, idx)) {
+        // Describe holds a single person, so a marriage linked there still
+        // has to count for the other spouse.
+        for (const s of matchPending(db, idx, { withDescribeLinks: true })) {
           if (!isFullyCertain(s)) continue;
           for (const p of s.people) {
             const c = p.candidates[0];
@@ -2614,8 +2616,15 @@ function isFullyCertain(s: MatchRow): boolean {
  * It walks the whole archive, not one batch: both the queue and the bulk
  * acceptance need the same list, and splitting it would mean the 'accept the
  * certain ones' button acted only on what fitted on screen.
+ *
+ * Linked means linked by either route: from an entry, or from Describe. The
+ * latter are only walked on request.
  */
-function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
+function matchPending(
+  db: DB,
+  idx: MatchIndex,
+  { withDescribeLinks = false } = {},
+): MatchRow[] {
   const rows = db
     .prepare(
       `SELECT d.id, d.name AS file, d.thumbnail, d.extension,
@@ -2629,6 +2638,7 @@ function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
        LEFT JOIN unit u ON u.id = d.unit_id
        WHERE d.present = 1
          AND p.status = 'accepted'
+         ${withDescribeLinks ? '' : 'AND de.gramps_id IS NULL'}
          AND NOT EXISTS (
            SELECT 1 FROM entry a JOIN link v ON v.entry_id = a.id
            WHERE a.document_id = d.id

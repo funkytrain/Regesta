@@ -24,6 +24,7 @@ let bd: DatabaseSync;
 /** Fake tree with two baptised people and one marriage. */
 const gramps = {
   open: () => true,
+  person: () => null,
   eventsWithPerson: () => [
     { event_id: 'E1', type: 'Bautismo', type_code: 15, date: '1681', year: 1681, place: null, person_id: 'I1', person: 'Abelardo Martinez Molto', citations: 0 },
     { event_id: 'E2', type: 'Bautismo', type_code: 15, date: '1750', year: 1750, place: null, person_id: 'I2', person: 'Adela Serrano Sanchez', citations: 0 },
@@ -267,5 +268,32 @@ describe('corrected people', () => {
       row.people.map((p: any) => p.candidates[0]?.gramps_id),
       ['I3', 'I4'],
     );
+  });
+});
+
+describe('linked from Describe', () => {
+  test('is not offered again, nor linked in bulk, until the link is removed', async () => {
+    const id = document('bautismo-ya-enlazado.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism');
+    const offered = async () =>
+      (await queue('?limit=50')).data.results.some((r: any) => r.document === id);
+    const link = async (grampsId: string | null) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/gramps/link',
+        payload: { document: id, gramps_id: grampsId },
+      });
+      assert.equal(r.statusCode, 200);
+    };
+    assert.equal(await offered(), true);
+
+    await link('I2');
+    assert.equal(await offered(), false);
+
+    await aceptarSeguras();
+    const entries = bd.prepare('SELECT COUNT(*) AS n FROM entry WHERE document_id = ?').get(id);
+    assert.equal((entries as { n: number }).n, 0);
+
+    await link(null);
+    assert.equal(await offered(), true);
   });
 });
