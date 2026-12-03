@@ -140,6 +140,7 @@ Pulsa cualquier miniatura.
 | PDF | Se dibuja página a página, con zoom y arrastre |
 | Texto | Se muestra con los acentos correctos |
 | Word (.docx) | Se convierte conservando párrafos, listas y tablas |
+| Páginas web (.html, .htm) | Se muestran sin ejecutar scripts ni cargar nada de internet; su texto se puede buscar, también dentro del documento con `F` |
 | Otros | Ofrece descargar el original |
 
 ### Moverte
@@ -285,6 +286,10 @@ serie.
 
 En el visor, pestaña **Describir**. Cada campo **se guarda solo** al dejar de
 escribir (verás «Guardado»).
+
+El tipo de registro y la fecha que escribas sustituyen a lo leído del nombre del
+archivo en todas partes: la pestaña *Datos*, el árbol por tipos, los filtros y
+la ordenación. El archivo no se renombra.
 
 Los campos vienen **ya rellenos** con lo que se dedujo del nombre del fichero,
 así que normalmente solo tienes que corregir.

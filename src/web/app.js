@@ -92,6 +92,10 @@ const RECORD_TYPES = {
   nuptial_blessing: 'Nuptial blessing',
   index: 'Index',
   record: 'Record',
+  census: 'Census or roll',
+  notarial: 'Notarial record',
+  lawsuit: 'Lawsuit',
+  other: 'Other',
   unknown: 'Unclassified',
 };
 
@@ -170,9 +174,10 @@ async function showHome() {
   const formatNames = {
     image: 'Images',
     pdf: 'PDF',
-    text: 'Texto',
-    documento: 'Word',
-    otro: 'Otros',
+    text: 'Text',
+    html: 'Web pages',
+    document: 'Word',
+    otro: 'Other',
   };
   const formatos = (r.byFormat ?? [])
     .filter((f) => f.format !== 'other' || f.n > 0)
@@ -230,7 +235,7 @@ async function showHome() {
   void renderFolder();
   void renderExport();
 
-  const latest = await fetchJson('/api/search?perPage=24&orden=mejores');
+  const latest = await fetchJson('/api/search?perPage=24&sort=best');
   state.results = latest.results;
   document.getElementById('latest').innerHTML = latest.results.map(card).join('');
   watchPdfThumbnails();
@@ -262,7 +267,7 @@ async function renderWatching() {
     return;
   }
 
-  const desde = (iso) => {
+  const since = (iso) => {
     if (!iso) return null;
     const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
     if (min < 1) return 'just now';
@@ -681,6 +686,7 @@ const FORMATS = [
   ['image', 'Images'],
   ['pdf', 'PDF'],
   ['text', 'Text'],
+  ['html', 'Web pages'],
   ['document', 'Word'],
 ];
 
@@ -821,7 +827,7 @@ function preview(d) {
     // For formats with no thumbnail, a taste of the content says more than
     // any metadata. It is fetched on hover, not when painting the list.
     const family = familyOf(d);
-    if (family === 'text' || family === 'word') {
+    if (family === 'text' || family === 'word' || family === 'html') {
       lines.push(`<span class="pv-taste" data-preview="${d.id}">Loading the content…</span>`);
     }
   }
@@ -2246,9 +2252,6 @@ async function openDocument(id, idx, options = {}) {
     openDocFinder(term);
   }
 
-  const avisos = JSON.parse(d.warnings ?? '[]');
-  const breadcrumbs = (d.path_to_root ?? []).map((c) => esc(c.title)).join(' › ');
-
   visorFicha.innerHTML = `
     <nav class="record-pestanas">
       <button class="active" data-tab="data">Data</button>
@@ -2257,7 +2260,22 @@ async function openDocument(id, idx, options = {}) {
       </button>
     </nav>
 
-    <div data-panel-record="data">
+    <div data-panel-record="data">${dataPanel(d)}</div>
+
+    <div data-panel-record="describe" hidden>${descriptionForm(d)}</div>`;
+
+  void renderRecordTags(d.id, d.tags ?? []);
+
+  viewer.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+/** Contents of the Data tab: what is known about the document right now. */
+function dataPanel(d) {
+  const avisos = JSON.parse(d.warnings ?? '[]');
+  const breadcrumbs = (d.path_to_root ?? []).map((c) => esc(c.title)).join(' › ');
+
+  return `
     ${breadcrumbs ? `<div class="breadcrumbs">${breadcrumbs}</div>` : ''}
     <h3>${esc(d.person ?? d.name)}</h3>
     ${d.person_2 ? `<p style="margin-top:-.4rem;color:var(--ink-soft)">and ${esc(d.person_2)}</p>` : ''}
@@ -2300,15 +2318,47 @@ async function openDocument(id, idx, options = {}) {
         <dt>R</dt><dd>reset</dd>
         <dt>Esc</dt><dd>close</dd>
       </dl>
-    </details>
-    </div>
+    </details>`;
+}
 
-    <div data-panel-record="describe" hidden>${descriptionForm(d)}</div>`;
+/** Set when a description changes, so what is behind the viewer is redrawn. */
+let catalogueChanged = false;
 
-  void renderRecordTags(d.id, d.tags ?? []);
+/**
+ * A correction changes how the document is classified, dated and sorted: the
+ * Data tab, the side browser and the list behind the viewer must all say so.
+ */
+async function refreshAfterSave(docId) {
+  catalogueChanged = true;
 
-  viewer.hidden = false;
-  document.body.style.overflow = 'hidden';
+  // The save is delayed: the viewer may have been closed in the meantime.
+  if (viewer.hidden) {
+    redrawBehindViewer();
+    return;
+  }
+
+  try {
+    const d = await fetchJson(`/api/document/${docId}`);
+    const panel = document.querySelector('[data-panel-record="data"]');
+    if (!panel || state.documentoAbierto !== docId) return;
+    panel.innerHTML = dataPanel(d);
+    void renderRecordTags(d.id, d.tags ?? []);
+  } catch {
+    /* it shows on the next opening */
+  }
+}
+
+function redrawBehindViewer() {
+  if (!catalogueChanged) return;
+  catalogueChanged = false;
+  void renderBrowser();
+
+  if (state.section === 'search') {
+    const top = main.scrollTop;
+    void showSearch().then(() => main.scrollTo({ top }));
+  } else if (state.section === 'home') {
+    void showHome();
+  }
 }
 
 /* ---------- Description record ---------- */
@@ -2403,9 +2453,12 @@ function descriptionForm(d) {
 const guardadoPendiente = new Map();
 
 function saveField(docId, field, value) {
-  clearTimeout(guardadoPendiente.get(field));
+  // Keyed by document too: otherwise typing in the next one within the delay
+  // would cancel the save of this one.
+  const key = `${docId}:${field}`;
+  clearTimeout(guardadoPendiente.get(key));
   guardadoPendiente.set(
-    field,
+    key,
     setTimeout(async () => {
       const notice = document.getElementById('form-status');
       try {
@@ -2423,6 +2476,7 @@ function saveField(docId, field, value) {
           }, 1800);
         }
         markAsDescribed(docId);
+        void refreshAfterSave(docId);
       } catch {
         if (notice) {
           notice.textContent = 'Could not save';
@@ -2440,7 +2494,7 @@ function markAsDescribed(docId) {
     tab.insertAdjacentHTML('beforeend', ' <span class="described-dot"></span>');
   }
   const card = document.querySelector(`.doc[data-doc="${docId}"]`);
-  card?.classList.add('descrito');
+  if (card) card.dataset.described = '1';
 }
 
 // Automatic saving of each form field.
@@ -2665,7 +2719,30 @@ document.addEventListener('input', (e) => {
   }, 300);
 });
 
-// Enlazar y unlink.
+/**
+ * Stores or removes the link. A failure is said out loud: showing the person
+ * card without having saved it looks exactly like success.
+ */
+async function saveGrampsLink(docId, grampsId) {
+  try {
+    const r = await fetch('/api/gramps/link', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: docId, gramps_id: grampsId }),
+    });
+    if (!r.ok) throw new Error('not saved');
+    return true;
+  } catch {
+    const notice = document.getElementById('form-status');
+    if (notice) {
+      notice.textContent = 'Could not save the link';
+      notice.className = 'form-status error';
+    }
+    return false;
+  }
+}
+
+// Link and unlink.
 document.addEventListener('click', async (e) => {
   const enlazar = e.target.closest('[data-link-to]');
   if (enlazar) {
@@ -2674,16 +2751,9 @@ document.addEventListener('click', async (e) => {
     e.stopPropagation();
     const docId = Number(enlazar.dataset.document);
     const grampsId = enlazar.dataset.linkTo;
-    try {
-      await fetch('/api/gramps/link', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documento: docId, gramps_id: grampsId }),
-      });
+    if (await saveGrampsLink(docId, grampsId)) {
       await renderGramps(docId, grampsId);
       markAsDescribed(docId);
-    } catch {
-      /* it is retried */
     }
     return;
   }
@@ -2691,16 +2761,7 @@ document.addEventListener('click', async (e) => {
   const remove = e.target.closest('[data-unlink]');
   if (remove) {
     const docId = Number(remove.dataset.unlink);
-    try {
-      await fetch('/api/gramps/link', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documento: docId, gramps_id: null }),
-      });
-      await renderGramps(docId, null);
-    } catch {
-      /* it is retried */
-    }
+    if (await saveGrampsLink(docId, null)) await renderGramps(docId, null);
   }
 });
 
@@ -2928,6 +2989,7 @@ const FAMILIES = {
   '.bmp': 'image', '.tif': 'image', '.tiff': 'image', '.webp': 'image',
   '.pdf': 'pdf',
   '.txt': 'text', '.md': 'text',
+  '.html': 'html', '.htm': 'html',
   // Only .docx can be converted: the old .doc is a different binary format,
   // and there are none in the archive.
   '.docx': 'word',
@@ -2950,6 +3012,9 @@ async function showByFormat(d) {
   document.getElementById('viewer-pdf').hidden = family !== 'pdf';
   document.getElementById('viewer-text').hidden = family !== 'text';
   document.getElementById('viewer-word').hidden = family !== 'word';
+  document.getElementById('viewer-html').hidden = family !== 'html';
+  // Emptied on every change, so a previous page does not linger in the frame.
+  document.getElementById('html-frame').removeAttribute('src');
   document.getElementById('viewer-other').hidden = family !== 'other';
 
   viewer.classList.toggle('es-imagen', family === 'image');
@@ -2957,7 +3022,7 @@ async function showByFormat(d) {
   // The find button appears on anything that carries text.
   viewer.classList.toggle(
     'es-text',
-    family === 'text' || family === 'word' || family === 'pdf',
+    family === 'text' || family === 'word' || family === 'pdf' || family === 'html',
   );
 
   // Image adjustments do not apply outside the image viewer.
@@ -2977,6 +3042,7 @@ async function showByFormat(d) {
     pdf: showPdf,
     text: showText,
     word: showWord,
+    html: showHtml,
     other: showOther,
   })[family](d);
 }
@@ -3096,7 +3162,7 @@ async function drawPage(pdf, formatNumber) {
   hoja.appendChild(canvas);
   if (pdf.numPages > 1) {
     const tag = document.createElement('span');
-    tag.className = 'pdf-formatNumber';
+    tag.className = 'pdf-number';
     tag.textContent = `${formatNumber} / ${pdf.numPages}`;
     hoja.appendChild(tag);
   }
@@ -3237,6 +3303,41 @@ async function showText(d) {
   }
 }
 
+/**
+ * A saved web page, in a sandboxed frame: it is shown as a document, it does
+ * not run. Resolves once loaded, so it can be searched as soon as it opens.
+ */
+function showHtml(d) {
+  const mine = ++currentLoad;
+  const frame = document.getElementById('html-frame');
+
+  return new Promise((resolve) => {
+    frame.onload = () => {
+      // Emptying the frame fires this too; and a load that has been abandoned
+      // must not go on to paint its record over the current one.
+      const page = frame.contentDocument;
+      if (mine !== currentLoad || page?.location.pathname !== `/file/${d.id}`) return;
+
+      // The page does not see the application's stylesheet.
+      const style = page.createElement('style');
+      style.textContent =
+        'mark[data-find] { background: #ffe08a !important; color: #000 !important; }' +
+        'mark[data-find].active { background: #ff9d2e !important; }';
+      page.documentElement.appendChild(style);
+      // Keys pressed with the focus inside the frame never reach this
+      // document: without this, F and Esc would die after a click on the page.
+      page.addEventListener('keydown', onViewerKey);
+      resolve();
+    };
+    frame.src = `/file/${d.id}`;
+  });
+}
+
+/** Body of the web page on screen, or null if the frame holds none of ours. */
+function htmlBody() {
+  return document.getElementById('html-frame').contentDocument?.body ?? null;
+}
+
 function showOther(d) {
   const ext = (d.extension ?? '').replace('.', '').toUpperCase();
   document.getElementById('other-icon').textContent = ext || 'DOC';
@@ -3277,8 +3378,11 @@ function closeDocFinder() {
 }
 
 function clearHighlights() {
-  for (const id of ['text-body', 'word-body']) {
-    const el = document.getElementById(id);
+  for (const el of [
+    document.getElementById('text-body'),
+    document.getElementById('word-body'),
+    htmlBody(),
+  ]) {
     if (el) clearMarks(el);
   }
   for (const brand of document.querySelectorAll('.pdf-mark')) brand.remove();
@@ -3301,6 +3405,9 @@ async function findInDocument(term) {
     docFinder.marks = markInNodes(document.getElementById('text-body'), term);
   } else if (docFinder.family === 'word') {
     docFinder.marks = markInNodes(document.getElementById('word-body'), term);
+  } else if (docFinder.family === 'html') {
+    const body = htmlBody();
+    if (body) docFinder.marks = markInNodes(body, term);
   } else if (docFinder.family === 'pdf') {
     await findInPdf(term);
   }
@@ -3318,7 +3425,7 @@ async function findInPdf(term) {
   const pdf = pdfEstado.documento;
   if (!pdf) return;
 
-  cuentaBuscador.textContent = 'buscando…';
+  cuentaBuscador.textContent = 'searching…';
   const pages = await pagesWithTerm(pdf, term);
   if (docFinder.term !== term) return; // the user kept typing
 
@@ -3420,8 +3527,10 @@ function closeViewer() {
   document.getElementById('pdf-sheets').innerHTML = '';
   document.getElementById('text-body').textContent = '';
   document.getElementById('word-body').innerHTML = '';
+  document.getElementById('html-frame').removeAttribute('src');
   document.body.style.overflow = '';
 
+  redrawBehindViewer();
   if (review.corrigiendo !== null) void backFromCorrecting();
 }
 
@@ -4052,7 +4161,7 @@ document.addEventListener('submit', async (e) => {
       body: JSON.stringify({
         name,
         gramps_id: grampsPorNombre.get(name) ?? null,
-        rol: document.getElementById('link-role').value,
+        role: document.getElementById('link-role').value,
         certainty: document.getElementById('link-certainty').value,
       }),
     });
@@ -4171,7 +4280,7 @@ async function applyThreshold() {
 
   // Computing over two million pixels takes a couple of seconds: better to
   // say so than to leave the image sitting still with no explanation.
-  if (salida) salida.textContent = 'calculando…';
+  if (salida) salida.textContent = 'working…';
 
   const base = new Image();
   base.decoding = 'async';
@@ -4874,6 +4983,9 @@ campoBuscador.addEventListener('keydown', (e) => {
     goToMatch(docFinder.current + (e.shiftKey ? -1 : 1));
   } else if (e.key === 'Escape') {
     e.preventDefault();
+    // Without this the viewer's own handler sees the finder already closed
+    // and closes the whole document too.
+    e.stopPropagation();
     closeDocFinder();
   }
 });
@@ -4951,7 +5063,7 @@ document.getElementById('b-reset').addEventListener('click', () => {
 enableDrag();
 enablePdfDrag();
 
-document.addEventListener('keydown', (e) => {
+function onViewerKey(e) {
   if (viewer.hidden) return;
   // Shortcuts are not captured while typing into a control.
   // They are only yielded to fields that are typed into. A slider keeps focus
@@ -5044,7 +5156,8 @@ document.addEventListener('keydown', (e) => {
     default:
       break;
   }
-});
+}
+document.addEventListener('keydown', onViewerKey);
 
 // Wheel: zooms in and out on the point the cursor indicates. Ctrl is no
 // longer needed, because the canvas has no scrollbars to move.

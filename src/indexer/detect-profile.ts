@@ -25,7 +25,7 @@ import { RECORD_TYPES } from './profile.js';
 
 const INDEXABLE = new Set([
   '.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp', '.gif', '.bmp',
-  '.pdf', '.txt', '.doc', '.docx', '.odt', '.rtf', '.md',
+  '.pdf', '.txt', '.doc', '.docx', '.odt', '.rtf', '.md', '.html', '.htm',
 ]);
 
 export interface Detection {

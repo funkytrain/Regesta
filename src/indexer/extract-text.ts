@@ -105,6 +105,71 @@ export async function extractFromPlainText(path: string): Promise<ExtractedText>
   return { text, pages: null, noTextLayer: text.length < 20 };
 }
 
+/** Named entities for punctuation; accented letters are composed below. */
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  ndash: '–', mdash: '—', hellip: '…', middot: '·',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»',
+  ordf: 'ª', ordm: 'º', deg: '°', iexcl: '¡', iquest: '¿', szlig: 'ß',
+};
+
+const ACCENTS: Record<string, string> = {
+  acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303',
+  uml: '\u0308', cedil: '\u0327', ring: '\u030a',
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+    if (name.startsWith('#')) {
+      const hex = name[1] === 'x' || name[1] === 'X';
+      const code = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    }
+    const accented = /^([a-z])(acute|grave|circ|tilde|uml|cedil|ring)$/i.exec(name);
+    if (accented) return (accented[1]! + ACCENTS[accented[2]!.toLowerCase()]).normalize('NFC');
+    return ENTITIES[name] ?? whole;
+  });
+}
+
+/**
+ * The encoding a saved page declares, or the same guess as for plain text.
+ * Old pages are often Latin-1 and say so in a meta tag.
+ */
+function decodeHtml(raw: Buffer): string {
+  const declared = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(
+    raw.subarray(0, 4096).toString('latin1'),
+  )?.[1];
+  if (declared) {
+    try {
+      return new TextDecoder(declared).decode(raw);
+    } catch {
+      /* an encoding nobody knows: guess instead */
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  } catch {
+    return new TextDecoder('windows-1252').decode(raw);
+  }
+}
+
+/**
+ * The visible text of a saved web page. Nothing in it is run or fetched: the
+ * markup is simply stripped, along with the blocks whose content is not text.
+ * A page saved with SingleFile carries its images inline, inside attributes,
+ * so they go with the tags.
+ */
+export async function extractFromHtml(path: string): Promise<ExtractedText> {
+  const markup = decodeHtml(await readFile(path))
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    // Quoted attribute values may contain '>'.
+    .replace(/<[a-z/!?](?:[^>"']|"[^"]*"|'[^']*')*>/gi, ' ');
+
+  const text = decodeEntities(markup).replace(/\s+/g, ' ').trim().slice(0, CHARACTER_CAP);
+  return { text, pages: null, noTextLayer: text.length < 20 };
+}
+
 /** Picks the extractor by extension. Returns null if there is none. */
 export async function extractText(path: string, extension: string): Promise<ExtractedText | null> {
   switch (extension.toLowerCase()) {
@@ -115,6 +180,9 @@ export async function extractText(path: string, extension: string): Promise<Extr
     case '.txt':
     case '.md':
       return extractFromPlainText(path);
+    case '.html':
+    case '.htm':
+      return extractFromHtml(path);
     default:
       return null;
   }

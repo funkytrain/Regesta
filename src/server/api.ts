@@ -25,7 +25,9 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
+import { extractFromHtml } from '../indexer/extract-text.js';
 import { MatchIndex, suggestedRole } from './matching.js';
+import { typeSql, yearSql, isPlausibleYear, openWarnings } from './effective.js';
 import type { Candidate } from './matching.js';
 
 export interface ApiContext {
@@ -68,9 +70,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const docs = db.prepare('SELECT COUNT(*) AS n FROM document WHERE present = 1').get() as { n: number };
     const byType = db
       .prepare(
-        `SELECT p.record_type AS type, COUNT(*) AS n
-         FROM suggestion p JOIN document d ON d.id = p.document_id
-         WHERE d.present = 1 GROUP BY p.record_type ORDER BY n DESC`,
+        `SELECT ${typeSql()} AS type, COUNT(*) AS n
+         FROM document d
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE d.present = 1 AND ${typeSql()} IS NOT NULL
+         GROUP BY type ORDER BY n DESC`,
       )
       .all();
     const review = db
@@ -85,9 +90,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     // download identifiers that look like dates.
     const range = db
       .prepare(
-        `SELECT MIN(p.year) AS first_year, MAX(p.year) AS last_year
-         FROM suggestion p JOIN document d ON d.id = p.document_id
-         WHERE p.year BETWEEN 1400 AND 2026 AND d.present = 1`,
+        `SELECT MIN(${yearSql()}) AS first_year, MAX(${yearSql()}) AS last_year
+         FROM document d
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE ${yearSql()} BETWEEN 1400 AND 2026 AND d.present = 1`,
       )
       .get();
     const duplicates = db
@@ -105,6 +112,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                   WHEN extension IN ('.jpg','.jpeg','.png','.gif','.bmp','.tif','.tiff','.webp') THEN 'image'
                   WHEN extension = '.pdf' THEN 'pdf'
                   WHEN extension IN ('.txt','.md') THEN 'text'
+                  WHEN extension IN ('.html','.htm') THEN 'html'
                   WHEN extension IN ('.doc','.docx','.odt','.rtf') THEN 'document'
                   ELSE 'otro'
                 END AS format,
@@ -292,15 +300,15 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       }
     }
     if (type) {
-      condiciones.push('p.record_type = ?');
+      condiciones.push(`${typeSql()} = ?`);
       values.push(type);
     }
     if (from) {
-      condiciones.push('p.year >= ?');
+      condiciones.push(`${yearSql()} >= ?`);
       values.push(Number.parseInt(from, 10));
     }
     if (to) {
-      condiciones.push('p.year <= ?');
+      condiciones.push(`${yearSql()} <= ?`);
       values.push(Number.parseInt(to, 10));
     }
     if (unit) {
@@ -321,7 +329,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     }
     if (century) {
       const start = Number.parseInt(century, 10);
-      condiciones.push('p.year >= ? AND p.year < ?');
+      condiciones.push(`${yearSql()} >= ? AND ${yearSql()} < ?`);
       values.push(start, start + 100);
     }
     if (review === '1') {
@@ -334,6 +342,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         image: ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tif', '.tiff', '.webp'],
         pdf: ['.pdf'],
         text: ['.txt', '.md'],
+        html: ['.html', '.htm'],
         document: ['.doc', '.docx', '.odt', '.rtf'],
       };
       const exts = familias[format];
@@ -350,6 +359,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         .prepare(
           `SELECT COUNT(*) AS n FROM document d
            LEFT JOIN suggestion p ON p.document_id = d.id
+           LEFT JOIN description des ON des.document_id = d.id
            WHERE ${donde}`,
         )
         .get(...values) as { n: number }
@@ -360,8 +370,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     // documents whose year was misread.
     const ordenSql =
       sort === 'best'
-        ? `p.confidence DESC, d.thumbnail IS NULL, p.year DESC`
-        : `p.year IS NULL, p.year, d.name`;
+        ? `p.confidence DESC, d.thumbnail IS NULL, ${yearSql()} DESC`
+        : `${yearSql()} IS NULL, ${yearSql()}, d.name`;
 
     // If something was searched for, the snippet of the document where it
     // appears is fetched too: without seeing it, a content hit does not say
@@ -395,11 +405,13 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         `SELECT d.id, d.path, d.name, d.mime, d.bytes, d.thumbnail, d.width, d.height,
                 d.unit_id, d.extension,
                 -- Lo descrito a mano manda sobre lo deducido del name.
-                COALESCE(des.record_type, p.record_type) AS record_type,
+                ${typeSql()} AS record_type,
                 COALESCE(des.people, p.name) AS person,
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
-                COALESCE(CAST(substr(des.date, 1, 4) AS INTEGER), p.year) AS year,
+                ${yearSql()} AS year,
                 p.page, p.confidence, p.warnings,
+                des.record_type AS described_type, des.people AS described_people,
+                des.date AS described_date,
                 des.document_id IS NOT NULL AS described,
                 p.status AS suggestion_status,
                 u.title AS unit_title,
@@ -443,10 +455,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     }
 
     // Each result gets the snippet where what was searched for appears.
-    const results = (rows as Array<{ id: number }>).map((f) => ({
-      ...f,
-      snippet: fragmentos.get(f.id) ?? null,
-      tags: etiquetasPorDoc.get(f.id) ?? [],
+    const results = (rows as Array<Record<string, any>>).map((row) => ({
+      ...withOpenWarnings(row),
+      snippet: fragmentos.get(row.id) ?? null,
+      tags: etiquetasPorDoc.get(row.id) ?? [],
     }));
 
     return { total, page, perPage, results };
@@ -489,7 +501,31 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       )
       .get(id);
 
-    return { ...doc, path_to_root, duplicates: twins, tags, description: description ?? null };
+    const effective = db
+      .prepare(
+        `SELECT ${typeSql()} AS record_type,
+                COALESCE(des.people, p.name) AS person,
+                CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
+                ${yearSql()} AS year
+         FROM document d
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE d.id = ?`,
+      )
+      .get(id) as Record<string, unknown>;
+
+    return {
+      ...doc,
+      ...effective,
+      warnings: openWarnings(
+        (doc as { warnings: string | null }).warnings,
+        (description ?? {}) as Record<string, string | null>,
+      ),
+      path_to_root,
+      duplicates: twins,
+      tags,
+      description: description ?? null,
+    };
   });
 
   /**
@@ -535,12 +571,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   app.get('/api/tree/record-types', async () => {
     const rows = db
       .prepare(
-        `SELECT p.record_type AS type,
-                CASE WHEN p.year BETWEEN 1400 AND 2026
-                     THEN (p.year / 100) * 100 END AS century,
+        `SELECT ${typeSql()} AS type,
+                CASE WHEN ${yearSql()} BETWEEN 1400 AND 2026
+                     THEN (${yearSql()} / 100) * 100 END AS century,
                 COUNT(*) AS n
-         FROM suggestion p JOIN document d ON d.id = p.document_id
-         WHERE d.present = 1 AND p.record_type IS NOT NULL
+         FROM document d
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE d.present = 1 AND ${typeSql()} IS NOT NULL
          GROUP BY type, century
          ORDER BY type, century`,
       )
@@ -655,9 +693,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
           const people = [p.name, p.name_2].filter(Boolean).join(' / ');
           const incoming = {
-            record_type: p.record_type,
+            // 'unknown' and a page number read as a year are not data: they
+            // must not reach the description, which is what gets exported.
+            record_type: p.record_type === 'unknown' ? null : p.record_type,
             people: people || null,
-            date: p.year ? String(p.year) : null,
+            date: isPlausibleYear(p.year) ? String(p.year) : null,
           };
 
           db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(id);
@@ -753,9 +793,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const individual = db
       .prepare(
         `SELECT d.id, d.name, d.thumbnail, p.status, p.decided_at,
-                COALESCE(de.record_type, p.record_type) AS record_type,
+                ${typeSql('de')} AS record_type,
                 COALESCE(de.people, p.name) AS person,
-                COALESCE(CAST(substr(de.date, 1, 4) AS INTEGER), p.year) AS year
+                ${yearSql('de')} AS year
          FROM suggestion p
          JOIN document d ON d.id = p.document_id
          LEFT JOIN description de ON de.document_id = d.id
@@ -834,11 +874,13 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
            -- already corrected something, the record must show their
            -- version, not the old one.
            SELECT d.id, d.name, d.path, d.extension, d.mime, d.thumbnail, d.bytes,
-                  COALESCE(de.record_type, p.record_type) AS record_type,
+                  ${typeSql('de')} AS record_type,
                   COALESCE(de.people, p.name)     AS person,
                   CASE WHEN de.people IS NULL THEN p.name_2 END AS person_2,
-                  COALESCE(CAST(substr(de.date, 1, 4) AS INTEGER), p.year) AS year,
+                  ${yearSql('de')} AS year,
                   p.page, p.confidence, p.warnings,
+                  de.record_type AS described_type, de.people AS described_people,
+                  de.date AS described_date,
                   u.title AS unit_title
            FROM suggestion p
            JOIN document d ON d.id = p.document_id
@@ -853,7 +895,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         )
         .all(limit, from);
 
-      return { total, from, results: rows };
+      return {
+        total,
+        from,
+        results: (rows as Array<Record<string, any>>).map(withOpenWarnings),
+      };
     },
   );
 
@@ -1048,8 +1094,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return db
       .prepare(
         `SELECT d.id, d.name, d.thumbnail, d.extension,
-                COALESCE(des.record_type, p.record_type) AS record_type,
-                COALESCE(CAST(substr(des.date, 1, 4) AS INTEGER), p.year) AS year,
+                ${typeSql()} AS record_type,
+                ${yearSql()} AS year,
                 COALESCE(des.people, p.name) AS person
          FROM description des
          JOIN document d ON d.id = des.document_id
@@ -1084,8 +1130,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       const linked = db
         .prepare(
           `SELECT des.gramps_id AS person,
-                  COALESCE(des.record_type, p.record_type) AS record,
-                  COALESCE(CAST(substr(des.date, 1, 4) AS INTEGER), p.year) AS year
+                  ${typeSql()} AS record,
+                  ${yearSql()} AS year
            FROM description des
            JOIN document d ON d.id = des.document_id AND d.present = 1
            LEFT JOIN suggestion p ON p.document_id = d.id
@@ -1105,9 +1151,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       const links = db
         .prepare(
           `SELECT pe.gramps_id AS person,
-                  COALESCE(a.record_type, p.record_type, des.record_type) AS record,
-                  COALESCE(CAST(substr(a.date, 1, 4) AS INTEGER),
-                           CAST(substr(des.date, 1, 4) AS INTEGER), p.year) AS year
+                  COALESCE(NULLIF(a.record_type, 'unknown'), ${typeSql()}) AS record,
+                  COALESCE(CAST(substr(a.date, 1, 4) AS INTEGER), ${yearSql()}) AS year
            FROM link v
            JOIN person pe ON pe.id = v.person_id AND pe.gramps_id IS NOT NULL
            JOIN entry a ON a.id = v.entry_id
@@ -2124,8 +2169,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return db
       .prepare(
         `SELECT d.id, d.name, d.path, d.thumbnail, d.extension,
-                COALESCE(des.record_type, p.record_type) AS record_type,
-                COALESCE(CAST(substr(des.date, 1, 4) AS INTEGER), p.year) AS year
+                ${typeSql()} AS record_type,
+                ${yearSql()} AS year
          FROM document d
          LEFT JOIN description des ON des.document_id = d.id
          LEFT JOIN suggestion p ON p.document_id = d.id
@@ -2299,6 +2344,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         return { text: truncate(decode(crudo.subarray(0, 8192))) };
       }
 
+      if (ext === '.html' || ext === '.htm') {
+        // The whole file is read: in a saved page the first kilobytes are all
+        // styles and scripts, with no text among them.
+        return { text: truncate((await extractFromHtml(target)).text) };
+      }
+
       if (ext === '.docx') {
         const mammoth = await import('mammoth');
         const r = await mammoth.extractRawText({ path: target });
@@ -2385,12 +2436,42 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       return reply.code(404).send({ error: 'The file is no longer on disk' });
     }
 
+    // A saved web page is somebody else's code, and it is served from the same
+    // origin as the application. Sandboxed, it cannot run scripts, reach the
+    // API or send forms; and nothing is fetched from outside, so reading it
+    // tells no server that it is being read.
+    if (/\.html?$/i.test(doc.name)) {
+      reply
+        .header(
+          'content-security-policy',
+          "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; " +
+            "font-src data:; media-src data:; form-action 'none'; base-uri 'none'",
+        )
+        .header('x-content-type-options', 'nosniff');
+    }
+
     return reply
       .type(doc.mime ?? 'application/octet-stream')
       .header('content-length', String(info.size))
       .header('cache-control', 'private, max-age=3600')
       .send(createReadStream(target));
   });
+}
+
+/**
+ * Replaces the stored reading warnings of a row with those still open, and
+ * drops the `described_*` columns fetched only to work that out.
+ */
+function withOpenWarnings(row: Record<string, any>): Record<string, any> {
+  const { described_type, described_people, described_date, ...rest } = row;
+  return {
+    ...rest,
+    warnings: openWarnings(rest.warnings, {
+      record_type: described_type,
+      people: described_people,
+      date: described_date,
+    }),
+  };
 }
 
 /**
@@ -2538,9 +2619,9 @@ function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
   const rows = db
     .prepare(
       `SELECT d.id, d.name AS file, d.thumbnail, d.extension,
-              COALESCE(de.record_type, p.record_type) AS record_type,
-              p.name AS name_1, p.name_2,
-              COALESCE(CAST(substr(de.date, 1, 4) AS INTEGER), p.year) AS year,
+              ${typeSql('de')} AS record_type,
+              p.name AS name_1, p.name_2, de.people,
+              ${yearSql('de')} AS year,
               u.title AS unit_title
        FROM document d
        JOIN suggestion p ON p.document_id = d.id
@@ -2562,6 +2643,7 @@ function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
     record_type: string | null;
     name_1: string | null;
     name_2: string | null;
+    people: string | null;
     year: number | null;
     unit_title: string | null;
   }>;
@@ -2569,9 +2651,14 @@ function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
   const out: MatchRow[] = [];
 
   for (const f of rows) {
-    if (!f.year || !f.name_1) continue;
+    // The People field of the description overrides the names in the file
+    // name. It is one text: '·' is what the form suggests between people and
+    // '/' what accepting a suggestion writes.
+    const described = (f.people ?? '').split(/[·;/]/).map((n) => n.trim()).filter(Boolean);
+    const [name1, name2 = null] = described.length > 0 ? described : [f.name_1, f.name_2];
+    if (!f.year || !name1) continue;
 
-    const { first, second, event } = idx.forCouple(f.name_1, f.name_2, f.year, f.record_type);
+    const { first, second, event } = idx.forCouple(name1, name2, f.year, f.record_type);
     if (first.length === 0 && second.length === 0) continue;
 
     out.push({
@@ -2585,8 +2672,8 @@ function matchPending(db: DB, idx: MatchIndex): MatchRow[] {
       role: suggestedRole(f.record_type),
       couple: event !== null,
       people: [
-        { name: f.name_1, candidates: first },
-        ...(f.name_2 ? [{ name: f.name_2, candidates: second }] : []),
+        { name: name1, candidates: first },
+        ...(name2 ? [{ name: name2, candidates: second }] : []),
       ],
     });
   }
@@ -2634,7 +2721,7 @@ function linkPerson(
   db.prepare(
     `INSERT INTO link (person_id, entry_id, role, certainty) VALUES (?, ?, ?, ?)
      ON CONFLICT(person_id, entry_id, role) DO UPDATE SET certainty = excluded.certainty`,
-  ).run(personId, entry.id, role ?? 'otro', certainty ?? 'probable');
+  ).run(personId, entry.id, role ?? 'other', certainty ?? 'probable');
   return true;
 }
 

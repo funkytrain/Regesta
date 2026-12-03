@@ -47,7 +47,9 @@ export interface IndexSummary {
 }
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp', '.gif', '.bmp']);
-const DOC_EXT = new Set(['.pdf', '.txt', '.doc', '.docx', '.odt', '.rtf', '.md']);
+const DOC_EXT = new Set([
+  '.pdf', '.txt', '.doc', '.docx', '.odt', '.rtf', '.md', '.html', '.htm',
+]);
 
 const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -61,6 +63,8 @@ const MIME: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.txt': 'text/plain',
   '.md': 'text/markdown',
+  '.html': 'text/html',
+  '.htm': 'text/html',
   '.doc': 'application/msword',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.odt': 'application/vnd.oasis.opendocument.text',

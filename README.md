@@ -83,7 +83,8 @@ anything by itself.
 
 **Indexes what you already have.** Point it at a folder and it walks it
 read-only: hashes, thumbnails, duplicate detection, full-text search inside
-PDFs, Word files and transcriptions. It moves nothing and renames nothing.
+PDFs, Word files, saved web pages and transcriptions. It moves nothing and renames
+nothing.
 
 **Reads your file names as catalogue records.** If your files are named to a
 convention — `BAPTISM MARY SMITH 1750.jpg` — the record type, the person and
@@ -131,7 +132,7 @@ npm run detect-profile -- --root "/path/to/your/archive"
 # Index. Nothing is moved, renamed or deleted.
 npm run index -- --root "/path/to/your/archive"
 
-# Extract the text inside PDFs and Word files, so it becomes searchable
+# Extract the text inside PDFs, Word files and web pages, so it becomes searchable
 npm run index-text
 
 npm run dev      # http://localhost:8080

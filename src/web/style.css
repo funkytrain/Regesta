@@ -323,8 +323,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .form-status.error { color: var(--warning); }
 
 /* A dot on the card marks what has already been described by hand. */
-.doc.descrito .doc-foot::before,
-.doc[data-descrito="1"] .doc-foot::before {
+.doc[data-described="1"] .doc-foot::before {
   content: ''; float: right; width: 6px; height: 6px; border-radius: 50%;
   background: var(--good); margin: .35rem 0 0 .3rem;
 }
@@ -563,7 +562,7 @@ main {
 }
 .no-img-pdf { background: linear-gradient(160deg, var(--bg), var(--accent-bg)); }
 .no-img-pdf .no-img-ext { color: var(--accent); }
-.no-img-text .no-img-ext, .no-img-word .no-img-ext { color: var(--ink-soft); }
+.no-img-text .no-img-ext, .no-img-word .no-img-ext, .no-img-html .no-img-ext { color: var(--ink-soft); }
 
 .doc-foot { padding: .55rem .65rem; border-top: 1px solid var(--line-soft); }
 .doc-person {
@@ -860,6 +859,9 @@ main {
   user-select: none;
 }
 .viewer-canvas.arrastrando { cursor: grabbing; }
+/* Without this the `display` above wins over the attribute, and the image of
+   the previous document stays over the PDF or text opened next. */
+.viewer-canvas[hidden] { display: none; }
 /* The frame wraps the image and its crops, so they transform together. */
 .image-frame {
   position: relative; display: inline-block;
@@ -965,12 +967,16 @@ main {
 /* ---------- Viewers by format ---------- */
 
 /* All the viewers share the canvas area: only one is visible at a time. */
-.viewer-pdf, .viewer-text, .viewer-other, .viewer-word {
+.viewer-pdf, .viewer-text, .viewer-other, .viewer-word, .viewer-html {
   grid-area: canvas; overflow-y: auto;
   background: var(--bg);
 }
 .viewer-pdf[hidden], .viewer-text[hidden],
-.viewer-other[hidden], .viewer-word[hidden] { display: none; }
+.viewer-other[hidden], .viewer-word[hidden], .viewer-html[hidden] { display: none; }
+
+/* A saved page brings its own colours and expects white underneath. */
+.viewer-html { overflow: hidden; }
+#html-frame { display: block; width: 100%; height: 100%; border: 0; background: white; }
 
 .viewer-pdf { cursor: grab; }
 .viewer-pdf.arrastrando { cursor: grabbing; }

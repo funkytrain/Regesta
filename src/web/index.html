@@ -121,6 +121,13 @@
     <article id="word-body"></article>
   </div>
 
+  <!-- Saved web pages. No scripts and no forms. allow-same-origin only lets
+       the application read the page to search it; it must never be joined by
+       allow-scripts, which together would let the page lift its sandbox. -->
+  <div class="viewer-html" id="viewer-html" hidden>
+    <iframe id="html-frame" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="Saved web page"></iframe>
+  </div>
+
   <!-- Formats the browser cannot display. -->
   <div class="viewer-other" id="viewer-other" hidden>
     <div class="other-box">

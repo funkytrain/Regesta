@@ -91,6 +91,10 @@ const RECORD_TYPE_NAMES = {
   nuptial_blessing: 'Nuptial blessings',
   index: 'Indexes',
   record: 'Records',
+  census: 'Censuses and rolls',
+  notarial: 'Notarial records',
+  lawsuit: 'Lawsuits',
+  other: 'Other',
   unknown: 'Unclassified',
 };
 

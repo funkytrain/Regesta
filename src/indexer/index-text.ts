@@ -28,7 +28,7 @@ if (!root) {
   process.exit(1);
 }
 
-const EXTRACTABLE = ['.pdf', '.docx', '.txt', '.md'];
+const EXTRACTABLE = ['.pdf', '.docx', '.txt', '.md', '.html', '.htm'];
 
 // Documents with no text, or whose file has changed since the last
 // extraction; with --redo, all of them.

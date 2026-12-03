@@ -15,12 +15,14 @@
 /** Normalises for comparison: no diacritics, lowercase. */
 function normalise(s) {
   return s
+    // A line break in the source of a web page reads as a space on screen.
+    .replace(/\s/g, ' ')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase();
 }
 
-/* ---------- Text and Word: marking over the nodes ---------- */
+/* ---------- Text, Word and web pages: marking over the nodes ---------- */
 
 /**
  * Wraps each occurrence of the term inside an element in <mark>.
@@ -36,9 +38,11 @@ export function markInNodes(container, term) {
   // Text nodes are collected first: modifying them while walking the tree
   // would invalidate the walk.
   const nodes = [];
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  // The container may belong to a frame, which has a document of its own.
+  const doc = container.ownerDocument;
+  const walker = doc.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.nodeValue.trim()) nodes.push(n);
+    if (n.nodeValue.trim() && isReadable(n.parentElement)) nodes.push(n);
   }
 
   const marks = [];
@@ -50,14 +54,15 @@ export function markInNodes(container, term) {
     let found = flat.indexOf(needle, from);
     if (found === -1) continue;
 
-    const fragment = document.createDocumentFragment();
+    const fragment = doc.createDocumentFragment();
     let cursor = 0;
 
     while (found !== -1) {
       if (found > cursor) {
-        fragment.appendChild(document.createTextNode(text.slice(cursor, found)));
+        fragment.appendChild(doc.createTextNode(text.slice(cursor, found)));
       }
-      const mark = document.createElement('mark');
+      const mark = doc.createElement('mark');
+      mark.dataset.find = '';
       // Sliced from the original text, not the normalised one, so the accents
       // and capitals stay exactly as they are in the document.
       mark.textContent = text.slice(found, found + needle.length);
@@ -70,7 +75,7 @@ export function markInNodes(container, term) {
     }
 
     if (cursor < text.length) {
-      fragment.appendChild(document.createTextNode(text.slice(cursor)));
+      fragment.appendChild(doc.createTextNode(text.slice(cursor)));
     }
     node.parentNode.replaceChild(fragment, node);
   }
@@ -78,10 +83,21 @@ export function markInNodes(container, term) {
   return marks;
 }
 
+/**
+ * A saved page carries text that is never on screen: styles, scripts, hidden
+ * menus. A match there could not be shown, and marking inside a style block
+ * would break it.
+ */
+function isReadable(element) {
+  if (element.closest('script, style, noscript, template, title, svg')) return false;
+  return element.checkVisibility?.() ?? true;
+}
+
 /** Undoes the marking and rejoins the split text nodes. */
 export function clearMarks(container) {
-  for (const mark of container.querySelectorAll('mark')) {
-    mark.replaceWith(document.createTextNode(mark.textContent));
+  // Only our own marks: a web page may have highlights of its own.
+  for (const mark of container.querySelectorAll('mark[data-find]')) {
+    mark.replaceWith(container.ownerDocument.createTextNode(mark.textContent));
   }
   container.normalize();
 }

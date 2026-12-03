@@ -108,7 +108,11 @@ key collapses and expands it, and it remembers between sessions.
 ## The document viewer
 
 Clicking a document opens it over the page, without losing your search. There
-is a viewer for each format: images, PDF, plain text and Word.
+is a viewer for each format: images, PDF, plain text, Word and saved web pages.
+
+A saved web page (`.html`, `.htm`) is shown as a still document: its scripts do
+not run and nothing is fetched from the internet, so a page saved as a single
+file (with SingleFile, for instance) looks best.
 
 ### Moving around
 
@@ -211,7 +215,9 @@ happens while looking at the document.
 
 If the record was read from the file name, the fields come pre-filled — you
 are correcting, not typing. What you write here overrides what the indexer
-deduced.
+deduced: the record type and date you give are the ones used by the Data tab,
+the record type tree, the filters and the sort order. Your files are not
+renamed.
 
 ### Provenance
 
@@ -305,7 +311,7 @@ If they do not, the file system notifications are not reaching the container
 across the network. Set `REGESTA_POLLING` to `1` and it will poll the
 disk instead.
 
-Text inside new PDFs and Word files is picked up too. To re-extract
+Text inside new PDFs, Word files and web pages is picked up too. To re-extract
 everything: `npm run index-text`.
 
 ---

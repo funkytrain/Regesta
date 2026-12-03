@@ -251,3 +251,21 @@ describe('vincular all las seguras de golpe', () => {
     assert.equal(v, undefined, 'a probable identification is for the user to decide');
   });
 });
+
+describe('corrected people', () => {
+  test('the match uses the People field, not the names in the file name', async () => {
+    const id = document('boda-mal-leida.jpg', 'NOBODY KNOWN', 1894, 'marriage');
+    bd.prepare('INSERT INTO description (document_id, people) VALUES (?, ?)').run(
+      id,
+      'Jose Campos Alvarez · Bernardina Rodriguez Piñol',
+    );
+
+    const { data } = await queue('?limit=50');
+    const row = data.results.find((r: any) => r.document === id);
+    assert.ok(row, 'the corrected names must be matched');
+    assert.deepEqual(
+      row.people.map((p: any) => p.candidates[0]?.gramps_id),
+      ['I3', 'I4'],
+    );
+  });
+});
