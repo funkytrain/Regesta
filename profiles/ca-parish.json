@@ -1,0 +1,117 @@
+{
+  "id": "ca-parish",
+  "name": "Catalan parish and family registers (15th-21st c.)",
+  "language": "ca",
+  "filenamePattern": "{type} {name} {year} [{page}]",
+
+  "yearRange": { "min": 1400, "max": "current" },
+
+  "recordTypes": {
+    "baptism": {
+      "match": ["BAPTISMES", "BAPTISME", "BATEIGS", "BATEIG", "BAUTISMOS", "BAUTISMO"],
+      "typos": ["BAUTIZO", "BAUUTISMO"]
+    },
+    "birth": {
+      "match": ["NAIXEMENTS", "NAIXEMENT", "NACIMIENTOS", "NACIMIENTO"]
+    },
+    "marriage_licence": {
+      "match": [
+        "EXPEDIENTS MATRIMONIALS", "EXPEDIENT MATRIMONIAL",
+        "DISPENSES MATRIMONIALS", "DISPENSA MATRIMONIAL",
+        "CAPITOLS MATRIMONIALS", "CAPÍTOLS MATRIMONIALS",
+        "EXPEDIENTE MATRIMONIAL", "EXPEDIENTES MATRIMONIALES"
+      ],
+      "typos": ["EXPEDIENTE MATRIMONIOAL", "EXPEDIENTEMATRIMONIAL"]
+    },
+    "marriage": {
+      "match": ["MATRIMONIS", "MATRIMONI", "CASAMENTS", "CASAMENT", "MATRIMONIOS", "MATRIMONIO"]
+    },
+    "burial": {
+      "match": [
+        "DEFUNCIONS", "DEFUNCIO", "DEFUNCIÓ",
+        "ENTERRAMENTS", "ENTERRAMENT",
+        "OBITS", "ÒBITS", "OBIT", "ÒBIT",
+        "ESQUELES", "ESQUELAS", "ESQUELA",
+        "DEFUNCIONES", "DEFUNCION", "DEFUNCIÓN"
+      ]
+    },
+    "confirmation": {
+      "match": ["CONFIRMACIONS", "CONFIRMACIO", "CONFIRMACIÓ", "CONFIRMACIONES", "CONFIRMACION", "CONFIRMACIÓN"]
+    },
+    "nuptial_blessing": {
+      "match": ["VELACIONS", "VELACIO", "VELACIÓ", "VELACIONES", "VELACION", "VELACIÓN"]
+    },
+    "census": {
+      "match": [
+        "FULLS D'EMPADRONAMENT", "FULL D'EMPADRONAMENT",
+        "EMPADRONAMENTS", "EMPADRONAMENT",
+        "PADRONS", "PADRO", "PADRÓ",
+        "CENSOS", "CENSO", "CENS"
+      ]
+    },
+    "index": {
+      "match": ["INDEXS", "ÍNDEXS", "INDEX", "ÍNDEX", "INDICES", "ÍNDICES", "INDICE", "ÍNDICE", "INVENTARIS", "INVENTARI"]
+    },
+    "record": {
+      "match": [
+        "PARTIDES", "PARTIDA",
+        "CERTIFICATS", "CERTIFICAT",
+        "ACTES", "ACTA",
+        "TESTAMENTS", "TESTAMENT",
+        "CABREVACIONS", "CABREVACIO", "CABREVACIÓ", "CABREVACIONES"
+      ]
+    }
+  },
+
+  "joiners": ["Y","AMB", "CON", "CONTRA"],
+
+  "userMarks": ["POSIBLE", "POSSIBLE", "ETIQUETAR", "REVISAR", "DUDOSO", "DUBTOS", "DUBTÓS"],
+
+  "notRecords": [
+    "^FireShot\\s+Capture",
+    "^Captura\\s+de\\s+pantalla",
+    "^Screenshot",
+    "^\\d{1,4}\\.(jpe?g|png|tiff?)$",
+    "^\\d{1,3}-",
+    "^(IMG|DSC|DSCN|P)[-_]?\\d+",
+    "^editum,",
+    "^WhatsApp\\s+Image"
+  ],
+
+  "roles": [
+    "subject",
+    "father",
+    "mother",
+    "godfather",
+    "godmother",
+    "paternal_grandfather",
+    "paternal_grandmother",
+    "maternal_grandfather",
+    "maternal_grandmother",
+    "spouse",
+    "witness",
+    "deceased",
+    "celebrant",
+    "grantor",
+    "informant",
+    "other"
+  ],
+
+  "matchKeyRules": [
+    { "from": "PH", "to": "F", "why": "Josepha -> Josefa" },
+    { "from": "TH", "to": "T", "why": "Catharina -> Catarina" },
+    { "from": "SS", "to": "S", "why": "Pesso -> Peso" },
+    { "from": "\\bLL(?=E)", "to": "L", "why": "Lleonor -> Leonor" },
+    { "from": "\\bCH(?=R)", "to": "C", "why": "Christofol -> Cristofol" },
+    {
+      "from": "\\bY(?=[BCDFGHJKLMNPQRSTVWXZ]|[AEIOU])",
+      "to": "I",
+      "why": "Ysabel -> Isabel"
+    },
+    { "from": "\\bX(?=I)", "to": "J", "why": "Ximenez -> Jimenez" },
+    { "from": "\\bJU(?=S|Z)", "to": "JO", "why": "Jusepa -> Josepa" },
+    { "from": "\\bV(?=[AEIOU])", "to": "B", "why": "Vicent / Bicent" },
+    { "from": "Z", "to": "S", "why": "Fernandez -> Fernandes" },
+    { "from": "JOSEPA", "to": "JOSEFA", "why": "Josepa -> Josefa" }
+  ]
+}
