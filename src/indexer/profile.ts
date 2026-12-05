@@ -254,7 +254,9 @@ export function compiled(p: ArchiveProfile = profile()): Compiled {
     // Internal whitespace is allowed to vary: 'EXPEDIENTE  MATRIMONIAL' with
     // two spaces is the same spelling.
     const body = escapeRe(spelling).replace(/\\?\s+/g, '\\s+');
-    types.push([new RegExp(`^${body}\\b`, 'i'), type, isTypo]);
+    // Not `\b`: it only knows ASCII letters, so it sees no end of word after
+    // 'DEFUNCIÓ' and one in the middle of 'ACTAÚ'.
+    types.push([new RegExp(`^${body}(?![\\p{L}\\p{M}\\p{N}_])`, 'iu'), type, isTypo]);
   }
 
   const marks = p.userMarks.map(escapeRe).join('|');

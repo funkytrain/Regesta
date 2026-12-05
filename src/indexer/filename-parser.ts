@@ -57,6 +57,12 @@ export type Warning =
  */
 const IGNORE = /^(desktop\.ini|thumbs\.db|\.ds_store|.*\.csv)$/i;
 
+/**
+ * Year, month and day. All three are required: '1910-11' may just as well be a
+ * span of years. '00' stands for an unknown month or day.
+ */
+const ISO_DATE = /(?<!\d)(\d{4})-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])(?!\d)/;
+
 export function isIgnorable(fileName: string): boolean {
   return IGNORE.test(fileName.trim());
 }
@@ -107,14 +113,32 @@ export function parseName(fileName: string): ParsedName {
   const p = compiled();
   const warnings: Warning[] = [];
 
-  // 1. Strip the extension.
-  let rest = fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
+  // 1. Strip the extension. Accents are recomposed first: some file systems
+  //    store 'Ó' as two characters, which no spelling in a profile matches.
+  let rest = fileName.normalize('NFC').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
 
   // 2. Set aside the user's own marks ('POSIBLE ...', 'ETIQUETAR ...').
   const mark = rest.match(p.userMarks);
   if (mark) {
     warnings.push('flagged_by_user');
     rest = rest.slice(mark[0].length).trim();
+  }
+
+  // An ISO date ('1907-07-07') is taken out whole, wherever it is. Left in, its
+  // month and day would end up in the name, and a leading one would hide the
+  // record type.
+  let isoYear: number | null = null;
+  let page: number | null = null;
+  const iso = rest.match(ISO_DATE);
+  if (iso?.index !== undefined) {
+    isoYear = Number.parseInt(iso[1]!, 10);
+    let after = rest.slice(iso.index + iso[0].length);
+    const isoPage = after.match(/^\s+(\d{1,2})$/);
+    if (isoPage) {
+      page = Number.parseInt(isoPage[1]!, 10);
+      after = '';
+    }
+    rest = `${rest.slice(0, iso.index)} ${after}`.replace(/^[\s_,-]+|[\s_,-]+$/g, '');
   }
 
   // 3. Identify the record type from the start of the name.
@@ -134,7 +158,6 @@ export function parseName(fileName: string): ParsedName {
   //    The page is looked for first because it sits at the end and is the
   //    shorter of the two; searching for the year first could misread
   //    '1596 2'.
-  let page: number | null = null;
   const mPage = rest.match(/\s(\d{1,2})$/);
   if (mPage?.[1]) {
     const candidate = Number.parseInt(mPage[1], 10);
@@ -150,20 +173,23 @@ export function parseName(fileName: string): ParsedName {
   //    Four and not three, because archives also hold paginated material
   //    ('114-5.pdf', pages from journals and books) whose numbers are not
   //    dates.
-  let year: number | null = null;
-  const years = [...rest.matchAll(/\b(\d{4})\b/g)];
-  const last = years.at(-1);
-  if (last?.[1] !== undefined && last.index !== undefined) {
-    year = Number.parseInt(last[1], 10);
-    rest = (rest.slice(0, last.index) + ' ' + rest.slice(last.index + last[1].length)).trim();
-    if (year < p.yearMin || year > p.yearMax) {
-      // A baptism in 1165 does not exist in a parish register: it is nearly
-      // always a mistyped digit. The value is kept and flagged, rather than
-      // silently discarded.
-      warnings.push('year_out_of_range');
+  //    A full ISO date, if there was one, says the year more plainly.
+  let year: number | null = isoYear;
+  if (year === null) {
+    const years = [...rest.matchAll(/\b(\d{4})\b/g)];
+    const last = years.at(-1);
+    if (last?.[1] !== undefined && last.index !== undefined) {
+      year = Number.parseInt(last[1], 10);
+      rest = (rest.slice(0, last.index) + ' ' + rest.slice(last.index + last[1].length)).trim();
     }
-  } else {
+  }
+  if (year === null) {
     warnings.push('no_year');
+  } else if (year < p.yearMin || year > p.yearMax) {
+    // A baptism in 1165 does not exist in a parish register: it is nearly
+    // always a mistyped digit. The value is kept and flagged, rather than
+    // silently discarded.
+    warnings.push('year_out_of_range');
   }
 
   // 6. What is left is the name (or the two names).
