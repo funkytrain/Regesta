@@ -31,10 +31,9 @@
         "DEFUNCIONS", "DEFUNCIO", "DEFUNCIÓ",
         "ENTERRAMENTS", "ENTERRAMENT",
         "OBITS", "ÒBITS", "OBIT", "ÒBIT",
-        "ESQUELES", "ESQUELA",
+        "ESQUELES", "ESQUELAS", "ESQUELA",
         "DEFUNCIONES", "DEFUNCION", "DEFUNCIÓN"
-      ],
-      "typos": ["ESQUELAS"]
+      ]
     },
     "confirmation": {
       "match": ["CONFIRMACIONS", "CONFIRMACIO", "CONFIRMACIÓ", "CONFIRMACIONES", "CONFIRMACION", "CONFIRMACIÓN"]
@@ -64,7 +63,7 @@
     }
   },
 
-  "joiners": ["I", "Y", "AMB", "CON", "CONTRA"],
+  "joiners": ["Y","AMB", "CON", "CONTRA"],
 
   "userMarks": ["POSIBLE", "POSSIBLE", "ETIQUETAR", "REVISAR", "DUDOSO", "DUBTOS", "DUBTÓS"],
 
@@ -73,6 +72,7 @@
     "^Captura\\s+de\\s+pantalla",
     "^Screenshot",
     "^\\d{1,4}\\.(jpe?g|png|tiff?)$",
+    "^\\d{1,3}-",
     "^(IMG|DSC|DSCN|P)[-_]?\\d+",
     "^editum,",
     "^WhatsApp\\s+Image"
