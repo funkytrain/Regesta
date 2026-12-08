@@ -69,5 +69,6 @@ services:
       # REGESTA_WATCH: "1"
 
     # A modest cap, so that an indexing pass over thousands of images does
-    # not starve the rest of a small home server. Raise it if you have room.
+    # not starve the rest of a small home server. Raise it if you have room,
+    # and do raise it (4g) if text extraction dies on very large PDFs.
     mem_limit: 1g

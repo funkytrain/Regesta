@@ -109,13 +109,15 @@ la palabra resaltada.
 
 ## El explorador lateral
 
-El panel de la izquierda recorre el archivo de tres formas. Pulsa una rama para
+El panel de la izquierda recorre el archivo de cuatro formas. Pulsa una rama para
 ver lo que contiene.
 
 **Carpetas** — tu estructura real del NAS. El número es acumulado: incluye lo
 que hay en las subcarpetas.
 
 **Actos** — bautismos, matrimonios, defunciones… y dentro, por siglo.
+
+**Lugares** — las parroquias y localidades escritas en las fichas.
 
 **Etiquetas** — tus propias marcas.
 
@@ -131,6 +133,9 @@ que hay en las subcarpetas.
 ---
 
 ## El visor de documentos
+
+El botón **Atrás** del navegador cierra el documento y vuelve a la lista, y la
+dirección de cada pantalla se puede recargar o guardar en marcadores.
 
 Pulsa cualquier miniatura.
 
@@ -284,11 +289,12 @@ serie.
 
 ## Describir un documento
 
-En el visor, pestaña **Describir**. Cada campo **se guarda solo** al dejar de
-escribir (verás «Guardado»).
+La ficha junto al documento muestra lo que se sabe de él. Pulsa **Edit** para
+cambiarlo y **Done** para volver a leer. Cada campo **se guarda solo** al dejar
+de escribir (verás «Saved»).
 
 El tipo de registro y la fecha que escribas sustituyen a lo leído del nombre del
-archivo en todas partes: la pestaña *Datos*, el árbol por tipos, los filtros y
+archivo en todas partes: la ficha, el árbol por tipos, los filtros y
 la ordenación. El archivo no se renombra.
 
 Los campos vienen **ya rellenos** con lo que se dedujo del nombre del fichero,
@@ -296,9 +302,11 @@ así que normalmente solo tienes que corregir.
 
 | Campo | Qué poner |
 |---|---|
+| **Título** | Para un libro, un censo… Sustituye a las personas en la tarjeta |
 | **Tipo de acto** | Bautismo, matrimonio, defunción… |
 | **Personas** | Como figuran en el documento, separadas por `·` |
 | **Fecha** | `1802`, `1802-05` o `1802-05-14` — lo que sepas |
+| **Fecha final** | Si abarca un periodo. El árbol y los siglos usan la primera fecha |
 | **Lugar** | Parroquia o localidad |
 | **Folio** | `45v` |
 | **Resumen** | De qué trata, en una línea |
@@ -425,6 +433,12 @@ Una vez enlazado verás:
 
 El enlace se guarda en Regesta, nunca en Gramps.
 
+### Ver quién está ya enlazado
+
+En **People**, la vista **Linked** lista a todas las personas unidas a algún
+documento, desde la ficha o desde un asiento. Pulsa un nombre para ver sus
+documentos.
+
 ---
 
 ## Añadir documentos nuevos
@@ -547,6 +561,11 @@ del botón.
 
 ## Si algo va mal
 
+**La extracción de texto se corta sin mostrar el resumen** (código de salida 137)
+El contenedor se ha quedado sin memoria con un PDF muy grande. Sube `mem_limit`
+en `docker-compose.yml` (por ejemplo a `4g`), vuelve a arrancar el contenedor y
+repite la extracción: sigue por donde se quedó.
+
 **No aparece un documento que acabo de copiar**
 Pulsa *Buscar novedades* en Inicio. Si sigue sin aparecer, es posible que los
 avisos del sistema no lleguen a través de la red: añade `REGESTA_POLLING: "1"`
@@ -570,8 +589,8 @@ necesitaría OCR, que no está implementado.
 
 **Un documento sale con un año imposible**
 El año se leyó de un número del nombre del fichero que no era una fecha (una
-signatura, un número de página). Sale tachado y marcado. Corrígelo en la
-pestaña *Describir*.
+signatura, un número de página). Sale tachado y marcado. Corrígelo con el
+botón **Edit** de la ficha.
 
 **Gramps dice que la copia no se puede leer**
 Comprueba la ruta: debe apuntar al `sqlite.db`, no a la carpeta. Y que esté

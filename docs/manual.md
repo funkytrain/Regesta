@@ -89,10 +89,11 @@ content, the passage where your term appears is shown.
 
 ## The side browser
 
-Three ways through the same material:
+Four ways through the same material:
 
 - **Folders** — the real structure on your disk, the one you already know.
 - **Record types** — baptisms, marriages, burials, by century.
+- **Places** — the parishes and towns written in the records.
 - **Tags** — your own marks.
 
 Clicking a branch filters the list. The counts are cumulative: a folder also
@@ -119,6 +120,9 @@ file (with SingleFile, for instance) looks best.
 `←` and `→` step through the results. `Backspace` goes back to the previous
 document you were looking at, which is how you follow a person from one
 record to the next.
+
+Your browser's **Back** button closes the document and returns to the list, and
+the address of each screen can be reloaded or bookmarked.
 
 ### Searching inside the document
 
@@ -210,12 +214,18 @@ level.
 
 ## Describing a document
 
-The **Describe** tab of the viewer, beside the image, because describing
-happens while looking at the document.
+The record beside the document shows what is known about it. Press **Edit** to
+change it and **Done** to go back to reading; describing happens while looking
+at the document, so it all stays on one screen. Each field saves itself.
+
+A **Title** is for what a name cannot stand for, such as a parish book or a
+census, and takes its place on the card. **End date** is for something that
+covers a period. The record type tree and the century filters go by the first
+date.
 
 If the record was read from the file name, the fields come pre-filled — you
 are correcting, not typing. What you write here overrides what the indexer
-deduced: the record type and date you give are the ones used by the Data tab,
+deduced: the record type and date you give are the ones used by the record,
 the record type tree, the filters and the sort order. Your files are not
 renamed.
 
@@ -300,6 +310,9 @@ whoever gives each document its name, using the date to tell namesakes apart.
 Where the identification admits no doubt — a unique name and a matching date
 — everything can be linked in one go.
 
+Its **Linked** view lists everyone already attached to a document, from the
+record or from an entry. Click a name to see their documents.
+
 ---
 
 ## Adding new documents
@@ -375,6 +388,11 @@ starts, the work survives.
 ---
 
 ## If something goes wrong
+
+**Text extraction stops without a summary** (exit code 137) — The container ran
+out of memory on a very large PDF. Raise `mem_limit` in `docker-compose.yml`
+(to `4g`, for instance), start the container again and repeat the extraction:
+it carries on with what is left.
 
 **A document I just copied does not appear.** Folder watching may not be
 getting notifications across a network share. Set `REGESTA_POLLING` to

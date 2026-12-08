@@ -44,8 +44,8 @@ the page.
 **Viewer.** Read the document and describe it side by side. For images, the
 adjustments panel (contrast, brightness, sepia, sharpen, threshold, negative,
 rotation) changes only what you see: the original file is never touched. The
-Data tab shows where the file sits in the archive; Describe is the cataloguing
-form.
+record beside it shows what is known about the document, and **Edit** turns it
+into the cataloguing form.
 
 ![The document viewer with the image adjustments panel open](docs/screenshots/viewer.png)
 

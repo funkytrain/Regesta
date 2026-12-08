@@ -6,9 +6,10 @@
  * which is how an archive is actually used: you walk a branch and look at
  * what is inside without losing sight of where you are.
  *
- * Three ways through the same material:
+ * Four ways through the same material:
  *   - Folders      - the real structure on disk, the one the user knows.
  *   - Record types - baptisms, marriages and burials, by century.
+ *   - Places       - the parishes and towns written in the records.
  *   - Tags         - the user's own marks, not a classification but a way of
  *                    working.
  */
@@ -115,7 +116,7 @@ export function renderRecordTypes(types, selection) {
       const branches = [
         ...withCentury.map((c) => {
           const act =
-            selection?.type === 'record' && selection.id === t.type && selection.century === c.century;
+            selection?.type === 'record' && selection.id === t.type && selection.century === String(c.century);
           return `
             <button class="node-exp ${act ? 'active' : ''}"
                     data-record-exp="${esc(t.type)}" data-century="${c.century}"
@@ -126,7 +127,11 @@ export function renderRecordTypes(types, selection) {
             </button>`;
         }),
         withoutCentury
-          ? `<button class="node-exp" data-record-exp="${esc(t.type)}"
+          ? `<button class="node-exp ${
+              selection?.type === 'record' && selection.id === t.type && selection.century === 'none'
+                ? 'active'
+                : ''
+            }" data-record-exp="${esc(t.type)}" data-century="none"
                      data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} with no date">
                <span class="arrow hollow">▶</span>
                <span class="lbl" style="font-style:italic">no readable date</span>
@@ -148,6 +153,27 @@ export function renderRecordTypes(types, selection) {
           <div class="br-branch" data-branch="${key}" ${open ? '' : 'hidden'}>${branches}</div>
         </div>`;
     })
+    .join('');
+}
+
+/* ---------- Places ---------- */
+
+export function renderPlaces(places, selection) {
+  if (!places.length) {
+    return '<p class="br-empty">No places yet. They come from the Place field of the records.</p>';
+  }
+
+  return places
+    .map(
+      (p) => `
+        <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''}"
+                data-place-exp="${esc(p.name)}"
+                title="${esc(p.name)} - ${formatNumber(p.documents)} documents">
+          <span class="arrow hollow">▶</span>
+          <span class="lbl">${esc(p.name)}</span>
+          <span class="count">${formatNumber(p.documents)}</span>
+        </button>`,
+    )
     .join('');
 }
 

@@ -38,10 +38,11 @@ export function documentsCsv(db: DB): string {
   const rows = db
     .prepare(
       `SELECT d.id, d.path, d.name, d.extension, d.bytes, d.hash,
+              des.title,
               COALESCE(des.record_type, s.record_type) AS record_type,
               COALESCE(des.people, s.name) AS people,
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
-              des.place, des.folio, des.abstract, des.transcription, des.notes,
+              des.end_date, des.place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               des.gramps_id,
               pr.name AS provenance,
@@ -67,7 +68,7 @@ export function documentsCsv(db: DB): string {
     'abstract', 'transcription', 'notes',
     'creator', 'reference_code', 'medium', 'condition',
     'gramps_id', 'provenance', 'source_archive', 'consulted_on', 'acquisition', 'url',
-    'folder', 'described', 'tags', 'present',
+    'folder', 'described', 'tags', 'present', 'title', 'end_date',
   ];
 
   return toCsv(
@@ -77,7 +78,7 @@ export function documentsCsv(db: DB): string {
       'Abstract', 'Transcription', 'Notes',
       'Creator', 'Original reference', 'Medium', 'Condition',
       'Gramps id', 'Provenance', 'Source archive', 'Consulted on',
-      'Acquisition', 'URL', 'Folder', 'Described', 'Tags', 'Present on disk',
+      'Acquisition', 'URL', 'Folder', 'Described', 'Tags', 'Present on disk', 'Title', 'End date',
     ],
     rows.map((r) => columns.map((c) => r[c])),
   );
@@ -304,9 +305,11 @@ export function documentText(db: DB, id: number): string | null {
   t += line('Path:', d.path);
   t += line('Folder:', d.folder);
   t += '\n';
+  t += line('Title:', d.title);
   t += line('Record type:', d.record);
   t += line('People:', d.who);
   t += line('Date:', d.date);
+  t += line('End date:', d.end_date);
   t += line('Place:', d.place);
   t += line('Folio:', d.folio);
   t += '\n';

@@ -32,6 +32,11 @@ export function yearSql(des = 'des'): string {
     END, p.year)`;
 }
 
+/** True or false, never NULL, so that it can be negated. */
+export function plausibleYearSql(des = 'des'): string {
+  return `COALESCE(${yearSql(des)} BETWEEN ${FIRST_YEAR} AND ${new Date().getFullYear()}, 0)`;
+}
+
 export function isPlausibleYear(year: number | null): boolean {
   return year !== null && year >= FIRST_YEAR && year <= new Date().getFullYear();
 }
