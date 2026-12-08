@@ -339,7 +339,8 @@ aplica de una vez.
 
 **Ponerlas y quitarlas:** en la ficha del documento, pulsando la etiqueta.
 
-**Filtrar:** pulsa una etiqueta en el explorador.
+**Filtrar:** pulsa una etiqueta en el explorador. Para combinar varias, marca sus
+casillas: salen solo los documentos que las tienen **todas**.
 
 **Borrarlas:** pasa el ratón sobre la etiqueta en el explorador y pulsa el aspa.
 Te dirá a cuántos documentos afecta. Los documentos no se borran.
@@ -431,7 +432,13 @@ Una vez enlazado verás:
 - Las **citas** ya registradas
 - **Todos los documentos** que has enlazado a esa persona — pulsa para saltar
 
-El enlace se guarda en Regesta, nunca en Gramps.
+Un documento puede tener **varias personas** (los dos cónyuges, los herederos de
+un testamento, una casa entera en un padrón): pulsa **Editar** y añádelas una a
+una. Cada una se quita por separado.
+
+El enlace se guarda en Regesta, nunca en Gramps. Estos enlaces no llevan papel:
+para indicar quién es el padre y quién un testigo, marca la entrada sobre la
+imagen y añade ahí a las personas.
 
 ### Ver quién está ya enlazado
 

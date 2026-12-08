@@ -61,6 +61,28 @@ function migrate(db: DB): void {
       /* the column already exists */
     }
   }
+
+  moveRecordLinks(db);
+}
+
+/**
+ * Moves the single person a record used to hold to `document_person`. The old
+ * column is emptied in the same transaction, so that a link removed later does
+ * not come back at the next start.
+ */
+function moveRecordLinks(db: DB): void {
+  if (!db.prepare('SELECT 1 FROM description WHERE gramps_id IS NOT NULL LIMIT 1').get()) return;
+
+  inTransaction(db, () => {
+    db.exec(`
+      INSERT OR IGNORE INTO person (gramps_id, name)
+        SELECT DISTINCT gramps_id, gramps_id FROM description WHERE gramps_id IS NOT NULL;
+      INSERT OR IGNORE INTO document_person (document_id, person_id)
+        SELECT d.document_id, p.id
+        FROM description d JOIN person p ON p.gramps_id = d.gramps_id;
+      UPDATE description SET gramps_id = NULL WHERE gramps_id IS NOT NULL;
+    `);
+  });
 }
 
 /** Reads a stored setting. */

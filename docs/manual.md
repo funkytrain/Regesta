@@ -245,6 +245,9 @@ Free marks of your own: *reviewed*, *to cross-check*, *maternal line*,
 a way of working, which is why they live apart from the scheme. Create them
 in the browser or from the viewer.
 
+Click a tag in the browser to see its documents. To combine several, tick their
+boxes: only the documents carrying **all** of them are listed.
+
 ---
 
 ## Reviewing the suggested records
@@ -302,8 +305,13 @@ A button refreshes the copy when the tree changes.
 
 ### Linking a document to a person
 
-In the document record, search the tree by name and pick the person. The link
-is stored in Regesta, never in Gramps.
+In the document record, search the tree by name and pick the person. A document
+can have several — the couple in a marriage, the heirs in a will, a household in
+a census: press **Edit** and add them one by one. Each can be removed on its
+own. The link is stored in Regesta, never in Gramps.
+
+Links made here carry no role. To say who was the father and who a witness, mark
+the entry on the image and add the people to it.
 
 The **People** screen does this in bulk: it proposes tree candidates for
 whoever gives each document its name, using the date to tell namesakes apart.

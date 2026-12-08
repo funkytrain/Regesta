@@ -69,7 +69,10 @@ describe('linked people', () => {
         .lastInsertRowid,
     );
     // From the record of one document, and from an entry of both.
-    bd.prepare("UPDATE description SET gramps_id = 'I0001' WHERE document_id = ?").run(first);
+    bd.prepare('INSERT INTO document_person (document_id, person_id) VALUES (?, ?)').run(
+      first,
+      person,
+    );
     for (const id of [first, second]) {
       const entry = bd.prepare('INSERT INTO entry (document_id) VALUES (?)').run(id).lastInsertRowid;
       bd.prepare("INSERT INTO link (person_id, entry_id, role) VALUES (?, ?, 'witness')").run(
@@ -83,6 +86,21 @@ describe('linked people', () => {
     ]);
     assert.deepEqual(await found(`/api/search?person=${person}`), [first, second]);
     assert.equal((await get(`/api/document/${second}`)).recorded[0].role, 'witness');
+  });
+});
+
+describe('several tags', () => {
+  test('list only the documents carrying all of them', async () => {
+    const tag = bd.prepare('INSERT INTO tag (name) VALUES (?)');
+    const maternal = Number(tag.run('maternal line').lastInsertRowid);
+    const reviewed = Number(tag.run('reviewed').lastInsertRowid);
+    const mark = bd.prepare('INSERT INTO document_tag (document_id, tag_id) VALUES (?, ?)');
+    mark.run(first, maternal);
+    mark.run(second, maternal);
+    mark.run(second, reviewed);
+
+    assert.deepEqual(await found(`/api/search?tag=${maternal}`), [first, second]);
+    assert.deepEqual(await found(`/api/search?tag=${maternal},${reviewed}`), [second]);
   });
 });
 

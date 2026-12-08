@@ -71,8 +71,7 @@ const DOCUMENTS_PER_UNIT =
 
 /** Which person is linked to which document, by either of the two routes. */
 const PERSON_DOCUMENTS = `
-  SELECT pe.id AS person_id, des.document_id
-    FROM description des JOIN person pe ON pe.gramps_id = des.gramps_id
+  SELECT person_id, document_id FROM document_person
   UNION
   SELECT v.person_id, a.document_id
     FROM link v JOIN entry a ON a.id = v.entry_id`;
@@ -338,11 +337,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         ) SELECT id FROM rama)`);
       values.push(Number.parseInt(unit, 10));
     }
-    if (tag) {
+    // Several tags ('3,5') narrow the list: a document must carry all of them.
+    for (const id of tag?.split(',') ?? []) {
       condiciones.push(
         'd.id IN (SELECT document_id FROM document_tag WHERE tag_id = ?)',
       );
-      values.push(Number.parseInt(tag, 10));
+      values.push(Number.parseInt(id, 10));
     }
     if (person) {
       condiciones.push(`d.id IN (SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?)`);
@@ -552,6 +552,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       path_to_root,
       duplicates: twins,
       tags,
+      linked: linkedPeople(db, id),
       recorded: db
         .prepare(
           `SELECT pe.id, pe.name, pe.gramps_id, v.role, v.certainty
@@ -1092,38 +1093,44 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 
   /**
-   * Links a document to a person in the tree.
+   * Adds a person of the tree to a document, or removes them. A document can
+   * have several: a marriage, a will or a census names more than one.
    *
    * The link is stored in Regesta, never in Gramps.
    */
-  app.post<{ Body: { document?: number; gramps_id?: string | null } }>(
+  app.post<{ Body: { document?: number; gramps_id?: string; remove?: boolean } }>(
     '/api/gramps/link',
     async (request, reply) => {
       const docId = request.body?.document;
       if (!docId) return reply.code(400).send({ error: 'Missing document' });
 
-      const grampsId = request.body?.gramps_id ?? null;
+      const grampsId = request.body?.gramps_id?.trim();
+      if (!grampsId) return reply.code(400).send({ error: 'Missing the person' });
+      if (!db.prepare('SELECT 1 FROM document WHERE id = ?').get(docId)) {
+        return reply.code(404).send({ error: 'No such document' });
+      }
 
       inTransaction(db, () => {
-        if (grampsId) {
-          // The person is recorded here only as a pointer: their genealogy
-          // lives in Gramps and is not copied.
-          const p = ctx.gramps?.person(grampsId);
-          const name = p ? [p.name, p.surname].filter(Boolean).join(' ') : grampsId;
-
+        if (request.body.remove) {
           db.prepare(
-            `INSERT INTO person (gramps_id, name, match_key) VALUES (?, ?, ?)
-             ON CONFLICT(gramps_id) DO UPDATE SET name = excluded.name`,
-          ).run(grampsId, name, matchKey(name));
+            `DELETE FROM document_person
+             WHERE document_id = ? AND person_id = (SELECT id FROM person WHERE gramps_id = ?)`,
+          ).run(docId, grampsId);
+          return;
         }
 
-        db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(docId);
+        // The person is recorded here only as a pointer: their genealogy
+        // lives in Gramps and is not copied.
+        const p = ctx.gramps?.person(grampsId);
+        const name = p ? [p.name, p.surname].filter(Boolean).join(' ') : grampsId;
         db.prepare(
-          "UPDATE description SET gramps_id = ?, updated_at = datetime('now') WHERE document_id = ?",
-        ).run(grampsId, docId);
+          'INSERT OR IGNORE INTO document_person (document_id, person_id) VALUES (?, ?)',
+        ).run(docId, ensurePerson(db, name, grampsId));
+        // A linked document counts as described.
+        db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(docId);
       });
 
-      return { ok: true, gramps_id: grampsId };
+      return { ok: true, linked: linkedPeople(db, docId) };
     },
   );
 
@@ -1140,10 +1147,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                 ${typeSql()} AS record_type,
                 ${yearSql()} AS year,
                 COALESCE(des.title, des.people, p.name) AS person
-         FROM description des
-         JOIN document d ON d.id = des.document_id
+         FROM document_person dp
+         JOIN person pe ON pe.id = dp.person_id
+         JOIN document d ON d.id = dp.document_id
          LEFT JOIN suggestion p ON p.document_id = d.id
-         WHERE des.gramps_id = ? AND d.present = 1
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE pe.gramps_id = ? AND d.present = 1
          ORDER BY year, d.name`,
       )
       .all(request.params.id);
@@ -1172,13 +1181,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       // Documents already linked, grouped by person.
       const linked = db
         .prepare(
-          `SELECT des.gramps_id AS person,
+          `SELECT pe.gramps_id AS person,
                   ${typeSql()} AS record,
                   ${yearSql()} AS year
-           FROM description des
-           JOIN document d ON d.id = des.document_id AND d.present = 1
+           FROM document_person dp
+           JOIN person pe ON pe.id = dp.person_id AND pe.gramps_id IS NOT NULL
+           JOIN document d ON d.id = dp.document_id AND d.present = 1
            LEFT JOIN suggestion p ON p.document_id = d.id
-           WHERE des.gramps_id IS NOT NULL`,
+           LEFT JOIN description des ON des.document_id = d.id`,
         )
         .all() as Array<{ person: string; record: string | null; year: number | null }>;
 
@@ -1213,9 +1223,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       // be confirmed.
       const idx = indiceSugerencias();
       if (idx) {
-        // Describe holds a single person, so a marriage linked there still
-        // has to count for the other spouse.
-        for (const s of matchPending(db, idx, { withDescribeLinks: true })) {
+        // A marriage whose record links only one spouse still has to count
+        // for the other one.
+        for (const s of matchPending(db, idx, { withRecordLinks: true })) {
           if (!isFullyCertain(s)) continue;
           for (const p of s.people) {
             const c = p.candidates[0];
@@ -2696,13 +2706,13 @@ function isFullyCertain(s: MatchRow): boolean {
  * acceptance need the same list, and splitting it would mean the 'accept the
  * certain ones' button acted only on what fitted on screen.
  *
- * Linked means linked by either route: from an entry, or from Describe. The
+ * Linked means linked by either route: from an entry, or from the record. The
  * latter are only walked on request.
  */
 function matchPending(
   db: DB,
   idx: MatchIndex,
-  { withDescribeLinks = false } = {},
+  { withRecordLinks = false } = {},
 ): MatchRow[] {
   const rows = db
     .prepare(
@@ -2717,7 +2727,9 @@ function matchPending(
        LEFT JOIN unit u ON u.id = d.unit_id
        WHERE d.present = 1
          AND p.status = 'accepted'
-         ${withDescribeLinks ? '' : 'AND de.gramps_id IS NULL'}
+         ${withRecordLinks
+           ? ''
+           : 'AND NOT EXISTS (SELECT 1 FROM document_person dp WHERE dp.document_id = d.id)'}
          AND NOT EXISTS (
            SELECT 1 FROM entry a JOIN link v ON v.entry_id = a.id
            WHERE a.document_id = d.id
@@ -2768,6 +2780,17 @@ function matchPending(
   }
 
   return out;
+}
+
+/** The people of the tree linked from the record of a document. */
+function linkedPeople(db: DB, document: number): Array<{ name: string; gramps_id: string }> {
+  return db
+    .prepare(
+      `SELECT pe.name, pe.gramps_id FROM document_person dp
+       JOIN person pe ON pe.id = dp.person_id
+       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+    )
+    .all(document) as Array<{ name: string; gramps_id: string }>;
 }
 
 /**

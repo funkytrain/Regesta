@@ -307,12 +307,22 @@ CREATE TABLE IF NOT EXISTS description (
   -- Provenance: where this particular file came from
   provenance_id  INTEGER REFERENCES provenance(id) ON DELETE SET NULL,
   reference_code TEXT,             -- the one used by the source archive
-  -- The person in the Gramps tree the document refers to. The identifier
-  -- only: genealogy lives in Gramps and is not copied here.
+  -- No longer written: a document can refer to several people, who are in
+  -- `document_person`. Kept so that older databases can be moved over.
   gramps_id      TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- The people of the Gramps tree a document refers to, linked from its record.
+-- No role and no certainty: those belong to an entry (`link`).
+CREATE TABLE IF NOT EXISTS document_person (
+  document_id  INTEGER NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+  person_id    INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+  PRIMARY KEY (document_id, person_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_person_person ON document_person(person_id);
 
 CREATE INDEX IF NOT EXISTS idx_description_date ON description(date);
 CREATE INDEX IF NOT EXISTS idx_description_record_type ON description(record_type);
