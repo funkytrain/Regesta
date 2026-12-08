@@ -1834,7 +1834,7 @@ async function showLinkedPeople() {
           ? `<input id="linked-filter" placeholder="Filter by name…" autocomplete="off">
              <ul>${people
                .map(
-                 (p) => `<li><button data-person="${p.id}" data-name="${esc(p.name)}">
+                 (p) => `<li><button data-open-person="${p.id}" data-name="${esc(p.name)}">
                    <span>${esc(p.name)}</span>
                    ${p.gramps_id ? `<code>${esc(p.gramps_id)}</code>` : ''}
                    <span class="count">${formatNumber(p.documents)}</span>
@@ -1862,10 +1862,10 @@ document.addEventListener('click', (e) => {
     return;
   }
 
-  const person = e.target.closest('[data-person]');
+  const person = e.target.closest('[data-open-person]');
   if (person) {
     clearFilters();
-    state.person = person.dataset.person;
+    state.person = person.dataset.openPerson;
     state.unitTitle = person.dataset.name;
     goTo('search');
     void renderBrowser();
