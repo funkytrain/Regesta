@@ -337,11 +337,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         ) SELECT id FROM rama)`);
       values.push(Number.parseInt(unit, 10));
     }
-    if (tag) {
+    // Several tags ('3,5') narrow the list: a document must carry all of them.
+    for (const id of tag?.split(',') ?? []) {
       condiciones.push(
         'd.id IN (SELECT document_id FROM document_tag WHERE tag_id = ?)',
       );
-      values.push(Number.parseInt(tag, 10));
+      values.push(Number.parseInt(id, 10));
     }
     if (person) {
       condiciones.push(`d.id IN (SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?)`);

@@ -183,9 +183,13 @@ export function renderTags(tags, selection) {
   const list = tags.length
     ? tags
         .map((t) => {
-          const active = selection?.type === 'tag' && selection.id === t.id;
+          const active = selection?.type === 'tag' && selection.ids.includes(t.id);
           return `
             <div class="tag-row">
+              <input type="checkbox" class="tag-check" data-tag-toggle="${t.id}"
+                     ${active ? 'checked' : ''}
+                     title="Combine with the other ticked tags"
+                     aria-label="Also filter by ${esc(t.name)}">
               <button class="node-exp ${active ? 'active' : ''}"
                       data-tag-exp="${t.id}" data-title="${esc(t.name)}"
                       title="${esc(t.name)}">

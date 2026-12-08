@@ -245,6 +245,9 @@ Free marks of your own: *reviewed*, *to cross-check*, *maternal line*,
 a way of working, which is why they live apart from the scheme. Create them
 in the browser or from the viewer.
 
+Click a tag in the browser to see its documents. To combine several, tick their
+boxes: only the documents carrying **all** of them are listed.
+
 ---
 
 ## Reviewing the suggested records

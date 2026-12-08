@@ -240,6 +240,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
    is not littered with crosses. */
 .tag-row { display: flex; align-items: center; }
 .tag-row .node-exp { flex: 1; min-width: 0; }
+.tag-check { flex: none; margin: 0 0 0 .35rem; accent-color: var(--accent); cursor: pointer; }
 .remove-tag {
   flex: none; border: none; background: transparent; color: var(--ink-faint);
   padding: .2rem .35rem; font-size: .75rem; line-height: 1;

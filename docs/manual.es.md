@@ -339,7 +339,8 @@ aplica de una vez.
 
 **Ponerlas y quitarlas:** en la ficha del documento, pulsando la etiqueta.
 
-**Filtrar:** pulsa una etiqueta en el explorador.
+**Filtrar:** pulsa una etiqueta en el explorador. Para combinar varias, marca sus
+casillas: salen solo los documentos que las tienen **todas**.
 
 **Borrarlas:** pasa el ratón sobre la etiqueta en el explorador y pulsa el aspa.
 Te dirá a cuántos documentos afecta. Los documentos no se borran.

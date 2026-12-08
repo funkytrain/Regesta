@@ -89,6 +89,21 @@ describe('linked people', () => {
   });
 });
 
+describe('several tags', () => {
+  test('list only the documents carrying all of them', async () => {
+    const tag = bd.prepare('INSERT INTO tag (name) VALUES (?)');
+    const maternal = Number(tag.run('maternal line').lastInsertRowid);
+    const reviewed = Number(tag.run('reviewed').lastInsertRowid);
+    const mark = bd.prepare('INSERT INTO document_tag (document_id, tag_id) VALUES (?, ?)');
+    mark.run(first, maternal);
+    mark.run(second, maternal);
+    mark.run(second, reviewed);
+
+    assert.deepEqual(await found(`/api/search?tag=${maternal}`), [first, second]);
+    assert.deepEqual(await found(`/api/search?tag=${maternal},${reviewed}`), [second]);
+  });
+});
+
 describe('folder counts', () => {
   test('count the documents of each folder, and of those below it', async () => {
     const unit = bd.prepare("INSERT INTO unit (parent_id, level, title) VALUES (?, 'series', ?)");

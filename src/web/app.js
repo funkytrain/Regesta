@@ -306,11 +306,16 @@ function readTextPreference(key, fallback) {
   }
 }
 
+/** The tags being filtered by. The state and the address hold them as '3,5'. */
+function selectedTags() {
+  return state.tag ? String(state.tag).split(',') : [];
+}
+
 /** Which branch of the browser is selected, so it can be highlighted. */
 function currentSelection() {
   if (state.place) return { type: 'place', id: state.place };
   if (state.unit) return { type: 'unit', id: Number(state.unit) };
-  if (state.tag) return { type: 'tag', id: Number(state.tag) };
+  if (state.tag) return { type: 'tag', ids: selectedTags().map(Number) };
   if (state.type) return { type: 'record', id: state.type, century: state.century ?? null };
   return null;
 }
@@ -673,7 +678,9 @@ async function showSearch() {
         : state.place
           ? `<strong>${formatNumber(r.total)}</strong> documents from ${esc(state.place)}`
           : state.unitTitle
-        ? `<strong>${formatNumber(r.total)}</strong> documents in ${esc(state.unitTitle)}`
+        ? `<strong>${formatNumber(r.total)}</strong> documents ${
+            state.tag ? 'tagged' : 'in'
+          } ${esc(state.unitTitle)}`
         : state.format
           ? `<strong>${formatNumber(r.total)}</strong> ${esc(
               (FORMATS.find(([v]) => v === state.format) ?? ['', ''])[1].toLowerCase(),
@@ -4964,7 +4971,7 @@ brBody.addEventListener('click', (e) => {
       try {
         await fetch(`/api/tags/${remove.dataset.removeTag}`, { method: 'DELETE' });
         // If it was being filtered by it, return to the full view.
-        if (String(state.tag) === remove.dataset.removeTag) {
+        if (selectedTags().includes(remove.dataset.removeTag)) {
           clearFilters();
           goTo('search');
         }
@@ -4985,11 +4992,24 @@ brBody.addEventListener('click', (e) => {
     return;
   }
 
-  const tag = e.target.closest('[data-tag-exp]');
+  // The name shows that tag alone; its box adds it to the ones already
+  // chosen, or takes it out.
+  const toggle = e.target.closest('[data-tag-toggle]');
+  const tag = toggle ?? e.target.closest('[data-tag-exp]');
   if (tag) {
+    let ids = [tag.dataset.tagExp];
+    if (toggle) {
+      const id = toggle.dataset.tagToggle;
+      const chosen = selectedTags();
+      ids = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
+    }
+    const names = ids.map(
+      (id) => brBody.querySelector(`[data-tag-exp="${CSS.escape(id)}"]`)?.dataset.title ?? '',
+    );
+
     clearFilters();
-    state.tag = tag.dataset.tagExp;
-    state.unitTitle = tag.dataset.title ?? '';
+    state.tag = ids.join(',') || null;
+    state.unitTitle = names.join(' + ');
     goTo('search');
     void renderBrowser();
   }
