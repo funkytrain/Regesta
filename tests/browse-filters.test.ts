@@ -69,7 +69,10 @@ describe('linked people', () => {
         .lastInsertRowid,
     );
     // From the record of one document, and from an entry of both.
-    bd.prepare("UPDATE description SET gramps_id = 'I0001' WHERE document_id = ?").run(first);
+    bd.prepare('INSERT INTO document_person (document_id, person_id) VALUES (?, ?)').run(
+      first,
+      person,
+    );
     for (const id of [first, second]) {
       const entry = bd.prepare('INSERT INTO entry (document_id) VALUES (?)').run(id).lastInsertRowid;
       bd.prepare("INSERT INTO link (person_id, entry_id, role) VALUES (?, ?, 'witness')").run(

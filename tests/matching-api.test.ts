@@ -271,18 +271,19 @@ describe('corrected people', () => {
   });
 });
 
-describe('linked from Describe', () => {
+describe('linked from the record', () => {
   test('is not offered again, nor linked in bulk, until the link is removed', async () => {
     const id = document('bautismo-ya-enlazado.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism');
     const offered = async () =>
       (await queue('?limit=50')).data.results.some((r: any) => r.document === id);
-    const link = async (grampsId: string | null) => {
+    const link = async (grampsId: string, remove = false) => {
       const r = await app.inject({
         method: 'POST',
         url: '/api/gramps/link',
-        payload: { document: id, gramps_id: grampsId },
+        payload: { document: id, gramps_id: grampsId, remove },
       });
       assert.equal(r.statusCode, 200);
+      return r.json().linked.map((p: any) => p.gramps_id);
     };
     assert.equal(await offered(), true);
 
@@ -293,7 +294,30 @@ describe('linked from Describe', () => {
     const entries = bd.prepare('SELECT COUNT(*) AS n FROM entry WHERE document_id = ?').get(id);
     assert.equal((entries as { n: number }).n, 0);
 
-    await link(null);
+    await link('I2', true);
     assert.equal(await offered(), true);
+  });
+
+  test('holds several people, each added and removed on its own', async () => {
+    const id = document('testamento-de-dos.pdf', 'ADELA SERRANO SANCHEZ', 1760, 'baptism');
+    const link = async (grampsId: string, remove = false) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/gramps/link',
+        payload: { document: id, gramps_id: grampsId, remove },
+      });
+      return r.json().linked.map((p: any) => p.gramps_id);
+    };
+
+    assert.deepEqual(await link('I1'), ['I1']);
+    assert.deepEqual(await link('I2'), ['I1', 'I2']);
+    assert.deepEqual(await link('I2'), ['I1', 'I2'], 'linking twice adds nothing');
+
+    for (const person of ['I1', 'I2']) {
+      const docs = (await app.inject({ url: `/api/gramps/documents/${person}` })).json();
+      assert.ok(docs.some((d: any) => d.id === id), person);
+    }
+
+    assert.deepEqual(await link('I1', true), ['I2']);
   });
 });

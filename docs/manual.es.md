@@ -431,7 +431,13 @@ Una vez enlazado verás:
 - Las **citas** ya registradas
 - **Todos los documentos** que has enlazado a esa persona — pulsa para saltar
 
-El enlace se guarda en Regesta, nunca en Gramps.
+Un documento puede tener **varias personas** (los dos cónyuges, los herederos de
+un testamento, una casa entera en un padrón): pulsa **Editar** y añádelas una a
+una. Cada una se quita por separado.
+
+El enlace se guarda en Regesta, nunca en Gramps. Estos enlaces no llevan papel:
+para indicar quién es el padre y quién un testigo, marca la entrada sobre la
+imagen y añade ahí a las personas.
 
 ### Ver quién está ya enlazado
 

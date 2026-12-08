@@ -302,8 +302,13 @@ A button refreshes the copy when the tree changes.
 
 ### Linking a document to a person
 
-In the document record, search the tree by name and pick the person. The link
-is stored in Regesta, never in Gramps.
+In the document record, search the tree by name and pick the person. A document
+can have several — the couple in a marriage, the heirs in a will, a household in
+a census: press **Edit** and add them one by one. Each can be removed on its
+own. The link is stored in Regesta, never in Gramps.
+
+Links made here carry no role. To say who was the father and who a witness, mark
+the entry on the image and add the people to it.
 
 The **People** screen does this in bulk: it proposes tree candidates for
 whoever gives each document its name, using the date to tell namesakes apart.

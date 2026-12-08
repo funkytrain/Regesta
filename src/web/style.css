@@ -492,6 +492,9 @@ main {
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); padding: .6rem .7rem;
 }
+.gramps-person + .gramps-person, .gramps-person + .gramps-search { margin-top: .5rem; }
+.gramps-person summary { cursor: pointer; font-size: .8rem; color: var(--ink-soft); }
+.gramps-person details[open] summary { margin-bottom: .5rem; }
 .gp-cabecera { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 .gp-cabecera strong { flex: 1; font-size: .9rem; }
 .gp-cabecera code {

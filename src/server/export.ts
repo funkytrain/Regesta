@@ -44,7 +44,9 @@ export function documentsCsv(db: DB): string {
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
               des.end_date, des.place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
-              des.gramps_id,
+              (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
+                 FROM document_person dp JOIN person pe ON pe.id = dp.person_id
+                WHERE dp.document_id = d.id) AS gramps_id,
               pr.name AS provenance,
               pr.source_archive, pr.consulted_on, pr.acquisition, pr.url,
               u.title AS folder,
@@ -282,6 +284,14 @@ export function documentText(db: DB, id: number): string | null {
       .all(id) as Array<{ name: string }>
   ).map((t) => t.name);
 
+  const linked = db
+    .prepare(
+      `SELECT p.name, p.gramps_id FROM document_person dp
+       JOIN person p ON p.id = dp.person_id
+       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+    )
+    .all(id) as Array<{ name: string; gramps_id: string }>;
+
   const entries = db
     .prepare(
       `SELECT e.id, e.record_type, e.folio, e.date, e.abstract, e.transcription, e.notes,
@@ -318,7 +328,7 @@ export function documentText(db: DB, id: number): string | null {
   t += line('Medium:', d.medium);
   t += line('Condition:', d.condition);
   t += line('Provenance:', d.provenance);
-  t += line('Gramps id:', d.gramps_id);
+  for (const p of linked) t += line('In Gramps:', `${p.name} [${p.gramps_id}]`);
   if (tags.length) t += line('Tags:', tags.join(', '));
 
   if (d.abstract) t += `\nABSTRACT\n${'-'.repeat(8)}\n${d.abstract}\n`;

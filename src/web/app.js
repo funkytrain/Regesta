@@ -2358,7 +2358,7 @@ async function openDocument(id, idx, options = {}) {
     <div id="record-file">${filePanel(d)}</div>`;
 
   void renderRecordTags(d.id, d.tags ?? []);
-  void renderGramps(d.id, d.description?.gramps_id ?? null);
+  void renderGramps(d.id, d.linked ?? []);
 
   await showByFormat(d);
   if (opening !== currentOpening) return;
@@ -2687,11 +2687,14 @@ document.addEventListener('submit', (e) => {
  * Gramps section of the record panel.
  *
  * Gramps is the authority on people; here the document is merely linked to
- * one of them and what Gramps says is displayed: their events, who else takes
+ * some of them and what Gramps says is displayed: their events, who else takes
  * part, the notes and the citations already recorded. Nothing is written to
  * Gramps.
  */
-async function renderGramps(docId, grampsId) {
+let grampsRender = 0;
+
+async function renderGramps(docId, linked) {
+  const render = ++grampsRender;
   const slot = document.getElementById('field-gramps');
   // The answer may arrive after another document has been opened.
   if (!slot || Number(slot.dataset.grampsDoc) !== docId) return;
@@ -2702,12 +2705,12 @@ async function renderGramps(docId, grampsId) {
   } catch {
     return;
   }
-  if (!slot.isConnected) return;
+  if (!slot.isConnected || render !== grampsRender) return;
 
   // With nothing to read, the section is only of use while editing.
   slot.classList.toggle(
     'edit-only',
-    !estadoG.configured || !estadoG.available || !grampsId,
+    !estadoG.configured || !estadoG.available || linked.length === 0,
   );
 
   if (!estadoG.configured || !estadoG.available) {
@@ -2720,22 +2723,34 @@ async function renderGramps(docId, grampsId) {
     return;
   }
 
-  if (!grampsId) {
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
-      <div class="gramps-search">
-        <input id="gramps-q" placeholder="Search the tree…" autocomplete="off"
-               data-gramps-doc="${docId}">
-        <div class="gramps-results" id="gramps-results"></div>
-      </div>`;
-    return;
+  if (linked.length) {
+    slot.innerHTML = '<span>People in Gramps</span><p class="gramps-none">Loading…</p>';
   }
 
-  slot.innerHTML = '<span>Person in Gramps</span><p class="gramps-none">Loading…</p>';
+  // With several people, their events start folded: unfolded they would push
+  // the second person far down the panel.
+  const cards = await Promise.all(
+    linked.map((person) => grampsCard(docId, person, linked.length > 1)),
+  );
+  if (!slot.isConnected || render !== grampsRender) return;
+
+  slot.innerHTML = `
+    <span>${linked.length > 1 ? 'People' : 'Person'} in Gramps</span>
+    ${cards.join('')}
+    <div class="gramps-search ${linked.length ? 'edit-only' : ''}">
+      <input id="gramps-q" autocomplete="off" data-gramps-doc="${docId}"
+             data-linked="${esc(linked.map((p) => p.gramps_id).join(' '))}"
+             placeholder="${linked.length ? 'Add another person…' : 'Search the tree…'}">
+      <div class="gramps-results" id="gramps-results"></div>
+    </div>`;
+}
+
+/** What the tree says about one of the people of a document. */
+async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
+  const unlink = `data-unlink="${docId}" data-gramps-id="${esc(grampsId)}"`;
 
   try {
     const p = await fetchJson(`/api/gramps/person/${encodeURIComponent(grampsId)}`);
-    if (!slot.isConnected) return;
 
     const eventos = (p.events ?? [])
       .slice(0, 8)
@@ -2791,14 +2806,17 @@ async function renderGramps(docId, grampsId) {
       )
       .join('');
 
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
+    const events = eventos
+      ? `<ul class="gramps-eventos">${eventos}</ul>`
+      : '<p class="gramps-none">No events recorded in the tree.</p>';
+
+    return `
       <div class="gramps-person">
         <div class="gp-cabecera">
           <strong>${esc([p.name, p.surname].filter(Boolean).join(' ')) || esc(grampsId)}</strong>
           ${p.dates ? `<span class="gp-fechas">${esc(p.dates)}</span>` : ''}
           <code>${esc(p.gramps_id)}</code>
-          <button type="button" class="gp-remove" data-unlink="${docId}" title="Remove the link">✕</button>
+          <button type="button" class="gp-remove" ${unlink} title="Remove the link">✕</button>
         </div>
 
         ${
@@ -2811,17 +2829,16 @@ async function renderGramps(docId, grampsId) {
         }
 
         ${
-          eventos
-            ? `<ul class="gramps-eventos">${eventos}</ul>`
-            : '<p class="gramps-none">No events recorded in the tree.</p>'
+          folded && eventos
+            ? `<details><summary>Events in the tree</summary>${events}</details>`
+            : events
         }
       </div>`;
   } catch {
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
+    return `
       <p class="gramps-none">
-        <code>${esc(grampsId)}</code> is no longer in the tree.
-        <button type="button" class="gp-remove" data-unlink="${docId}">Remove the link</button>
+        ${esc(name)} (<code>${esc(grampsId)}</code>) is no longer in the tree.
+        <button type="button" class="gp-remove" ${unlink}>Remove the link</button>
       </p>`;
   }
 }
@@ -2845,7 +2862,9 @@ document.addEventListener('input', (e) => {
     }
 
     try {
-      const list = await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`);
+      const found = await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`);
+      const already = new Set(field.dataset.linked.split(' '));
+      const list = found.filter((p) => !already.has(p.gramps_id));
       box.innerHTML = list.length
         ? list
             .map(
@@ -2861,7 +2880,9 @@ document.addEventListener('input', (e) => {
             </button>`,
             )
             .join('')
-        : '<p class="gramps-none">Nobody by that name in the tree.</p>';
+        : `<p class="gramps-none">${
+            found.length ? 'Already linked.' : 'Nobody by that name in the tree.'
+          }</p>`;
     } catch {
       box.innerHTML = '';
     }
@@ -2869,25 +2890,26 @@ document.addEventListener('input', (e) => {
 });
 
 /**
- * Stores or removes the link. A failure is said out loud: showing the person
- * card without having saved it looks exactly like success.
+ * Adds or removes a link, and returns who is linked now. A failure is said out
+ * loud: showing the person card without having saved it looks exactly like
+ * success.
  */
-async function saveGrampsLink(docId, grampsId) {
+async function saveGrampsLink(docId, grampsId, remove = false) {
   try {
     const r = await fetch('/api/gramps/link', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ document: docId, gramps_id: grampsId }),
+      body: JSON.stringify({ document: docId, gramps_id: grampsId, remove }),
     });
     if (!r.ok) throw new Error('not saved');
-    return true;
+    return (await r.json()).linked;
   } catch {
     const notice = document.getElementById('form-status');
     if (notice) {
       notice.textContent = 'Could not save the link';
       notice.className = 'form-status error';
     }
-    return false;
+    return null;
   }
 }
 
@@ -2899,9 +2921,9 @@ document.addEventListener('click', async (e) => {
     // that opens documents and the whole viewer reloads.
     e.stopPropagation();
     const docId = Number(enlazar.dataset.document);
-    const grampsId = enlazar.dataset.linkTo;
-    if (await saveGrampsLink(docId, grampsId)) {
-      await renderGramps(docId, grampsId);
+    const linked = await saveGrampsLink(docId, enlazar.dataset.linkTo);
+    if (linked) {
+      await renderGramps(docId, linked);
       markAsDescribed(docId);
     }
     return;
@@ -2910,7 +2932,8 @@ document.addEventListener('click', async (e) => {
   const remove = e.target.closest('[data-unlink]');
   if (remove) {
     const docId = Number(remove.dataset.unlink);
-    if (await saveGrampsLink(docId, null)) await renderGramps(docId, null);
+    const linked = await saveGrampsLink(docId, remove.dataset.grampsId, true);
+    if (linked) await renderGramps(docId, linked);
   }
 });
 
