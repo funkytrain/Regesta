@@ -113,3 +113,20 @@ describe('accepting a suggestion copies only real data', () => {
     assert.equal(d.description.date, null);
   });
 });
+
+describe('the "no readable date" branch of the record type tree', () => {
+  test('lists the undated documents it counts, and only those', async () => {
+    const undated = withSuggestion('lawsuit, p. 1200.png', 'lawsuit', 1200, []);
+    withSuggestion('lawsuit 1750.png', 'lawsuit', 1750, []);
+
+    const tree = await get('/api/tree/record-types');
+    const branch = tree
+      .find((t: any) => t.type === 'lawsuit')
+      .centuries.find((c: any) => c.century === null);
+    assert.equal(branch.n, 1);
+
+    const r = await get('/api/search?type=lawsuit&century=none');
+    assert.deepEqual(r.results.map((d: any) => d.id), [undated]);
+    assert.equal(r.total, 1);
+  });
+});

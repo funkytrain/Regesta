@@ -172,7 +172,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 }
 .br-tabs button {
   flex: 1; border: none; background: transparent; border-radius: 0;
-  padding: .55rem .3rem; font-size: .8rem; color: var(--ink-faint);
+  padding: .55rem .15rem; font-size: .75rem; color: var(--ink-faint);
   border-bottom: 2px solid transparent;
 }
 .br-tabs button.active {
@@ -274,22 +274,34 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 /* ---------- Description record ---------- */
 
-.record-pestanas {
-  display: flex; gap: .2rem; margin: -.3rem -.3rem 1rem;
-  border-bottom: 1px solid var(--line);
+.record-head {
+  display: flex; align-items: center; gap: .7rem; margin-bottom: .6rem;
 }
-.record-pestanas button {
-  border: none; background: transparent; border-radius: 0;
-  padding: .45rem .7rem; font-size: .82rem; color: var(--ink-faint);
-  border-bottom: 2px solid transparent;
+.record-head .form-status { margin: 0; }
+.record-head button { font-size: .8rem; padding: .25rem .8rem; }
+.viewer-record:not(.editing) .edit-only,
+.viewer-record:not(.editing) [data-unlink] { display: none; }
+#record-read[hidden], #record-write[hidden] { display: none; }
+#field-gramps, #record-file { margin-top: 1rem; }
+.record-people { margin-top: -.4rem; color: var(--ink-soft); }
+#record-read h4 {
+  margin: .9rem 0 .25rem; font-size: .72rem; font-weight: 500;
+  text-transform: uppercase; letter-spacing: .06em; color: var(--ink-faint);
 }
-.record-pestanas button.active {
-  color: var(--accent); border-bottom-color: var(--accent); font-weight: 500;
+.record-text { margin: 0; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; }
+.record-recorded { margin: 0; padding-left: 1.1rem; font-size: .86rem; }
+.record-recorded span { color: var(--ink-faint); }
+
+.people-switch { display: flex; gap: .3rem; justify-content: center; margin-bottom: 1rem; }
+.people-switch button.active { color: var(--accent); border-color: var(--accent); }
+.linked-people { max-width: 40rem; margin: 0 auto; }
+.linked-people input { width: 100%; font: inherit; padding: .4rem .6rem; margin-bottom: .6rem; }
+.linked-people ul { list-style: none; margin: 0; padding: 0; }
+.linked-people li button {
+  display: flex; width: 100%; gap: .7rem; align-items: baseline; text-align: left;
+  border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
 }
-.described-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--good); vertical-align: middle; margin-left: .1rem;
-}
+.linked-people li .count { margin-left: auto; color: var(--ink-faint); }
 
 .record-form { display: flex; flex-direction: column; gap: .7rem; }
 
@@ -1063,7 +1075,8 @@ main {
 /* ---------- Search inside the document ---------- */
 
 .doc-finder {
-  position: absolute; top: 3.3rem; right: 1rem; z-index: 40;
+  /* Over the document, not over the record beside it. */
+  position: absolute; top: 3.3rem; right: calc(var(--sheet-width, 330px) + 1.5rem); z-index: 40;
   display: flex; align-items: center; gap: .3rem;
   padding: .4rem .5rem;
   background: var(--surface); border: 1px solid var(--line);
@@ -1128,6 +1141,8 @@ main {
   grid-area: record; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem;
   background: var(--surface); border-left: 1px solid var(--line);
 }
+/* Notes from Gramps carry long links, which must wrap in a narrow panel. */
+.viewer-record { overflow-wrap: anywhere; }
 .viewer-record dl { margin: 0; display: grid; grid-template-columns: 90px 1fr; gap: .35rem .7rem; font-size: .88rem; }
 .viewer-record dt { color: var(--ink-faint); }
 .viewer-record dd { margin: 0; word-break: break-word; }
@@ -1329,6 +1344,7 @@ main {
     grid-template-areas: "bar" "canvas" "record";
   }
   .viewer-record { max-height: 38vh; border-left: none; border-top: 1px solid var(--line); }
+  .doc-finder { right: 1rem; }
   .adjustments { right: 12px; top: 3.2rem; width: min(236px, calc(100vw - 24px)); }
 
   /* With no column of its own, the entry floats over the folio: describing it

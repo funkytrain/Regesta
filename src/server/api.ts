@@ -27,7 +27,7 @@ import { readSetting, writeSetting, inTransaction } from './db.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 import { extractFromHtml } from '../indexer/extract-text.js';
 import { MatchIndex, suggestedRole } from './matching.js';
-import { typeSql, yearSql, isPlausibleYear, openWarnings } from './effective.js';
+import { typeSql, yearSql, plausibleYearSql, isPlausibleYear, openWarnings } from './effective.js';
 import type { Candidate } from './matching.js';
 
 export interface ApiContext {
@@ -61,6 +61,21 @@ function insideOf(base: string, candidate: string): string | null {
   if (target !== rootAbs && !target.startsWith(rootAbs + sep)) return null;
   return target;
 }
+
+/**
+ * Documents in each folder, counted in a single pass. As a subquery per folder
+ * it took seconds over an archive of a few thousand files.
+ */
+const DOCUMENTS_PER_UNIT =
+  'SELECT unit_id, COUNT(*) AS n FROM document WHERE present = 1 GROUP BY unit_id';
+
+/** Which person is linked to which document, by either of the two routes. */
+const PERSON_DOCUMENTS = `
+  SELECT pe.id AS person_id, des.document_id
+    FROM description des JOIN person pe ON pe.gramps_id = des.gramps_id
+  UNION
+  SELECT v.person_id, a.document_id
+    FROM link v JOIN entry a ON a.id = v.entry_id`;
 
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
@@ -249,12 +264,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       tag?: string;
       century?: string;
       review?: string;
+      person?: string;
+      place?: string;
       page?: string;
       perPage?: string;
       sort?: string;
     };
   }>('/api/search', async (request) => {
-    const { q, type, from, to, unit, format, tag, century, review, sort } =
+    const { q, type, from, to, unit, format, tag, century, review, person, place, sort } =
       request.query;
     const page = Math.max(1, Number.parseInt(request.query.page ?? '1', 10) || 1);
     // The high cap allows the 'all' option in the selector. The query is
@@ -327,7 +344,17 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       );
       values.push(Number.parseInt(tag, 10));
     }
-    if (century) {
+    if (person) {
+      condiciones.push(`d.id IN (SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?)`);
+      values.push(Number.parseInt(person, 10));
+    }
+    if (place) {
+      condiciones.push('d.id IN (SELECT value FROM json_each(?))');
+      values.push(JSON.stringify([...(placeIndex(db).get(placeKey(place))?.documents ?? [])]));
+    }
+    if (century === 'none') {
+      condiciones.push(`NOT ${plausibleYearSql()}`);
+    } else if (century) {
       const start = Number.parseInt(century, 10);
       condiciones.push(`${yearSql()} >= ? AND ${yearSql()} < ?`);
       values.push(start, start + 100);
@@ -409,6 +436,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                 COALESCE(des.people, p.name) AS person,
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
                 ${yearSql()} AS year,
+                des.title, des.end_date,
                 p.page, p.confidence, p.warnings,
                 des.record_type AS described_type, des.people AS described_people,
                 des.date AS described_date,
@@ -524,6 +552,15 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       path_to_root,
       duplicates: twins,
       tags,
+      recorded: db
+        .prepare(
+          `SELECT pe.id, pe.name, pe.gramps_id, v.role, v.certainty
+           FROM entry a
+           JOIN link v ON v.entry_id = a.id
+           JOIN person pe ON pe.id = v.person_id
+           WHERE a.document_id = ? ORDER BY a.id, v.id`,
+        )
+        .all(id),
       description: description ?? null,
     };
   });
@@ -537,10 +574,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   app.get('/api/tree/folders', async () => {
     const nodes = db
       .prepare(
-        `SELECT u.id, u.parent_id, u.level, u.title,
-                (SELECT COUNT(*) FROM document d
-                  WHERE d.unit_id = u.id AND d.present = 1) AS own
-         FROM unit u ORDER BY u.position, u.title`,
+        `SELECT u.id, u.parent_id, u.level, u.title, COALESCE(c.n, 0) AS own
+         FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id
+         ORDER BY u.position, u.title`,
       )
       .all() as Array<{ id: number; parent_id: number | null; title: string; own: number }>;
 
@@ -567,12 +603,19 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return nodes.map((n) => ({ ...n, documents: total.get(n.id) ?? 0 }));
   });
 
+  /** Places named in descriptions and entries, with how many documents each. */
+  app.get('/api/tree/places', async () => {
+    return [...placeIndex(db).values()]
+      .map((p) => ({ name: p.name, documents: p.documents.size }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+
   /** Tree by record type and century, to walk the archive chronologically. */
   app.get('/api/tree/record-types', async () => {
     const rows = db
       .prepare(
         `SELECT ${typeSql()} AS type,
-                CASE WHEN ${yearSql()} BETWEEN 1400 AND 2026
+                CASE WHEN ${plausibleYearSql()}
                      THEN (${yearSql()} / 100) * 100 END AS century,
                 COUNT(*) AS n
          FROM document d
@@ -636,7 +679,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         };
 
         const texto = [
-          d?.people, d?.place, d?.abstract, d?.transcription,
+          d?.title, d?.people, d?.place, d?.abstract, d?.transcription,
           d?.notes, d?.creator, d?.reference_code, d?.folio,
         ]
           .filter(Boolean)
@@ -1096,7 +1139,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         `SELECT d.id, d.name, d.thumbnail, d.extension,
                 ${typeSql()} AS record_type,
                 ${yearSql()} AS year,
-                COALESCE(des.people, p.name) AS person
+                COALESCE(des.title, des.people, p.name) AS person
          FROM description des
          JOIN document d ON d.id = des.document_id
          LEFT JOIN suggestion p ON p.document_id = d.id
@@ -1523,6 +1566,23 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
          ORDER BY uses DESC, p.name LIMIT 15`,
       )
       .all(`%${matchKey(q)}%`, `%${q}%`);
+  });
+
+  /**
+   * Everyone already linked to a document, whether from the document record
+   * or from an entry within it.
+   */
+  app.get('/api/people/linked', async () => {
+    return db
+      .prepare(
+        `SELECT pe.id, pe.name, pe.gramps_id, COUNT(DISTINCT x.document_id) AS documents
+         FROM (${PERSON_DOCUMENTS}) x
+         JOIN person pe ON pe.id = x.person_id
+         JOIN document d ON d.id = x.document_id AND d.present = 1
+         GROUP BY pe.id
+         ORDER BY pe.name COLLATE NOCASE`,
+      )
+      .all();
   });
 
   /** All that is known of a person in the archive: where they appear and in what role. */
@@ -1988,8 +2048,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       .prepare(
         `SELECT u.id, u.parent_id, u.level, u.title, u.reference_code, u.position,
                 u.start_date, u.end_date, u.extent, u.creator, u.scope_content,
-                (SELECT COUNT(*) FROM document d WHERE d.unit_id = u.id AND d.present = 1) AS documents
-         FROM unit u ORDER BY u.parent_id IS NOT NULL, u.position, u.title`,
+                COALESCE(c.n, 0) AS documents
+         FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id
+         ORDER BY u.parent_id IS NOT NULL, u.position, u.title`,
       )
       .all();
   });
@@ -2452,11 +2513,29 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         .header('x-content-type-options', 'nosniff');
     }
 
-    return reply
+    reply
       .type(doc.mime ?? 'application/octet-stream')
-      .header('content-length', String(info.size))
-      .header('cache-control', 'private, max-age=3600')
-      .send(createReadStream(target));
+      .header('accept-ranges', 'bytes')
+      .header('cache-control', 'private, max-age=3600');
+
+    // A piece of the file, which is how the viewer shows the first page of a
+    // large PDF without downloading all of it.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      // 'bytes=-500' asks for the last 500.
+      const start = range[1] ? Number(range[1]) : Math.max(0, info.size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), info.size - 1) : info.size - 1;
+      if (start > end) {
+        return reply.code(416).header('content-range', `bytes */${info.size}`).send();
+      }
+      return reply
+        .code(206)
+        .header('content-range', `bytes ${start}-${end}/${info.size}`)
+        .header('content-length', String(end - start + 1))
+        .send(createReadStream(target, { start, end }));
+    }
+
+    return reply.header('content-length', String(info.size)).send(createReadStream(target));
   });
 }
 
@@ -2778,6 +2857,37 @@ function ensurePerson(db: DB, name: string, grampsId: string | null): number {
     .prepare('INSERT INTO person (name, match_key) VALUES (?, ?)')
     .run(limpio, clave);
   return Number(res.lastInsertRowid);
+}
+
+/** Case, accents and spacing do not make two places out of one. */
+function placeKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function placeIndex(db: DB): Map<string, { name: string; documents: Set<number> }> {
+  const rows = db
+    .prepare(
+      `SELECT x.document_id, x.name
+       FROM (SELECT document_id, place AS name FROM description
+             UNION ALL
+             SELECT a.document_id, l.name FROM entry a JOIN place l ON l.id = a.place_id) x
+       JOIN document d ON d.id = x.document_id AND d.present = 1`,
+    )
+    .all() as Array<{ document_id: number; name: string | null }>;
+
+  const places = new Map<string, { name: string; documents: Set<number> }>();
+  for (const row of rows) {
+    const key = placeKey(row.name ?? '');
+    if (!key) continue;
+    if (!places.has(key)) places.set(key, { name: row.name!.trim(), documents: new Set() });
+    places.get(key)!.documents.add(row.document_id);
+  }
+  return places;
 }
 
 function unitPath(db: DB, id: number): Array<{ id: number; title: string; level: string }> {

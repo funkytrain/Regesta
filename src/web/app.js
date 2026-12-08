@@ -15,6 +15,7 @@ import {
 import {
   renderFolders,
   renderRecordTypes,
+  renderPlaces,
   renderTags,
   toggleBranch,
 } from './browser.js';
@@ -307,6 +308,7 @@ function readTextPreference(key, fallback) {
 
 /** Which branch of the browser is selected, so it can be highlighted. */
 function currentSelection() {
+  if (state.place) return { type: 'place', id: state.place };
   if (state.unit) return { type: 'unit', id: Number(state.unit) };
   if (state.tag) return { type: 'tag', id: Number(state.tag) };
   if (state.type) return { type: 'record', id: state.type, century: state.century ?? null };
@@ -324,6 +326,8 @@ async function renderBrowser() {
       brBody.innerHTML = renderFolders(await fetchJson('/api/tree/folders'), sel);
     } else if (arbolActivo === 'record-types') {
       brBody.innerHTML = renderRecordTypes(await fetchJson('/api/tree/record-types'), sel);
+    } else if (arbolActivo === 'places') {
+      brBody.innerHTML = renderPlaces(await fetchJson('/api/tree/places'), sel);
     } else {
       brBody.innerHTML = renderTags(await fetchJson('/api/tags'), sel);
     }
@@ -340,6 +344,9 @@ function clearFilters() {
   state.unitTitle = '';
   state.tag = null;
   state.century = null;
+  state.format = null;
+  state.person = null;
+  state.place = null;
   state.review = null;
   state.page = 1;
   document.getElementById('q').value = '';
@@ -650,6 +657,8 @@ async function showSearch() {
   if (state.tag) p.set('tag', state.tag);
   if (state.century) p.set('century', state.century);
   if (state.review) p.set('review', '1');
+  if (state.person) p.set('person', state.person);
+  if (state.place) p.set('place', state.place);
 
   const r = await fetchJson(`/api/search?${p}`);
   state.results = r.results;
@@ -659,7 +668,11 @@ async function showSearch() {
     ? `<strong>${formatNumber(r.total)}</strong> documents for "${esc(state.query)}"`
     : state.type
       ? `<strong>${formatNumber(r.total)}</strong> documents of type ${esc(RECORD_TYPES[state.type] ?? state.type)}`
-      : state.unitTitle
+      : state.person
+        ? `<strong>${formatNumber(r.total)}</strong> documents linked to ${esc(state.unitTitle || 'this person')}`
+        : state.place
+          ? `<strong>${formatNumber(r.total)}</strong> documents from ${esc(state.place)}`
+          : state.unitTitle
         ? `<strong>${formatNumber(r.total)}</strong> documents in ${esc(state.unitTitle)}`
         : state.format
           ? `<strong>${formatNumber(r.total)}</strong> ${esc(
@@ -730,6 +743,13 @@ function pagination(current, pages) {
     </div>`;
 }
 
+/** '1802', or '1802–1840' for something that covers a period. */
+function yearSpan(year, endDate) {
+  const end = /^\d{4}|\d{4}$/.exec(endDate ?? '')?.[0];
+  if (!end || String(year) === end) return String(year ?? '');
+  return `${year ?? '?'}–${end}`;
+}
+
 function card(d, i) {
   // Documents with no thumbnail (PDF, text, Word) show their format instead
   // of an empty slot, so they can be told apart at a glance.
@@ -751,10 +771,10 @@ function card(d, i) {
     <button class="doc" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
       <div class="doc-img">${img}</div>
       <div class="doc-foot">
-        <div class="doc-person">${withSpouse}</div>
+        <div class="doc-person">${d.title ? esc(d.title) : withSpouse}</div>
         <div class="doc-meta">
           <span class="doc-type">${esc(RECORD_TYPES[d.record_type] ?? '')}</span>
-          <span class="doc-year${isDoubtfulYear(d.year) ? ' doubtful-value' : ''}">${d.year ?? ''}</span>
+          <span class="doc-year${isDoubtfulYear(d.year) ? ' doubtful-value' : ''}">${yearSpan(d.year, d.end_date)}</span>
           ${d.page ? `<span>p. ${d.page}</span>` : ''}
           ${brand}
         </div>
@@ -781,7 +801,8 @@ function card(d, i) {
 function preview(d) {
   const lines = [];
 
-  const nombreLargo = (d.person ?? '').length > 34 || d.person_2;
+  // Under a title the people are not on the card at all.
+  const nombreLargo = (d.person ?? '').length > 34 || d.person_2 || (d.title && d.person);
   if (nombreLargo) {
     lines.push(`<strong>${esc(d.person ?? d.name)}</strong>`);
     if (d.person_2) lines.push(`<span class="pv-spouse">and ${esc(d.person_2)}</span>`);
@@ -789,7 +810,7 @@ function preview(d) {
 
   const recordType = [
     RECORD_TYPES[d.record_type] ?? null,
-    d.year ?? null,
+    yearSpan(d.year, d.end_date) || null,
     d.page ? `page ${d.page}` : null,
   ]
     .filter(Boolean)
@@ -873,7 +894,7 @@ async function makePdfThumbnail(id, slot) {
 
   try {
     const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument({ url: `/file/${id}` }).promise;
+    const pdf = await pdfjs.getDocument(pdfSource(id)).promise;
     const page = await pdf.getPage(1);
 
     const base = page.getViewport({ scale: 1 });
@@ -1316,14 +1337,11 @@ document.addEventListener('click', async (e) => {
   if (verDocs) {
     const id = Number(verDocs.dataset.viewUnitDocs);
     const n = scheme.nodes.find((x) => x.id === id);
-    state.query = '';
-    state.type = null;
-    state.tag = null;
-    state.century = null;
+    clearFilters();
     state.unit = String(id);
     state.unitTitle = n?.title ?? '';
-    state.page = 1;
     goTo('search');
+    void renderBrowser();
     return;
   }
 
@@ -1555,7 +1573,7 @@ async function decideReview(action) {
     // save).
     review.corrigiendo = d.id;
     await openDocument(d.id, -1);
-    document.querySelector('[data-tab="describe"]')?.click();
+    setEditing(true);
     return;
   }
 
@@ -1672,7 +1690,7 @@ document.addEventListener('click', async (e) => {
 
   if (correct) {
     await openDocument(Number(correct.dataset.recCorrect), -1);
-    document.querySelector('[data-tab="describe"]')?.click();
+    setEditing(true);
     return;
   }
   if (!batch && !one) return;
@@ -1784,6 +1802,69 @@ document.addEventListener('keydown', (e) => {
  */
 const matches = { queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map() };
 
+/** Which half of People is on screen: pending matches or those already linked. */
+let peopleView = 'queue';
+
+const showPeople = () => (peopleView === 'linked' ? showLinkedPeople() : showMatches());
+
+const peopleSwitch = () => `
+  <nav class="people-switch">
+    <button data-people-view="queue"${peopleView === 'queue' ? ' class="active"' : ''}>To identify</button>
+    <button data-people-view="linked"${peopleView === 'linked' ? ' class="active"' : ''}>Linked</button>
+  </nav>`;
+
+async function showLinkedPeople() {
+  main.innerHTML = '<p class="loading">Loading…</p>';
+  const people = await fetchJson('/api/people/linked');
+  if (state.section !== 'people' || peopleView !== 'linked') return;
+
+  main.innerHTML = `
+    ${peopleSwitch()}
+    <div class="linked-people">
+      <p class="search-summary"><strong>${formatNumber(people.length)}</strong> people linked to documents</p>
+      ${
+        people.length
+          ? `<input id="linked-filter" placeholder="Filter by name…" autocomplete="off">
+             <ul>${people
+               .map(
+                 (p) => `<li><button data-person="${p.id}" data-name="${esc(p.name)}">
+                   <span>${esc(p.name)}</span>
+                   ${p.gramps_id ? `<code>${esc(p.gramps_id)}</code>` : ''}
+                   <span class="count">${formatNumber(p.documents)}</span>
+                 </button></li>`,
+               )
+               .join('')}</ul>`
+          : '<p>Nobody yet. Link a document from its record, or from To identify.</p>'
+      }
+    </div>`;
+}
+
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'linked-filter') return;
+  const wanted = e.target.value.trim().toLowerCase();
+  for (const li of document.querySelectorAll('.linked-people li')) {
+    li.hidden = !li.textContent.toLowerCase().includes(wanted);
+  }
+});
+
+document.addEventListener('click', (e) => {
+  const view = e.target.closest('[data-people-view]');
+  if (view) {
+    peopleView = view.dataset.peopleView;
+    goTo('people');
+    return;
+  }
+
+  const person = e.target.closest('[data-person]');
+  if (person) {
+    clearFilters();
+    state.person = person.dataset.person;
+    state.unitTitle = person.dataset.name;
+    goTo('search');
+    void renderBrowser();
+  }
+});
+
 async function showMatches() {
   main.innerHTML = '<p class="loading">Matching against the tree…</p>';
   matches.done = 0;
@@ -1797,7 +1878,7 @@ async function showMatches() {
     matches.certain_count = r.certain_count ?? 0;
     matches.reviewed = r.reviewed ?? 0;
   } catch (e) {
-    main.innerHTML = `<div class="review-end"><h1>Cannot match</h1>
+    main.innerHTML = `${peopleSwitch()}<div class="review-end"><h1>Cannot match</h1>
       <p class="search-summary">${esc(e.message)}. Connect the Gramps tree from Home.</p></div>`;
     return;
   }
@@ -1805,6 +1886,13 @@ async function showMatches() {
 }
 
 function renderMatch() {
+  // An answer that arrives late must not paint over another screen.
+  if (state.section !== 'people' || peopleView !== 'queue') return;
+  paintMatch();
+  main.insertAdjacentHTML('afterbegin', peopleSwitch());
+}
+
+function paintMatch() {
   const s = matches.queue[matches.idx];
 
   if (!s) {
@@ -2024,7 +2112,7 @@ document.addEventListener('click', (e) => {
 
 // Matching shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
-  if (state.section !== 'people' || !viewer.hidden) return;
+  if (state.section !== 'people' || peopleView !== 'queue' || !viewer.hidden) return;
   if (e.target.matches('input, textarea, select')) return;
 
   switch (e.key) {
@@ -2213,7 +2301,23 @@ async function showDuplicates() {
  */
 const viewerHistory = [];
 
+/**
+ * Identifier of the latest opening. A large file can take seconds, and an
+ * opening that has been overtaken must not paint anything over the newer one:
+ * what is typed in the record is saved to the document it was painted for.
+ */
+let currentOpening = 0;
+
 async function openDocument(id, idx, options = {}) {
+  const opening = ++currentOpening;
+
+  // Opening adds one step to the history, so that Back closes the viewer;
+  // moving from one document to the next stays within that step.
+  if (!options.fromUrl) {
+    if (state.documentoAbierto) history.replaceState(history.state, '', urlFor(id));
+    else history.pushState({ viewer: true }, '', urlFor(id));
+  }
+
   // Where we came from is noted, except when going back (which pops it).
   if (!options.goingBack && !viewer.hidden && state.documentoAbierto &&
       state.documentoAbierto !== id) {
@@ -2225,6 +2329,7 @@ async function openDocument(id, idx, options = {}) {
   if (atras) atras.hidden = viewerHistory.length === 0;
 
   const d = await fetchJson(`/api/document/${id}`);
+  if (opening !== currentOpening) return;
   state.indiceAbierto = idx ?? -1;
   state.zoom = 1;
   state.desplazado = { x: 0, y: 0 };
@@ -2236,8 +2341,27 @@ async function openDocument(id, idx, options = {}) {
   visorTitulo.textContent = d.name;
   docFinder.family = familyOf(d);
   closeDocFinder();
+  closeEntry();
+
+  // The record is painted before the file loads, so it never shows the
+  // previous document's data under this one's title.
+  visorFicha.classList.remove('editing');
+  visorFicha.innerHTML = `
+    <div class="record-head">
+      <button type="button" id="record-edit">Edit</button>
+      <p class="form-status" id="form-status"></p>
+    </div>
+    <div id="record-read">${readPanel(d)}</div>
+    <div id="record-write" hidden>${descriptionForm(d)}</div>
+    <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
+    <div class="record-tags" id="record-tags" data-document="${d.id}"></div>
+    <div id="record-file">${filePanel(d)}</div>`;
+
+  void renderRecordTags(d.id, d.tags ?? []);
+  void renderGramps(d.id, d.description?.gramps_id ?? null);
 
   await showByFormat(d);
+  if (opening !== currentOpening) return;
 
   // If we got here searching for something, the viewer opens straight at the
   // first match: landing at the start of the document would mean hunting by
@@ -2251,38 +2375,66 @@ async function openDocument(id, idx, options = {}) {
     const term = state.query.replace(/^"|"$/g, '');
     openDocFinder(term);
   }
-
-  visorFicha.innerHTML = `
-    <nav class="record-pestanas">
-      <button class="active" data-tab="data">Data</button>
-      <button data-tab="describe">
-        Describe${d.description ? ' <span class="described-dot"></span>' : ''}
-      </button>
-    </nav>
-
-    <div data-panel-record="data">${dataPanel(d)}</div>
-
-    <div data-panel-record="describe" hidden>${descriptionForm(d)}</div>`;
-
-  void renderRecordTags(d.id, d.tags ?? []);
-
-  viewer.hidden = false;
-  document.body.style.overflow = 'hidden';
 }
 
-/** Contents of the Data tab: what is known about the document right now. */
-function dataPanel(d) {
-  const avisos = JSON.parse(d.warnings ?? '[]');
+/** What is known about the document right now: described, or read from its name. */
+function readPanel(d) {
+  const v = d.description ?? {};
   const breadcrumbs = (d.path_to_root ?? []).map((c) => esc(c.title)).join(' › ');
+  const people = [d.person, d.person_2].filter(Boolean).join(' and ');
+
+  const list = (pairs) => {
+    const rows = pairs
+      .filter(([, value]) => value)
+      .map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)
+      .join('');
+    return rows ? `<dl>${rows}</dl>` : '';
+  };
+  const text = (label, value) =>
+    value ? `<h4>${label}</h4><p class="record-text">${esc(value)}</p>` : '';
+
+  const date = v.date || (d.year ? String(d.year) : '');
 
   return `
     ${breadcrumbs ? `<div class="breadcrumbs">${breadcrumbs}</div>` : ''}
-    <h3>${esc(d.person ?? d.name)}</h3>
-    ${d.person_2 ? `<p style="margin-top:-.4rem;color:var(--ink-soft)">and ${esc(d.person_2)}</p>` : ''}
+    <h3>${esc(v.title || people || d.name)}</h3>
+    ${v.title && people ? `<p class="record-people">${esc(people)}</p>` : ''}
     <dl>
       <dt>Record type</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
-      <dt>Year</dt><dd>${readableYear(d.year)}</dd>
+      <dt>Date</dt><dd>${
+        v.date || v.end_date
+          ? esc([date, v.end_date].filter(Boolean).join(' – '))
+          : readableYear(d.year)
+      }</dd>
       ${d.page ? `<dt>Page</dt><dd>${d.page}</dd>` : ''}
+    </dl>
+    ${list([['Place', v.place], ['Folio', v.folio]])}
+    ${text('Abstract', v.abstract)}
+    ${text('Transcription', v.transcription)}
+    ${text('Notes', v.notes)}
+    ${list([
+      ['Creator', v.creator],
+      ['Reference', v.reference_code],
+      ['Medium', v.medium],
+      ['Condition', v.condition],
+      ['Provenance', v.provenance_name],
+    ])}
+    ${
+      d.recorded?.length
+        ? `<h4>People recorded in it</h4>
+           <ul class="record-recorded">${d.recorded
+             .map((p) => `<li>${esc(p.name)} <span>${esc(p.role)}</span></li>`)
+             .join('')}</ul>`
+        : ''
+    }`;
+}
+
+/** About the file itself, which is not edited. */
+function filePanel(d) {
+  const avisos = JSON.parse(d.warnings ?? '[]');
+
+  return `
+    <dl>
       <dt>File</dt><dd>${esc(d.name)}</dd>
       <dt>Size</dt><dd>${fileSize(d.bytes)}${d.width ? ` / ${d.width}x${d.height}` : ''}</dd>
       <dt>Path</dt><dd style="font-size:.8rem;color:var(--ink-faint)">${esc(d.path)}</dd>
@@ -2300,7 +2452,6 @@ function dataPanel(d) {
              <strong>${d.duplicates.length}</strong> identical copy/copies in other folders.</p>`
         : ''
     }
-    <div class="record-tags" id="record-tags" data-document="${d.id}"></div>
     <p style="margin-top:1.2rem">
       <a class="original-link" href="/file/${d.id}" target="_blank" rel="noopener">Open the original in a new tab</a>
     </p>
@@ -2326,7 +2477,7 @@ let catalogueChanged = false;
 
 /**
  * A correction changes how the document is classified, dated and sorted: the
- * Data tab, the side browser and the list behind the viewer must all say so.
+ * record, the side browser and the list behind the viewer must all say so.
  */
 async function refreshAfterSave(docId) {
   catalogueChanged = true;
@@ -2339,10 +2490,10 @@ async function refreshAfterSave(docId) {
 
   try {
     const d = await fetchJson(`/api/document/${docId}`);
-    const panel = document.querySelector('[data-panel-record="data"]');
+    const panel = document.getElementById('record-read');
     if (!panel || state.documentoAbierto !== docId) return;
-    panel.innerHTML = dataPanel(d);
-    void renderRecordTags(d.id, d.tags ?? []);
+    panel.innerHTML = readPanel(d);
+    document.getElementById('record-file').innerHTML = filePanel(d);
   } catch {
     /* it shows on the next opening */
   }
@@ -2411,7 +2562,7 @@ function descriptionForm(d) {
 
   return `
     <form class="record-form" id="form-descripcion" data-document="${d.id}">
-      <p class="form-status" id="form-status"></p>
+      ${field('title', 'Title', v.title, 'placeholder="Baptisms, book 3"')}
 
       <label class="field">
         <span>Record type</span>
@@ -2424,7 +2575,10 @@ function descriptionForm(d) {
       </label>
 
       ${field('people', 'People', suggested.people, 'placeholder="Separated by ·"')}
-      ${field('date', 'Date', suggested.date, 'placeholder="1802 · 1802-05 · 1802-05-14"')}
+      <div class="field-pair">
+        ${field('date', 'Date', suggested.date, 'placeholder="1802-05-14"')}
+        ${field('end_date', 'End date', v.end_date, 'placeholder="If a period"')}
+      </div>
       ${field('place', 'Place', v.place, 'placeholder="Parish or town"')}
       ${field('folio', 'Folio', v.folio, 'placeholder="45v"')}
       ${area('abstract', 'Abstract', v.abstract, 2)}
@@ -2442,8 +2596,6 @@ function descriptionForm(d) {
         <span>Provenance</span>
         <select id="des-provenance" data-procedencia="${d.id}"></select>
       </div>
-
-      <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
 
       ${area('notes', 'Notes', v.notes, 2)}
     </form>`;
@@ -2487,12 +2639,8 @@ function saveField(docId, field, value) {
   );
 }
 
-/** Reflects in the list and the tab that the document is now described. */
+/** Reflects in the list that the document is now described. */
 function markAsDescribed(docId) {
-  const tab = document.querySelector('[data-tab="describe"]');
-  if (tab && !tab.querySelector('.described-dot')) {
-    tab.insertAdjacentHTML('beforeend', ' <span class="described-dot"></span>');
-  }
   const card = document.querySelector(`.doc[data-doc="${docId}"]`);
   if (card) card.dataset.described = '1';
 }
@@ -2513,30 +2661,24 @@ document.addEventListener('change', (e) => {
   saveField(Number(form.dataset.document), field.dataset.field, field.value);
 });
 
-// Tabs of the record panel.
-document.addEventListener('click', (e) => {
-  const tab = e.target.closest('[data-tab]');
-  if (!tab) return;
-  const which = tab.dataset.tab;
+/** Switches the record between reading it and filling it in. */
+function setEditing(on) {
+  const form = document.getElementById('record-write');
+  if (!form) return;
+  form.hidden = !on;
+  document.getElementById('record-read').hidden = on;
+  document.getElementById('record-edit').textContent = on ? 'Done' : 'Edit';
+  visorFicha.classList.toggle('editing', on);
+  if (on) void loadProvenances();
+}
 
-  for (const b of document.querySelectorAll('[data-tab]')) {
-    b.classList.toggle('active', b === tab);
-  }
-  for (const p of document.querySelectorAll('[data-panel-record]')) {
-    p.hidden = p.dataset.panelRecord !== which;
-  }
-  if (which === 'describe') {
-    void loadProvenances();
-    const slot = document.getElementById('field-gramps');
-    // It always repaints: the slot is new for each document, and marking it
-    // as painted left the section empty when the viewer was reopened.
-    if (slot) {
-      const docId = Number(slot.dataset.grampsDoc);
-      void fetchJson(`/api/document/${docId}`).then((d) =>
-        renderGramps(docId, d.description?.gramps_id ?? null),
-      );
-    }
-  }
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#record-edit')) setEditing(!visorFicha.classList.contains('editing'));
+});
+
+// Enter in a field must not reload the page: each field already saves itself.
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'form-descripcion') e.preventDefault();
 });
 
 /* ---------- Link with the Gramps tree ---------- */
@@ -2551,7 +2693,8 @@ document.addEventListener('click', (e) => {
  */
 async function renderGramps(docId, grampsId) {
   const slot = document.getElementById('field-gramps');
-  if (!slot) return;
+  // The answer may arrive after another document has been opened.
+  if (!slot || Number(slot.dataset.grampsDoc) !== docId) return;
 
   let estadoG;
   try {
@@ -2560,6 +2703,12 @@ async function renderGramps(docId, grampsId) {
     return;
   }
   if (!slot.isConnected) return;
+
+  // With nothing to read, the section is only of use while editing.
+  slot.classList.toggle(
+    'edit-only',
+    !estadoG.configured || !estadoG.available || !grampsId,
+  );
 
   if (!estadoG.configured || !estadoG.available) {
     slot.innerHTML = `
@@ -2837,6 +2986,7 @@ async function assignProvenance(docId, procedenciaId) {
       notice.className = 'form-status ok';
     }
     markAsDescribed(docId);
+    void refreshAfterSave(docId);
   } catch {
     /* it is retried on the next choose */
   }
@@ -3006,6 +3156,9 @@ function familyOf(d) {
  * through an image element, so a PDF or a text file opened blank.
  */
 async function showByFormat(d) {
+  // Images and unsupported files load nothing here, but they still have to
+  // abandon a PDF that is on its way.
+  const mine = ++currentLoad;
   const family = familyOf(d);
   const canvas = document.getElementById('viewer-canvas');
   canvas.hidden = family !== 'image';
@@ -3034,6 +3187,7 @@ async function showByFormat(d) {
     viewer.hidden = false;
     document.body.style.overflow = 'hidden';
     await new Promise((listo) => requestAnimationFrame(listo));
+    if (mine !== currentLoad) return;
   }
 
   // The content is awaited, so it can be searched as soon as it opens.
@@ -3088,7 +3242,7 @@ async function showPdf(d) {
 
   try {
     const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument({ url: `/file/${d.id}` }).promise;
+    const pdf = await pdfjs.getDocument(pdfSource(d.id)).promise;
     if (mine !== currentLoad) return; // another document was opened meanwhile
 
     pdfEstado.documento = pdf;
@@ -3267,6 +3421,17 @@ async function showWord(d) {
       <a href="/file/${d.id}" target="_blank" rel="noopener">Open the original</a></p>`;
   }
 }
+
+/**
+ * Only the pieces a page needs are asked for: left to itself PDF.js goes on to
+ * download the whole file, which for a scanned book is hundreds of megabytes.
+ */
+const pdfSource = (id) => ({
+  url: `/file/${id}`,
+  disableAutoFetch: true,
+  disableStream: true,
+  rangeChunkSize: 512 * 1024,
+});
 
 /** PDF.js is loaded only the first time it is needed. */
 let pdfjsCargado = null;
@@ -3514,13 +3679,18 @@ function viewerBack() {
 
 document.getElementById('viewer-back').addEventListener('click', viewerBack);
 
-function closeViewer() {
+function closeViewer(options = {}) {
+  if (!options.fromUrl) {
+    if (history.state?.viewer) history.back();
+    else history.replaceState(null, '', urlFor());
+  }
   viewer.hidden = true;
   visorImg.src = '';
   viewerHistory.length = 0;
   state.documentoAbierto = null;
   document.getElementById('viewer-back').hidden = true;
   currentLoad++; // discards any load in progress
+  currentOpening++;
   closeDocFinder();
   closeEntry();
   toggleCropMode(false);
@@ -4504,6 +4674,10 @@ function enablePdfDrag() {
 
   panel.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    // The pages and their margins are children of the panel; a press on the
+    // panel itself is a press on its scrollbar, which moves the other way
+    // from the page and is left to the browser.
+    if (e.target === panel) return;
     arrastrando = true;
     movido = 0;
     desde = { x: e.clientX, y: e.clientY };
@@ -4547,16 +4721,81 @@ function enablePdfDrag() {
 }
 
 function moveInList(step) {
-  const i = state.indiceAbierto + step;
+  // Looked up by document: arriving from an address there is no index yet.
+  const at = state.results.findIndex((r) => r.id === state.documentoAbierto);
+  const i = (at >= 0 ? at : state.indiceAbierto) + step;
   if (i < 0 || i >= state.results.length) return;
   openDocument(state.results[i].id, i);
 }
 
 /* ---------- Navigation ---------- */
 
-function goTo(section) {
+/*
+ * The address says what is on screen, so that Back, Forward, reloading and
+ * bookmarks work. It lives after the '#': the server never sees it.
+ */
+const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'gaps', 'duplicates'];
+
+/** Name in the address and field of the state, for each search filter. */
+const URL_FILTERS = [
+  ['q', 'query'], ['type', 'type'], ['century', 'century'], ['unit', 'unit'],
+  ['tag', 'tag'], ['format', 'format'], ['person', 'person'], ['place', 'place'],
+  ['label', 'unitTitle'],
+];
+
+function urlFor(documentId) {
+  const p = new URLSearchParams();
+  if (state.section === 'search') {
+    for (const [name, field] of URL_FILTERS) if (state[field]) p.set(name, state[field]);
+    if (state.page > 1) p.set('page', String(state.page));
+  }
+  if (state.section === 'people' && peopleView === 'linked') p.set('view', 'linked');
+  if (documentId) p.set('doc', String(documentId));
+  const query = p.toString();
+  return `#/${state.section}${query ? `?${query}` : ''}`;
+}
+
+function pushUrl() {
+  const url = urlFor();
+  if (url !== location.hash) history.pushState(null, '', url);
+}
+
+let painted = false;
+
+/** Puts on screen what the address says. */
+function applyUrl() {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const p = new URLSearchParams(query);
+  const section = SECTIONS.includes(path) ? path : 'home';
+  const documentId = Number(p.get('doc')) || null;
+  p.delete('doc');
+  const wanted = `#/${section}${p.toString() ? `?${p}` : ''}`;
+
+  // Closing the viewer with Back leaves the list as it was, scroll and all.
+  if (!painted || wanted !== urlFor()) {
+    painted = true;
+    clearFilters();
+    for (const [name, field] of URL_FILTERS) {
+      state[field] = p.get(name) ?? (field === 'query' || field === 'unitTitle' ? '' : null);
+    }
+    document.getElementById('q').value = state.query;
+    peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
+    goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
+    void renderBrowser();
+  }
+
+  if (documentId && documentId !== state.documentoAbierto) {
+    openDocument(documentId, -1, { fromUrl: true }).catch(() => closeViewer());
+  } else if (!documentId && !viewer.hidden) {
+    closeViewer({ fromUrl: true });
+  }
+}
+window.addEventListener('popstate', applyUrl);
+
+function goTo(section, options = {}) {
   state.section = section;
-  state.page = 1;
+  state.page = options.page ?? 1;
+  if (!options.fromUrl) pushUrl();
   for (const b of document.querySelectorAll('.sections button')) {
     b.classList.toggle('active', b.dataset.go === section);
   }
@@ -4565,7 +4804,7 @@ function goTo(section) {
     search: showSearch,
     classification: showClassification,
     review: showReview,
-    people: showMatches,
+    people: showPeople,
     gaps: showGaps,
     duplicates: showDuplicates,
   })[section]?.().catch((e) => {
@@ -4575,12 +4814,14 @@ function goTo(section) {
 
 document.getElementById('form-search').addEventListener('submit', (e) => {
   e.preventDefault();
-  state.query = document.getElementById('q').value.trim();
-  state.type = null;
-  state.unit = null;
-  state.unitTitle = '';
-  state.page = 1;
+  // The box at the top searches the whole archive: a tag or a century left
+  // over from the browser would narrow the results without saying so.
+  const query = document.getElementById('q').value.trim();
+  clearFilters();
+  state.query = query;
+  document.getElementById('q').value = query;
   goTo('search');
+  void renderBrowser();
 });
 
 document.addEventListener('click', (e) => {
@@ -4593,25 +4834,19 @@ document.addEventListener('click', (e) => {
 
   const byType = e.target.closest('[data-search-type]');
   if (byType) {
+    clearFilters();
     state.type = byType.dataset.searchType;
-    state.format = null;
-    state.query = '';
-    state.unit = null;
-    state.unitTitle = '';
-    document.getElementById('q').value = '';
     goTo('search');
+    void renderBrowser();
     return;
   }
 
   const byFormat = e.target.closest('[data-search-format]');
   if (byFormat) {
+    clearFilters();
     state.format = byFormat.dataset.searchFormat;
-    state.type = null;
-    state.query = '';
-    state.unit = null;
-    state.unitTitle = '';
-    document.getElementById('q').value = '';
     goTo('search');
+    void renderBrowser();
     return;
   }
 
@@ -4624,6 +4859,7 @@ document.addEventListener('click', (e) => {
   const pageBtn = e.target.closest('[data-page]');
   if (pageBtn && !pageBtn.disabled) {
     state.page = Number(pageBtn.dataset.page);
+    pushUrl();
     showSearch();
     main.scrollTo({ top: 0 });
     return;
@@ -4714,6 +4950,15 @@ brBody.addEventListener('click', (e) => {
         /* offline: retried whenever the user wants */
       }
     })();
+    return;
+  }
+
+  const place = e.target.closest('[data-place-exp]');
+  if (place) {
+    clearFilters();
+    state.place = place.dataset.placeExp;
+    goTo('search');
+    void renderBrowser();
     return;
   }
 
@@ -4935,6 +5180,7 @@ document.addEventListener('change', (e) => {
     return;
   }
   state.page = 1;
+  pushUrl();
   showSearch();
   main.scrollTo({ top: 0 });
 });
@@ -5208,6 +5454,5 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'e' || e.key === 'E') toggleBrowser();
 });
 
-goTo('home');
-void renderBrowser();
+applyUrl();
 watchState();
