@@ -12,10 +12,12 @@ import {
   markOnPage,
   pagesWithTerm,
 } from './find-in-document.js';
+import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
 import {
   renderFolders,
   renderRecordTypes,
   renderPlaces,
+  renderPeople,
   renderTags,
   toggleBranch,
 } from './browser.js';
@@ -314,16 +316,49 @@ function selectedTags() {
 /** Which branch of the browser is selected, so it can be highlighted. */
 function currentSelection() {
   if (state.place) return { type: 'place', id: state.place };
+  if (state.person) return { type: 'person', id: state.person };
   if (state.unit) return { type: 'unit', id: Number(state.unit) };
   if (state.tag) return { type: 'tag', ids: selectedTags().map(Number) };
   if (state.type) return { type: 'record', id: state.type, century: state.century ?? null };
   return null;
 }
 
+/**
+ * The tab bar scrolls sideways when the tabs do not fit. This keeps the
+ * active one in view and shows a fade while there is more to the right.
+ */
+function updateTabsOverflow(revealActive = false) {
+  const bar = document.querySelector('.br-tabs');
+  if (!bar) return;
+  if (revealActive) {
+    bar.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  const more = bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 4;
+  bar.classList.toggle('has-more', more);
+}
+
+{
+  const bar = document.querySelector('.br-tabs');
+  bar?.addEventListener('scroll', () => updateTabsOverflow());
+  window.addEventListener('resize', () => updateTabsOverflow());
+  // A mouse wheel only scrolls vertically: over the tabs it moves them sideways.
+  bar?.addEventListener(
+    'wheel',
+    (e) => {
+      if (bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      bar.scrollLeft += e.deltaY;
+    },
+    { passive: false },
+  );
+}
+
 async function renderBrowser() {
   for (const b of document.querySelectorAll('.br-tabs button')) {
     b.classList.toggle('active', b.dataset.tree === arbolActivo);
   }
+
+  updateTabsOverflow(true);
 
   try {
     const sel = currentSelection();
@@ -333,6 +368,8 @@ async function renderBrowser() {
       brBody.innerHTML = renderRecordTypes(await fetchJson('/api/tree/record-types'), sel);
     } else if (arbolActivo === 'places') {
       brBody.innerHTML = renderPlaces(await fetchJson('/api/tree/places'), sel);
+    } else if (arbolActivo === 'people') {
+      brBody.innerHTML = renderPeople(await fetchJson('/api/people/linked'), sel);
     } else {
       brBody.innerHTML = renderTags(await fetchJson('/api/tags'), sel);
     }
@@ -1846,6 +1883,15 @@ async function showLinkedPeople() {
     </div>`;
 }
 
+// Filter box of the People tab in the side browser.
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'br-people-filter') return;
+  const wanted = e.target.value.trim().toLowerCase();
+  for (const b of document.querySelectorAll('#br-body [data-person-exp]')) {
+    b.hidden = !b.textContent.toLowerCase().includes(wanted);
+  }
+});
+
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'linked-filter') return;
   const wanted = e.target.value.trim().toLowerCase();
@@ -2410,7 +2456,7 @@ function readPanel(d) {
       <dt>Record type</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
       <dt>Date</dt><dd>${
         v.date || v.end_date
-          ? esc([date, v.end_date].filter(Boolean).join(' – '))
+          ? esc([showDate(date), showDate(v.end_date)].filter(Boolean).join(' – '))
           : readableYear(d.year)
       }</dd>
       ${d.page ? `<dt>Page</dt><dd>${d.page}</dd>` : ''}
@@ -2586,7 +2632,8 @@ function descriptionForm(d) {
         ${field('date', 'Date', suggested.date, 'placeholder="1802-05-14"')}
         ${field('end_date', 'End date', v.end_date, 'placeholder="If a period"')}
       </div>
-      ${field('place', 'Place', v.place, 'placeholder="Parish or town"')}
+      ${field('place', 'Place', v.place, 'placeholder="Parish or town" list="des-places-suggested" autocomplete="off"')}
+      <datalist id="des-places-suggested"></datalist>
       ${field('folio', 'Folio', v.folio, 'placeholder="45v"')}
       ${area('abstract', 'Abstract', v.abstract, 2)}
       ${area('transcription', 'Transcription', v.transcription, 5)}
@@ -2658,14 +2705,178 @@ document.addEventListener('input', (e) => {
   if (!field) return;
   const form = field.closest('#form-descripcion');
   if (!form) return;
+  if (field.dataset.field === 'place') suggestDescriptionPlaces(field.value);
   saveField(Number(form.dataset.document), field.dataset.field, field.value);
 });
+
+/**
+ * Offers the places already used, so that "New York" and "new york" do not end
+ * up as two entries. Typing freely still works: these are only suggestions.
+ */
+let placeSuggestTimer = null;
+function suggestDescriptionPlaces(text) {
+  clearTimeout(placeSuggestTimer);
+  placeSuggestTimer = setTimeout(async () => {
+    const list = document.getElementById('des-places-suggested');
+    if (!list || !text.trim()) return;
+    try {
+      const lugares = await fetchJson(`/api/places/suggest?q=${encodeURIComponent(text)}`);
+      list.innerHTML = lugares
+        .map(
+          (l) =>
+            `<option value="${esc(l.name)}">${l.documents} document(s)</option>`,
+        )
+        .join('');
+    } catch {
+      /* without suggestions you can still type */
+    }
+  }, 150);
+}
 document.addEventListener('change', (e) => {
   const field = e.target.closest('select[data-field]');
   if (!field) return;
   const form = field.closest('#form-descripcion');
   if (!form) return;
   saveField(Number(form.dataset.document), field.dataset.field, field.value);
+});
+
+/* ---------- Typed dates: readings, and how they are shown ---------- */
+
+/**
+ * Dates are stored as partial ISO-8601, but people type them any way they
+ * like, and read them in their own order. The user picks that order once; it
+ * decides which reading of an ambiguous date comes first and how stored dates
+ * are shown. Nothing typed is blocked: the field only offers readings.
+ */
+function getDateOrder() {
+  const saved = readTextPreference('regesta.dateOrder', '');
+  return saved in DATE_ORDERS ? saved : guessOrder(navigator.language);
+}
+
+/** A stored date in the order the user chose; text that is not ISO stays as typed. */
+function showDate(value) {
+  return formatDate(value, getDateOrder());
+}
+
+/** Is this input one of the date fields of the description or of an entry? */
+function isDateField(el) {
+  if (!el || el.tagName !== 'INPUT') return false;
+  if (el.closest('#form-descripcion')) return ['date', 'end_date'].includes(el.dataset.field);
+  if (el.closest('#form-entry')) return el.dataset.entryField === 'date';
+  return false;
+}
+
+/** 'October 11, 1876' in the user's language, to tell the readings apart at a glance. */
+function readableCandidate(c) {
+  const [y, m = '1', d = '1'] = c.iso.split('-');
+  const when = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  const opts =
+    c.precision === 'year'
+      ? { year: 'numeric' }
+      : c.precision === 'month'
+        ? { year: 'numeric', month: 'long' }
+        : { year: 'numeric', month: 'long', day: 'numeric' };
+  try {
+    return new Intl.DateTimeFormat(navigator.language, { ...opts, timeZone: 'UTC' }).format(when);
+  } catch {
+    return c.iso;
+  }
+}
+
+/** The field the open panel belongs to: Date and End date sit side by side. */
+let dateAssistField = null;
+
+function removeDateAssist() {
+  document.getElementById('date-assist')?.remove();
+  dateAssistField = null;
+}
+
+function updateDateAssist(field) {
+  const order = getDateOrder();
+  const r = parseDate(field.value, order);
+
+  // Empty, or already in stored form: there is nothing to offer.
+  if (r.empty || r.isIso) {
+    removeDateAssist();
+    return;
+  }
+
+  let panel = document.getElementById('date-assist');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'date-assist';
+    panel.className = 'date-assist';
+    // A click on a reading must not take the focus away from the field.
+    panel.addEventListener('mousedown', (e) => {
+      if (!e.target.closest('select')) e.preventDefault();
+    });
+  }
+  dateAssistField = field;
+  const anchor = field.closest('.field-pair') ?? field.closest('label.field') ?? field;
+  if (panel.previousElementSibling !== anchor) anchor.after(panel);
+
+  const options = Object.entries(DATE_ORDERS)
+    .map(
+      ([k, o]) => `<option value="${k}"${k === order ? ' selected' : ''}>${esc(o.label)}</option>`,
+    )
+    .join('');
+
+  const readings = r.candidates
+    .map(
+      (c) => `<button type="button" class="date-reading" data-date-pick="${c.iso}">
+        <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
+      </button>`,
+    )
+    .join('');
+
+  panel.dataset.state = r.recognised ? (r.ambiguous ? 'ambiguous' : 'one') : 'none';
+  panel.innerHTML = `
+    ${
+      r.ambiguous
+        ? '<p class="date-note">Which date do you mean?</p>'
+        : r.recognised
+          ? '<p class="date-note">Store it as:</p>'
+          : '<p class="date-note date-warn">Date not recognised. It is saved as you typed it.</p>'
+    }
+    ${readings}
+    <label class="date-order">
+      <span>Read dates as</span>
+      <select id="date-order">${options}</select>
+    </label>`;
+}
+
+document.addEventListener('input', (e) => {
+  if (isDateField(e.target)) updateDateAssist(e.target);
+});
+document.addEventListener('focusin', (e) => {
+  if (isDateField(e.target)) updateDateAssist(e.target);
+});
+document.addEventListener('focusout', (e) => {
+  const panel = document.getElementById('date-assist');
+  if (!panel) return;
+  // Moving into the panel itself (its order selector) keeps it open.
+  if (e.relatedTarget && (panel.contains(e.relatedTarget) || isDateField(e.relatedTarget))) return;
+  removeDateAssist();
+});
+
+document.addEventListener('click', (e) => {
+  const pick = e.target.closest('[data-date-pick]');
+  if (!pick) return;
+  const field = dateAssistField;
+  if (!field?.isConnected) return;
+  field.value = pick.dataset.datePick;
+  // The ordinary input handler saves it, exactly as if it had been typed.
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  removeDateAssist();
+  field.focus();
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'date-order') return;
+  writePreference('regesta.dateOrder', e.target.value);
+  if (dateAssistField?.isConnected) updateDateAssist(dateAssistField);
+  // The record on screen shows dates in the new order.
+  if (state.documentoAbierto) void refreshAfterSave(state.documentoAbierto);
 });
 
 /** Switches the record between reading it and filling it in. */
@@ -3129,6 +3340,7 @@ document.addEventListener('submit', async (e) => {
 
     const doc = await fetchJson(`/api/document/${docId}`);
     await renderRecordTags(docId, doc.tags ?? []);
+    catalogueChanged = true;
     if (arbolActivo === 'tags') void renderBrowser();
   } catch {
     field.setCustomValidity('The tag could not be created');
@@ -3155,6 +3367,10 @@ document.addEventListener('click', async (e) => {
         apply: poner,
       }),
     });
+    // So that the card in the grid behind the viewer is redrawn on closing,
+    // even if the record was never put into edit mode.
+    catalogueChanged = true;
+    if (viewer.hidden) redrawBehindViewer();
     if (arbolActivo === 'tags') void renderBrowser();
   } catch {
     // The visual change is undone if it did not reach the server.
@@ -4987,6 +5203,16 @@ brBody.addEventListener('click', (e) => {
   if (place) {
     clearFilters();
     state.place = place.dataset.placeExp;
+    goTo('search');
+    void renderBrowser();
+    return;
+  }
+
+  const personNode = e.target.closest('[data-person-exp]');
+  if (personNode) {
+    clearFilters();
+    state.person = personNode.dataset.personExp;
+    state.unitTitle = personNode.dataset.title ?? '';
     goTo('search');
     void renderBrowser();
     return;

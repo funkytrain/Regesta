@@ -611,6 +611,27 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
+  /**
+   * Places already used anywhere (descriptions and entries) that match what is
+   * being typed, most used first. Case, accents and spacing do not make two
+   * suggestions out of one. Free entry stays possible: these are only offers.
+   */
+  app.get<{ Querystring: { q?: string } }>('/api/places/suggest', async (request) => {
+    const key = placeKey(request.query.q ?? '');
+    if (key.length < 1) return [];
+    return [...placeIndex(db).entries()]
+      .filter(([k]) => k.includes(key))
+      .map(([k, p]) => ({ name: p.name, documents: p.documents.size, starts: k.startsWith(key) }))
+      .sort(
+        (a, b) =>
+          Number(b.starts) - Number(a.starts) ||
+          b.documents - a.documents ||
+          a.name.localeCompare(b.name),
+      )
+      .slice(0, 15)
+      .map(({ name, documents }) => ({ name, documents }));
+  });
+
   /** Tree by record type and century, to walk the archive chronologically. */
   app.get('/api/tree/record-types', async () => {
     const rows = db

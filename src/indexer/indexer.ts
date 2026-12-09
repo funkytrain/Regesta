@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readdir, stat, mkdir } from 'node:fs/promises';
+import { readdir, stat, mkdir, access } from 'node:fs/promises';
 import { join, relative, extname, basename, sep } from 'node:path';
 import sharp from 'sharp';
 import type { DB } from '../server/db.js';
@@ -206,6 +206,71 @@ function indexForSearch(db: DB, docId: number, name: string, extra: string): voi
 }
 
 /**
+ * Finds the registered document a file has been moved or renamed from: same
+ * content (hash), a different path, and nothing left at the old path. Returns
+ * its id, or null if this is a new file (or a copy: the original is still
+ * there).
+ */
+async function findMovedFrom(
+  db: DB,
+  root: string,
+  hash: string,
+  rel: string,
+): Promise<number | null> {
+  const candidates = db
+    .prepare('SELECT id, path FROM document WHERE hash = ? AND path != ? ORDER BY present ASC, id')
+    .all(hash, rel) as Array<{ id: number; path: string }>;
+  for (const c of candidates) {
+    try {
+      await access(join(root, c.path));
+    } catch {
+      return c.id; // the old path is gone: this is the same document, moved
+    }
+  }
+  return null;
+}
+
+/** Points an existing document at its new path, keeping all its metadata. */
+function adoptMoved(
+  db: DB,
+  id: number,
+  f: {
+    rel: string;
+    name: string;
+    ext: string;
+    bytes: number;
+    mtime: string;
+    hash: string;
+    thumbnail: string | null;
+    width: number | null;
+    height: number | null;
+    unitId: number | null;
+  },
+): void {
+  db.prepare(
+    `UPDATE document
+     SET path = ?, name = ?, extension = ?, mime = ?, bytes = ?, mtime = ?, hash = ?,
+         thumbnail = COALESCE(?, thumbnail), width = COALESCE(?, width),
+         height = COALESCE(?, height), unit_id = ?, present = 1, seen_at = datetime('now')
+     WHERE id = ?`,
+  ).run(
+    f.rel,
+    f.name,
+    f.ext,
+    MIME[f.ext] ?? null,
+    f.bytes,
+    f.mtime,
+    f.hash,
+    f.thumbnail,
+    f.width,
+    f.height,
+    f.unitId,
+    id,
+  );
+  indexForSearch(db, id, f.name, f.rel);
+}
+
+/**
  * Walks the root and brings the database up to date.
  *
  * A file that is no longer on disk is not deleted: it is flagged
@@ -274,6 +339,7 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
       const byHash = db
         .prepare('SELECT id, path FROM document WHERE hash = ? AND path != ?')
         .all(hash, rel) as Array<{ id: number; path: string }>;
+      const movedFrom = existing ? null : await findMovedFrom(db, op.root, hash, rel);
 
       let thumbnail: string | null = null;
       let width: number | null = null;
@@ -301,6 +367,14 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
           ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
           summary.updated++;
           indexForSearch(db, existing.id, name, rel);
+          return;
+        }
+
+        if (movedFrom !== null) {
+          adoptMoved(db, movedFrom, {
+            rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height, unitId,
+          });
+          summary.moved++;
           return;
         }
 
@@ -437,6 +511,7 @@ export async function indexOne(
   }
 
   const hash = await computeHash(absolutePath);
+  const movedFrom = existing ? null : await findMovedFrom(db, root, hash, rel);
 
   let thumbnail: string | null = null;
   let width: number | null = null;
@@ -461,6 +536,13 @@ export async function indexOne(
       ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
       indexForSearch(db, existing.id, name, rel);
       return existing.id;
+    }
+
+    if (movedFrom !== null) {
+      adoptMoved(db, movedFrom, {
+        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height, unitId,
+      });
+      return movedFrom;
     }
 
     const r = db
