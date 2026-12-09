@@ -52,6 +52,13 @@ describe('places', () => {
     assert.deepEqual(await found('/api/search?place=alcoy'), [first, second]);
     assert.deepEqual(await found('/api/search?place=Elche'), []);
   });
+
+  test('typing offers the places already used, once each', async () => {
+    assert.deepEqual(await get('/api/places/suggest?q=alc'), [{ name: 'Alcoy', documents: 2 }]);
+    assert.deepEqual(await get('/api/places/suggest?q=%20ALCOY'), [{ name: 'Alcoy', documents: 2 }]);
+    assert.deepEqual(await get('/api/places/suggest?q=Elche'), []);
+    assert.deepEqual(await get('/api/places/suggest'), []);
+  });
 });
 
 describe('title and end date', () => {

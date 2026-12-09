@@ -6,10 +6,11 @@
  * which is how an archive is actually used: you walk a branch and look at
  * what is inside without losing sight of where you are.
  *
- * Four ways through the same material:
+ * Five ways through the same material:
  *   - Folders      - the real structure on disk, the one the user knows.
  *   - Record types - baptisms, marriages and burials, by century.
  *   - Places       - the parishes and towns written in the records.
+ *   - People       - the people linked to documents (Gramps or the archive).
  *   - Tags         - the user's own marks, not a classification but a way of
  *                    working.
  */
@@ -175,6 +176,31 @@ export function renderPlaces(places, selection) {
         </button>`,
     )
     .join('');
+}
+
+/* ---------- People (linked) ---------- */
+
+export function renderPeople(people, selection) {
+  if (!people.length) {
+    return '<p class="br-empty">Nobody linked yet. Link a document to a person from its record.</p>';
+  }
+
+  return `
+    <input class="br-filter" id="br-people-filter" placeholder="Filter by name…"
+           autocomplete="off" aria-label="Filter people by name">
+    ${people
+      .map(
+        (p) => `
+        <button class="node-exp ${
+          selection?.type === 'person' && String(selection.id) === String(p.id) ? 'active' : ''
+        }" data-person-exp="${p.id}" data-title="${esc(p.name)}"
+                title="${esc(p.name)}${p.gramps_id ? ` (${esc(p.gramps_id)})` : ''} - ${formatNumber(p.documents)} documents">
+          <span class="arrow hollow">▶</span>
+          <span class="lbl">${esc(p.name)}</span>
+          <span class="count">${formatNumber(p.documents)}</span>
+        </button>`,
+      )
+      .join('')}`;
 }
 
 /* ---------- Tags ---------- */
