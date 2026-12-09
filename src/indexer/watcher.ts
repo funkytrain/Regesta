@@ -23,7 +23,8 @@ import { extractText } from './extract-text.js';
 import { inSkippedFolder } from './filename-parser.js';
 
 export interface WatcherOptions {
-  root: string;
+  /** The folder to watch. Null until the user chooses one: it then idles. */
+  root: string | null;
   thumbnailDir: string;
   /** Minutes between full sweeps. 0 disables them. */
   sweepMinutes?: number;
@@ -69,9 +70,11 @@ export class Watcher {
   }
 
   start(): void {
-    if (this.watcher) return;
+    const root = this.op.root;
+    // No folder chosen yet: nothing to watch until changeRoot() gives one.
+    if (this.watcher || !root) return;
 
-    this.watcher = watch(this.op.root, {
+    this.watcher = watch(root, {
       // Does not report what already exists at start-up: the sweep handles
       // that.
       ignoreInitial: true,
@@ -82,7 +85,7 @@ export class Watcher {
       // The same folders the indexer skips. Without #snapshot, chokidar walked
       // every Synology snapshot and exhausted the system's file watchers
       // (ENOSPC).
-      ignored: (path) => inSkippedFolder(relative(this.op.root, path)),
+      ignored: (path) => inSkippedFolder(relative(root, path)),
       // On a network share system notifications do not always arrive; polling
       // is more expensive but reliable. Enabled only when needed.
       usePolling: process.env.REGESTA_POLLING === '1',
@@ -93,7 +96,7 @@ export class Watcher {
       .on('add', (path) => this.enqueue(path))
       .on('change', (path) => this.enqueue(path))
       .on('unlink', (path) => {
-        markMissing(this.db, this.op.root, path);
+        markMissing(this.db, root, path);
         this.state.lastChange = new Date().toISOString();
         this.log(`gone: ${path}`);
       })
@@ -115,7 +118,7 @@ export class Watcher {
       });
 
     this.state.active = true;
-    this.log(`watching ${this.op.root}`);
+    this.log(`watching ${root}`);
 
     const minutes = this.op.sweepMinutes ?? 360;
     if (minutes > 0) {
@@ -142,8 +145,10 @@ export class Watcher {
   }
 
   private async process(path: string): Promise<void> {
+    const root = this.op.root;
+    if (!root) return;
     try {
-      const id = await indexOne(this.db, this.op.root, path, this.op.thumbnailDir);
+      const id = await indexOne(this.db, root, path, this.op.thumbnailDir);
       if (id === null) return;
 
       if (this.op.withText !== false) await this.extract(id, path);
@@ -197,13 +202,14 @@ export class Watcher {
    * server was stopped, files moved between folders.
    */
   async sweep(): Promise<void> {
-    if (this.state.sweeping) return;
+    const root = this.op.root;
+    if (!root || this.state.sweeping) return;
     this.state.sweeping = true;
     this.log('full sweep');
 
     try {
       const r = await index(this.db, {
-        root: this.op.root,
+        root,
         thumbnailDir: this.op.thumbnailDir,
       });
       this.state.lastSweep = new Date().toISOString();

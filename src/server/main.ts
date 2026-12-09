@@ -58,8 +58,12 @@ const app = Fastify({
  * case file system notifications do not make it across the network.
  */
 const documentRoot = readSetting(db, 'document_root');
+// It exists even when no folder has been chosen yet: it waits idle, and picks
+// the folder up as soon as the user selects one from the interface. Created
+// only when a folder was already saved, choosing it later did nothing until the
+// server was restarted.
 const watcher =
-  documentRoot && process.env.REGESTA_WATCH !== '0'
+  process.env.REGESTA_WATCH !== '0'
     ? new Watcher(db, {
         root: documentRoot,
         thumbnailDir: THUMBNAIL_DIR,
@@ -114,10 +118,10 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 await app.listen({ port: PORT, host: '0.0.0.0' });
 app.log.info(`Regesta on http://localhost:${PORT}`);
 
-if (watcher) {
+if (!documentRoot) {
+  app.log.warn('No folder indexed yet: choose one in the application, or run "npm run index -- --root <folder>"');
+} else if (watcher) {
   watcher.start();
   // A sweep at start-up picks up whatever changed while the server was down.
   void watcher.sweep();
-} else if (!documentRoot) {
-  app.log.warn('No folder indexed yet: run "npm run index -- --root <folder>"');
 }
