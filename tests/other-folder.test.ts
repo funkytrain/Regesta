@@ -57,6 +57,8 @@ describe('switching to another folder', () => {
     // The same length, which is the first thing that is compared.
     const a = folder('a', { 'book.txt': 'baptisms 1800', 'only-a.txt': 'x' });
     const b = folder('b', { 'book.txt': 'funerals 1900' });
+    // Both were written just now, and a fast disk gives them the same time.
+    utimesSync(join(b, 'book.txt'), new Date(), new Date(1990, 1, 1));
     await sweep(a);
     describe_('book.txt', 'about A');
 

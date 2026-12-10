@@ -1,23 +1,15 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve, normalize, sep } from 'node:path';
+import { resolve } from 'node:path';
+import { insideOf } from '../src/server/paths.ts';
 
 /**
  * The application serves files from the user's folder and is exposed on the
  * local network. Without this check, a crafted request could read any file
  * on the machine.
- *
- * It tests the same function the API uses, replicated here because it is not
- * exported: if it changes there, this test must change with it.
  */
-function insideOf(base: string, candidata: string): string | null {
-  const raizAbs = resolve(base);
-  const destino = resolve(raizAbs, normalize(candidata));
-  if (destino !== raizAbs && !destino.startsWith(raizAbs + sep)) return null;
-  return destino;
-}
 
-const BASE = resolve('C:/regesta/data/miniaturas');
+const BASE = resolve('regesta/data/miniaturas');
 
 describe('control de rutas', () => {
   test('acepta una path normal dentro de la folder', () => {
@@ -30,7 +22,7 @@ describe('control de rutas', () => {
   });
 
   test('rechaza una path absoluta', () => {
-    assert.equal(insideOf(BASE, 'C:/windows/win.ini'), null);
+    assert.equal(insideOf(BASE, resolve('/windows/win.ini')), null);
   });
 
   test('rechaza los .. intercalados', () => {

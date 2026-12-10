@@ -7,7 +7,7 @@
 
 import { createReadStream } from 'node:fs';
 import { stat, readFile, mkdir, readdir, writeFile } from 'node:fs/promises';
-import { join, resolve, normalize, sep, dirname } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import {
   documentsCsv,
   entriesCsv,
@@ -27,6 +27,7 @@ import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
 import { indexDocument } from './search-index.js';
+import { insideOf } from './paths.js';
 import { sanitizeHtml } from './sanitize.js';
 import { textQuery } from './search-query.js';
 import type { Backups } from './backup.js';
@@ -58,19 +59,6 @@ export interface ApiContext {
   gramps?: GrampsReader | null;
   /** Automatic backups; null when they are turned off. */
   backups?: Pick<Backups, 'status'> | null;
-}
-
-/**
- * Checks that a path requested by the browser falls inside the permitted
- * folder. Without this, a request containing '..' could read any file on the
- * server: the application is for personal use, but it is exposed on the local
- * network.
- */
-function insideOf(base: string, candidate: string): string | null {
-  const rootAbs = resolve(base);
-  const target = resolve(rootAbs, normalize(candidate));
-  if (target !== rootAbs && !target.startsWith(rootAbs + sep)) return null;
-  return target;
 }
 
 /**
