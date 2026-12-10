@@ -1114,39 +1114,68 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 
   /**
-   * Adds a person of the tree to a document, or removes them. A document can
-   * have several: a marriage, a will or a census names more than one.
+   * Adds a person to a document, or removes them. A document can have
+   * several: a marriage, a will or a census names more than one.
+   *
+   * The person is one of the tree (`gramps_id`), one already recorded here
+   * (`person_id`), or a new one that exists only in Regesta (`name`).
    *
    * The link is stored in Regesta, never in Gramps.
    */
-  app.post<{ Body: { document?: number; gramps_id?: string; remove?: boolean } }>(
+  app.post<{
+    Body: {
+      document?: number;
+      gramps_id?: string;
+      person_id?: number;
+      name?: string;
+      remove?: boolean;
+    };
+  }>(
     '/api/gramps/link',
     async (request, reply) => {
       const docId = request.body?.document;
       if (!docId) return reply.code(400).send({ error: 'Missing document' });
 
-      const grampsId = request.body?.gramps_id?.trim();
-      if (!grampsId) return reply.code(400).send({ error: 'Missing the person' });
+      const grampsId = request.body?.gramps_id?.trim() || null;
+      const personId = Number(request.body?.person_id) || null;
+      const localName = request.body?.name?.trim() || null;
+      if (!grampsId && !personId && !localName) {
+        return reply.code(400).send({ error: 'Missing the person' });
+      }
       if (!db.prepare('SELECT 1 FROM document WHERE id = ?').get(docId)) {
         return reply.code(404).send({ error: 'No such document' });
+      }
+      if (personId && !db.prepare('SELECT 1 FROM person WHERE id = ?').get(personId)) {
+        return reply.code(404).send({ error: 'No such person' });
       }
 
       inTransaction(db, () => {
         if (request.body.remove) {
           db.prepare(
             `DELETE FROM document_person
-             WHERE document_id = ? AND person_id = (SELECT id FROM person WHERE gramps_id = ?)`,
-          ).run(docId, grampsId);
+             WHERE document_id = ?
+               AND person_id = COALESCE(?, (SELECT id FROM person WHERE gramps_id = ?))`,
+          ).run(docId, personId, grampsId);
           return;
         }
 
-        // The person is recorded here only as a pointer: their genealogy
-        // lives in Gramps and is not copied.
-        const p = ctx.gramps?.person(grampsId);
-        const name = p ? [p.name, p.surname].filter(Boolean).join(' ') : grampsId;
+        let id: number;
+        if (grampsId) {
+          // The person is recorded here only as a pointer: their genealogy
+          // lives in Gramps and is not copied.
+          const p = ctx.gramps?.person(grampsId);
+          const name = p ? [p.name, p.surname].filter(Boolean).join(' ') : grampsId;
+          id = ensurePerson(db, name, grampsId);
+        } else if (personId) {
+          id = personId;
+        } else {
+          // Someone who is not in the tree: witnesses, godparents, relatives
+          // not yet researched. Reused when the same name was recorded before.
+          id = ensurePerson(db, localName!, null);
+        }
         db.prepare(
           'INSERT OR IGNORE INTO document_person (document_id, person_id) VALUES (?, ?)',
-        ).run(docId, ensurePerson(db, name, grampsId));
+        ).run(docId, id);
         // A linked document counts as described.
         db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(docId);
       });
@@ -2803,15 +2832,21 @@ function matchPending(
   return out;
 }
 
-/** The people of the tree linked from the record of a document. */
-function linkedPeople(db: DB, document: number): Array<{ name: string; gramps_id: string }> {
+/**
+ * The people linked from the record of a document: those of the tree
+ * (with a Gramps id) and those that exist only in Regesta (gramps_id null).
+ */
+function linkedPeople(
+  db: DB,
+  document: number,
+): Array<{ id: number; name: string; gramps_id: string | null }> {
   return db
     .prepare(
-      `SELECT pe.name, pe.gramps_id FROM document_person dp
+      `SELECT pe.id, pe.name, pe.gramps_id FROM document_person dp
        JOIN person pe ON pe.id = dp.person_id
        WHERE dp.document_id = ? ORDER BY dp.rowid`,
     )
-    .all(document) as Array<{ name: string; gramps_id: string }>;
+    .all(document) as Array<{ id: number; name: string; gramps_id: string | null }>;
 }
 
 /**
