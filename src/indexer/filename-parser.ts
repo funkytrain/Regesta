@@ -34,6 +34,8 @@ export interface ParsedName {
   /** Second person, in records joining two (marriages, licences). */
   secondName: string | null;
   year: number | null;
+  /** Last year of a span in the name ('1851-1898'); `year` is then the first. */
+  endYear: number | null;
   /** Trailing numeric suffix: the page within a single document. */
   page: number | null;
   /** 0..1 — how reliable the reading is. */
@@ -62,6 +64,12 @@ const IGNORE = /^(desktop\.ini|thumbs\.db|\.ds_store|.*\.csv)$/i;
  * span of years. '00' stands for an unknown month or day.
  */
 const ISO_DATE = /(?<!\d)(\d{4})-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])(?!\d)/;
+
+/**
+ * Two 4-digit years joined by a hyphen or a dash, with or without spaces:
+ * '1851-1898', '1851–1898', '1851 - 1898'. Not part of a longer number.
+ */
+const YEAR_SPAN = /(?<!\d)(\d{4})\s*[-–—]\s*(\d{4})(?!\d)/;
 
 export function isIgnorable(fileName: string): boolean {
   return IGNORE.test(fileName.trim());
@@ -175,7 +183,30 @@ export function parseName(fileName: string): ParsedName {
   //    dates.
   //    A full ISO date, if there was one, says the year more plainly.
   let year: number | null = isoYear;
+  let endYear: number | null = null;
+
+  // A span of years ('1851-1898', '1851 – 1898', '(1577-1727)') gives both
+  // ends and is taken out whole, brackets included, so that no '1851-' is left
+  // in the name. If the second year is earlier than the first it is not a
+  // span we can trust: no year is guessed at all and the text stays as it is.
+  let reversedSpan = false;
   if (year === null) {
+    const span = rest.match(YEAR_SPAN);
+    if (span?.index !== undefined) {
+      const from = Number.parseInt(span[1]!, 10);
+      const to = Number.parseInt(span[2]!, 10);
+      if (to >= from) {
+        year = from;
+        endYear = to;
+        rest = `${rest.slice(0, span.index)} ${rest.slice(span.index + span[0].length)}`
+          .replace(/\(\s*\)|\[\s*\]/g, ' ')
+          .trim();
+      } else {
+        reversedSpan = true;
+      }
+    }
+  }
+  if (year === null && !reversedSpan) {
     const years = [...rest.matchAll(/\b(\d{4})\b/g)];
     const last = years.at(-1);
     if (last?.[1] !== undefined && last.index !== undefined) {
@@ -185,7 +216,11 @@ export function parseName(fileName: string): ParsedName {
   }
   if (year === null) {
     warnings.push('no_year');
-  } else if (year < p.yearMin || year > p.yearMax) {
+  } else if (
+    year < p.yearMin ||
+    year > p.yearMax ||
+    (endYear !== null && (endYear < p.yearMin || endYear > p.yearMax))
+  ) {
     // A baptism in 1165 does not exist in a parish register: it is nearly
     // always a mistyped digit. The value is kept and flagged, rather than
     // silently discarded.
@@ -219,6 +254,7 @@ export function parseName(fileName: string): ParsedName {
     name,
     secondName,
     year,
+    endYear,
     page,
     confidence: computeConfidence(recordType, name, year, warnings),
     warnings,

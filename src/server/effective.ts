@@ -32,6 +32,15 @@ export function yearSql(des = 'des'): string {
     END, p.year)`;
 }
 
+/**
+ * The end of the period: the one written by hand, or else the one read from a
+ * span in the file name ('1851-1898') -- but only while no date was written by
+ * hand, since a corrected start date no longer belongs to that span.
+ */
+export function endDateSql(des = 'des'): string {
+  return `COALESCE(${des}.end_date, CASE WHEN ${des}.date IS NULL THEN CAST(p.end_year AS TEXT) END)`;
+}
+
 /** True or false, never NULL, so that it can be negated. */
 export function plausibleYearSql(des = 'des'): string {
   return `COALESCE(${yearSql(des)} BETWEEN ${FIRST_YEAR} AND ${new Date().getFullYear()}, 0)`;
@@ -56,7 +65,8 @@ export function openWarnings(warnings: string | null, described: Described): str
   if (!warnings) return warnings;
 
   const typed = Boolean(described.record_type) && described.record_type !== 'unknown';
-  const named = Boolean(described.people);
+  // '' is a deliberate "no one", which settles the warning too.
+  const named = described.people !== null && described.people !== undefined;
   const match = /^(\d{4})|(\d{4})$/.exec(described.date ?? '');
   const dated = match !== null && isPlausibleYear(Number(match[1] ?? match[2]));
 

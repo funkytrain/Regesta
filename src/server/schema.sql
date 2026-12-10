@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS suggestion (
   -- Second person in records that join two (marriages, licences).
   name_2        TEXT,
   year          INTEGER,
+  end_year      INTEGER,                   -- last year when the name holds a span ('1851-1898')
   page          INTEGER,                   -- the trailing ' 1', ' 2' of the name
   confidence    REAL NOT NULL DEFAULT 0,   -- 0..1
   warnings      TEXT,                      -- JSON: ['year_out_of_range', ...]

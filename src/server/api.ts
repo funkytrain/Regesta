@@ -27,7 +27,7 @@ import { readSetting, writeSetting, inTransaction } from './db.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 import { extractFromHtml } from '../indexer/extract-text.js';
 import { MatchIndex, suggestedRole } from './matching.js';
-import { typeSql, yearSql, plausibleYearSql, isPlausibleYear, openWarnings } from './effective.js';
+import { typeSql, yearSql, endDateSql, plausibleYearSql, isPlausibleYear, openWarnings } from './effective.js';
 import type { Candidate } from './matching.js';
 
 export interface ApiContext {
@@ -436,7 +436,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                 COALESCE(des.people, p.name) AS person,
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
                 ${yearSql()} AS year,
-                des.title, des.end_date,
+                des.title, ${endDateSql()} AS end_date,
                 p.page, p.confidence, p.warnings,
                 des.record_type AS described_type, des.people AS described_people,
                 des.date AS described_date,
@@ -534,7 +534,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         `SELECT ${typeSql()} AS record_type,
                 COALESCE(des.people, p.name) AS person,
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
-                ${yearSql()} AS year
+                ${yearSql()} AS year,
+                ${endDateSql()} AS end_date
          FROM document d
          LEFT JOIN suggestion p ON p.document_id = d.id
          LEFT JOIN description des ON des.document_id = d.id
@@ -674,7 +675,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
     const set = changes.map(([k]) => `${k} = ?`).join(', ');
     db.prepare(`UPDATE description SET ${set}, updated_at = datetime('now') WHERE document_id = ?`)
-      .run(...changes.map(([, v]) => (v === '' ? null : v)), id);
+      // People is the one field with a fallback (the name read from the
+      // file): there NULL means "never described" and '' "deliberately empty",
+      // as for a geography volume that is about no one.
+      .run(...changes.map(([k, v]) => (v === '' && k !== 'people' ? null : v)), id);
 
     // Text described by hand enters the search: an abstract or a
     // transcription is exactly what one wants to be able to find.
@@ -826,9 +830,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       inTransaction(db, () => {
         for (const id of ids) {
           const p = db
-            .prepare('SELECT record_type, name, name_2, year, page FROM suggestion WHERE document_id = ?')
+            .prepare('SELECT record_type, name, name_2, year, end_year, page FROM suggestion WHERE document_id = ?')
             .get(id) as
-            | { record_type: string | null; name: string | null; name_2: string | null; year: number | null; page: number | null }
+            | { record_type: string | null; name: string | null; name_2: string | null; year: number | null; end_year: number | null; page: number | null }
             | undefined;
           if (!p) continue;
 
@@ -839,6 +843,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
             record_type: p.record_type === 'unknown' ? null : p.record_type,
             people: people || null,
             date: isPlausibleYear(p.year) ? String(p.year) : null,
+            end_date:
+              isPlausibleYear(p.year) && isPlausibleYear(p.end_year) ? String(p.end_year) : null,
           };
 
           db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(id);
@@ -847,8 +853,13 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
           // empty) is recorded, so that undoing never erases anything the
           // user wrote.
           const before = db
-            .prepare('SELECT record_type, people, date FROM description WHERE document_id = ?')
-            .get(id) as { record_type: string | null; people: string | null; date: string | null };
+            .prepare('SELECT record_type, people, date, end_date FROM description WHERE document_id = ?')
+            .get(id) as {
+            record_type: string | null;
+            people: string | null;
+            date: string | null;
+            end_date: string | null;
+          };
           const copied: Record<string, string> = {};
           for (const [k, v] of Object.entries(incoming)) {
             if (v !== null && (before as Record<string, string | null>)[k] == null) copied[k] = v;
@@ -859,9 +870,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
              SET record_type = COALESCE(record_type, ?),
                  people  = COALESCE(people, ?),
                  date     = COALESCE(date, ?),
+                 end_date = COALESCE(end_date, ?),
                  updated_at = datetime('now')
              WHERE document_id = ?`,
-          ).run(incoming.record_type, incoming.people, incoming.date, id);
+          ).run(incoming.record_type, incoming.people, incoming.date, incoming.end_date, id);
 
           db.prepare(
             `UPDATE suggestion SET status = 'accepted', batch = ?, copied = ?,
@@ -909,7 +921,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
           if (p.status === 'accepted' && p.copied) {
             const copied = JSON.parse(p.copied) as Record<string, string>;
-            for (const field of ['record_type', 'people', 'date']) {
+            for (const field of ['record_type', 'people', 'date', 'end_date']) {
               if (copied[field] === undefined) continue;
               db.prepare(
                 `UPDATE description SET ${field} = NULL, updated_at = datetime('now')
@@ -2882,7 +2894,9 @@ function matchPending(
     // name. It is one text: '·' is what the form suggests between people and
     // '/' what accepting a suggestion writes.
     const described = (f.people ?? '').split(/[·;/]/).map((n) => n.trim()).filter(Boolean);
-    const [name1, name2 = null] = described.length > 0 ? described : [f.name_1, f.name_2];
+    // An empty text is a deliberate "no one": it does not fall back either.
+    const [name1, name2 = null] =
+      described.length > 0 || f.people !== null ? described : [f.name_1, f.name_2];
     if (!f.year || !name1) continue;
 
     const { first, second, event } = idx.forCouple(name1, name2, f.year, f.record_type);
