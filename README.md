@@ -123,7 +123,7 @@ half the page is in shadow and no single cut serves the whole folio.
 
 **Speaks English and Spanish.** It follows your browser, or the language you
 pick on the home screen. Another one is a file beside
-[src/web/lang/es.js](src/web/lang/es.js), plus a line in `src/web/i18n.js`.
+[src/web/lang/es.js](src/web/lang/es.js), named in `src/web/i18n.js`.
 
 ## Getting started
 

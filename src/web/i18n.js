@@ -6,6 +6,8 @@
  * What is missing from a dictionary shows in English.
  */
 
+import es from './lang/es.js';
+
 export const LANGUAGES = { en: 'English', es: 'Español' };
 
 const KEY = 'regesta.language';
@@ -27,7 +29,7 @@ export const language = [chosen(), ...wanted.map((l) => l.slice(0, 2))].find((l)
 /** For numbers and dates: that language the way it is spoken where one is. */
 export const locale = wanted.find((l) => l.startsWith(language)) ?? language;
 
-const words = language === 'en' ? {} : (await import(`./lang/${language}.js`)).default;
+const words = { es }[language] ?? {};
 
 /** A text in the language of the interface. {0}, {1}… are the arguments. */
 export function tr(text, ...args) {
