@@ -2605,6 +2605,8 @@ function descriptionForm(d) {
     record_type: v.record_type ?? d.record_type ?? '',
     people: v.people ?? [d.person, d.person_2].filter(Boolean).join(' · '),
     date: v.date ?? (isDoubtfulYear(d.year) ? '' : (d.year ?? '')),
+    // The end of a span read from the name ('1851-1898'), like the start.
+    end_date: v.end_date ?? (v.date == null && !isDoubtfulYear(d.year) ? (d.end_date ?? '') : ''),
   };
 
   const field = (id, tag, value, extra = '') => `
@@ -2636,7 +2638,7 @@ function descriptionForm(d) {
       ${field('people', 'People', suggested.people, 'placeholder="Separated by ·"')}
       <div class="field-pair">
         ${field('date', 'Date', suggested.date, 'placeholder="1802-05-14"')}
-        ${field('end_date', 'End date', v.end_date, 'placeholder="If a period"')}
+        ${field('end_date', 'End date', suggested.end_date, 'placeholder="If a period"')}
       </div>
       ${field('place', 'Place', v.place, 'placeholder="Parish or town" list="des-places-suggested" autocomplete="off"')}
       <datalist id="des-places-suggested"></datalist>

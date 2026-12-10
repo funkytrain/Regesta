@@ -199,3 +199,35 @@ describe('matchKey - spellings of the 16th to 19th centuries', () => {
     });
   }
 });
+
+describe('parseName - spans of years', () => {
+  const spans: ReadonlyArray<readonly [string, number, number, string]> = [
+    ["Defuncions Sant Climent d'Amer 1851-1898 (Llibre 3r).pdf", 1851, 1898, "Defuncions Sant Climent d'Amer (Llibre 3r)"],
+    ['Baptismes Canet (1577-1727).pdf', 1577, 1727, 'Baptismes Canet'],
+    ['Baptismes Canet 1577–1727.pdf', 1577, 1727, 'Baptismes Canet'],
+    ['Baptismes Canet 1577 - 1727.pdf', 1577, 1727, 'Baptismes Canet'],
+  ];
+
+  for (const [file, from, to, name] of spans) {
+    test(`reads ${file}`, () => {
+      const r = parseName(file);
+      assert.equal(r.year, from);
+      assert.equal(r.endYear, to);
+      assert.equal(r.name, name);
+      assert.ok(!/\d{4}-|-\d{4}/.test(r.name ?? ''), 'no dangling year is left in the name');
+    });
+  }
+
+  test('a single year has no end year', () => {
+    const r = parseName('BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg');
+    assert.equal(r.year, 1799);
+    assert.equal(r.endYear, null);
+  });
+
+  test('a reversed span is not guessed', () => {
+    const r = parseName('Baptismes Canet 1727-1577.pdf');
+    assert.equal(r.year, null);
+    assert.equal(r.endYear, null);
+    assert.ok(r.warnings.includes('no_year'));
+  });
+});

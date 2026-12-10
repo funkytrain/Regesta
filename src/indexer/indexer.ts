@@ -397,14 +397,15 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
           const parsed = parseName(name);
           db.prepare(
             `INSERT INTO suggestion
-               (document_id, record_type, name, name_2, year, page, confidence, warnings)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+               (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             docId,
             parsed.recordType,
             parsed.name,
             parsed.secondName,
             parsed.year,
+            parsed.endYear,
             parsed.page,
             parsed.confidence,
             JSON.stringify(parsed.warnings),
@@ -559,14 +560,15 @@ export async function indexOne(
       const parsed = parseName(name);
       db.prepare(
         `INSERT INTO suggestion
-           (document_id, record_type, name, name_2, year, page, confidence, warnings)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         docId,
         parsed.recordType,
         parsed.name,
         parsed.secondName,
         parsed.year,
+        parsed.endYear,
         parsed.page,
         parsed.confidence,
         JSON.stringify(parsed.warnings),

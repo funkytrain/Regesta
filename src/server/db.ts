@@ -47,6 +47,7 @@ function migrate(db: DB): void {
   const newColumns: Array<[string, string, string]> = [
     ['description', 'gramps_id', 'TEXT'],
     ['suggestion', 'name_2', 'TEXT'],
+    ['suggestion', 'end_year', 'INTEGER'],
     // To be able to undo a review decision: when it was made, which batch it
     // belongs to and which fields the acceptance copied to the description.
     ['suggestion', 'decided_at', 'TEXT'],
