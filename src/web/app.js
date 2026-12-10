@@ -2767,6 +2767,7 @@ function showDate(value) {
 /** Is this input one of the date fields of the description or of an entry? */
 function isDateField(el) {
   if (!el || el.tagName !== 'INPUT') return false;
+  if (el.closest('#batch-panel')) return ['date', 'end_date'].includes(el.dataset.batchField);
   if (el.closest('#form-descripcion')) return ['date', 'end_date'].includes(el.dataset.field);
   if (el.closest('#form-entry')) return el.dataset.entryField === 'date';
   return false;
@@ -6039,7 +6040,7 @@ document.addEventListener('change', (e) => {
 
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-batch-close]') || e.target.id === 'batch-panel') {
-    closeBatchPanel();
+    requestCloseBatchPanel();
     return;
   }
 
@@ -6066,7 +6067,24 @@ document.addEventListener('click', async (e) => {
   for (const el of document.querySelectorAll('#batch-panel [data-batch-field]')) {
     if (!el.dataset.dirty) continue;
     const f = el.dataset.batchField;
-    fields[f] = el.value.trim() === '' ? null : el.value.trim();
+    let text = el.value.trim();
+    if (text !== '' && (f === 'date' || f === 'end_date')) {
+      // Many documents at once: a mistyped date is not written anywhere.
+      const r = parseDate(text, getDateOrder());
+      if (r.recognised && r.candidates.length === 1) {
+        text = r.candidates[0].iso;
+      } else {
+        say(
+          r.recognised
+            ? `"${text}" can be read in more than one way. Pick one from the list under the field.`
+            : `"${text}" is not a date I can read. Try 1857, 1857-03 or 11/03/1857.`,
+          true,
+        );
+        el.focus();
+        return;
+      }
+    }
+    fields[f] = text === '' ? null : text;
     // Replacing different values (or filled and empty ones) loses something.
     if (!info.fields[f].same) overwrites = true;
   }
@@ -6107,10 +6125,26 @@ document.addEventListener('click', async (e) => {
   }
 
   closeBatchPanel();
+  // The grid, the side browser and the home behind it show the new values.
   catalogueChanged = true;
-  void renderBrowser();
+  redrawBehindViewer();
 });
 
+/** Has anything in the open panel been touched and not applied? */
+function batchPanelDirty() {
+  if (!batchPanelState) return false;
+  return (
+    [...document.querySelectorAll('#batch-panel [data-batch-field]')].some((el) => el.dataset.dirty) ||
+    [...batchPanelState.tags.values()].some((t) => t.now !== t.initial)
+  );
+}
+
+/** Closing without applying: Esc, Cancel, ✕ or a click outside all ask first if there is something to lose. */
+function requestCloseBatchPanel() {
+  if (batchPanelDirty() && !confirm('You have changes that have not been applied. Discard them?')) return;
+  closeBatchPanel();
+}
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && document.getElementById('batch-panel')) closeBatchPanel();
+  if (e.key === 'Escape' && document.getElementById('batch-panel')) requestCloseBatchPanel();
 });
