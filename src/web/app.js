@@ -10,6 +10,9 @@ import { markInNodes, clearMarks } from './find-in-document.js';
 import { PdfViewer, loadPdfJs, pdfSource } from './pdf-viewer.js';
 import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
 import { saveLater, saveNow } from './autosave.js';
+import { hasFocus, holdFocus, releaseFocus, repaint } from './keyboard.js';
+import { esc, fetchJson, formatNumber } from './common.js';
+import { showPlaces } from './places.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -113,12 +116,6 @@ const WARNINGS = {
   flagged_by_user: 'flagged by you',
 };
 
-async function fetchJson(url, options) {
-  const r = await fetch(url, options);
-  if (!r.ok) throw new Error(`${r.status} fetching ${url}`);
-  return r.json();
-}
-
 /**
  * Whether a key press is meant for something else than a one-key shortcut: a
  * browser command (Ctrl+C), a field, or a button that Enter is about to press.
@@ -127,16 +124,6 @@ function keyIsTaken(e) {
   if (e.ctrlKey || e.altKey || e.metaKey) return true;
   if (e.target.matches?.('input, textarea, select')) return true;
   return e.key === 'Enter' && Boolean(e.target.closest?.('button, a, summary, [role="button"]'));
-}
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
-}
-
-function formatNumber(n) {
-  return new Intl.NumberFormat().format(n ?? 0);
 }
 
 /**
@@ -319,6 +306,7 @@ async function renderWatching() {
 
 const brBody = document.getElementById('br-body');
 let arbolActivo = readTextPreference('regesta.tree', 'folders');
+if (!document.querySelector(`.br-tabs [data-tree="${CSS.escape(arbolActivo)}"]`)) arbolActivo = 'folders';
 
 function readTextPreference(key, fallback) {
   try {
@@ -350,7 +338,12 @@ function updateTabsOverflow(revealActive = false) {
   const bar = document.querySelector('.br-tabs');
   if (!bar) return;
   if (revealActive) {
-    bar.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Not scrollIntoView(): Tab would start from there, past the top of the page.
+    const tab = bar.querySelector('button.active');
+    if (tab) {
+      const left = tab.offsetLeft - bar.offsetLeft;
+      bar.scrollLeft = Math.min(left, Math.max(bar.scrollLeft, left + tab.offsetWidth + 40 - bar.clientWidth));
+    }
   }
   const more = bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 4;
   bar.classList.toggle('has-more', more);
@@ -373,8 +366,9 @@ function updateTabsOverflow(revealActive = false) {
 }
 
 async function renderBrowser() {
-  for (const b of document.querySelectorAll('.br-tabs button')) {
+  for (const b of document.querySelectorAll('.br-tabs [data-tree]')) {
     b.classList.toggle('active', b.dataset.tree === arbolActivo);
+    b.setAttribute('aria-pressed', String(b.dataset.tree === arbolActivo));
   }
 
   updateTabsOverflow(true);
@@ -382,15 +376,15 @@ async function renderBrowser() {
   try {
     const sel = currentSelection();
     if (arbolActivo === 'folders') {
-      brBody.innerHTML = renderFolders(await fetchJson('/api/tree/folders'), sel);
+      repaint(brBody, renderFolders(await fetchJson('/api/tree/folders'), sel));
     } else if (arbolActivo === 'record-types') {
-      brBody.innerHTML = renderRecordTypes(await fetchJson('/api/tree/record-types'), sel);
+      repaint(brBody, renderRecordTypes(await fetchJson('/api/tree/record-types'), sel));
     } else if (arbolActivo === 'places') {
-      brBody.innerHTML = renderPlaces(await fetchJson('/api/tree/places'), sel);
+      repaint(brBody, renderPlaces(await fetchJson('/api/tree/places'), sel));
     } else if (arbolActivo === 'people') {
-      brBody.innerHTML = renderPeople(await fetchJson('/api/people/linked'), sel);
+      repaint(brBody, renderPeople(await fetchJson('/api/people/linked'), sel));
     } else {
-      brBody.innerHTML = renderTags(await fetchJson('/api/tags'), sel);
+      repaint(brBody, renderTags(await fetchJson('/api/tags'), sel));
     }
   } catch {
     brBody.innerHTML = '<p class="br-empty">The browser could not be loaded.</p>';
@@ -721,9 +715,9 @@ let currentSearch = 0;
 
 async function showSearch() {
   const mine = ++currentSearch;
-  // Changing a filter repaints the controls too: whoever is going through
-  // them with the keyboard stays where they were.
-  const focused = document.activeElement?.closest('.list-controls') ? document.activeElement.id : null;
+  // Everything is repainted: whoever is going through it with the keyboard
+  // stays where they were.
+  const focused = main.contains(document.activeElement) ? document.activeElement.id : null;
   main.innerHTML = '<p class="loading">Searching…</p>';
 
   // 0 in the selector means 'all': a high cap is requested instead.
@@ -755,7 +749,7 @@ async function showSearch() {
     }</div>
     ${pagination(r.page, pages)}
   `;
-  if (focused) document.getElementById(focused)?.focus();
+  if (focused !== null) (document.getElementById(focused) ?? main).focus({ preventScroll: true });
   watchPdfThumbnails();
 }
 
@@ -896,9 +890,9 @@ function pagination(current, pages) {
   if (pages <= 1) return '';
   return `
     <div class="pagination">
-      <button ${current <= 1 ? 'disabled' : ''} data-page="${current - 1}">Previous</button>
+      <button id="page-before" ${current <= 1 ? 'disabled' : ''} data-page="${current - 1}">Previous</button>
       <span>Page ${current} of ${formatNumber(pages)}</span>
-      <button ${current >= pages ? 'disabled' : ''} data-page="${current + 1}">Next</button>
+      <button id="page-after" ${current >= pages ? 'disabled' : ''} data-page="${current + 1}">Next</button>
     </div>`;
 }
 
@@ -927,9 +921,11 @@ function card(d, i) {
   const withSpouse = d.person_2 ? `${esc(person)} <span style="opacity:.6">and</span> ${esc(d.person_2)}` : esc(person);
 
   return `
-    <button class="doc${selection.has(d.id) ? ' selected' : ''}" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
-      <span class="doc-select" data-select="${d.id}" role="checkbox"
-            aria-checked="${selection.has(d.id)}" title="Select (Shift+click for a range)"></span>
+    <div class="doc${selection.has(d.id) ? ' selected' : ''}" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
+      <button type="button" class="doc-select" data-select="${d.id}" role="checkbox"
+              aria-checked="${selection.has(d.id)}" aria-label="Select ${esc(d.title ?? person)}"
+              title="Select (X; with Shift, a range)"></button>
+      <button type="button" class="doc-open" id="open-${d.id}">
       <div class="doc-img">${img}</div>
       <div class="doc-foot">
         <div class="doc-person">${d.title ? esc(d.title) : withSpouse}</div>
@@ -947,8 +943,9 @@ function card(d, i) {
             : ''
         }
       </div>
+      </button>
       ${preview(d)}
-    </button>`;
+    </div>`;
 }
 
 /**
@@ -1285,7 +1282,7 @@ async function openUnit(id) {
   record.innerHTML = `
     <button type="button" class="scheme-close" id="scheme-close" aria-label="Close">✕</button>
     <div class="breadcrumbs">${(u.path_to_root ?? []).map((c) => esc(c.title)).join(' › ')}</div>
-    <p class="form-status" id="unit-state"></p>
+    <p class="form-status" id="unit-state" role="status"></p>
 
     <form class="record-form" id="form-unit" data-unit-record="${u.id}">
       ${field('title', 'Title')}
@@ -2004,6 +2001,16 @@ const peopleSwitch = () => `
     <button data-people-view="linked"${peopleView === 'linked' ? ' class="active"' : ''}>Linked</button>
   </nav>`;
 
+/** Which of the two lists of Places is on screen. */
+let placesView = 'places';
+
+document.addEventListener('click', (e) => {
+  const view = e.target.closest('[data-places-view]');
+  if (!view) return;
+  placesView = view.dataset.placesView;
+  goTo('places');
+});
+
 async function showLinkedPeople() {
   main.innerHTML = '<p class="loading">Loading…</p>';
   const people = await fetchJson('/api/people/linked');
@@ -2612,6 +2619,7 @@ async function openDocument(id, idx, options = {}) {
   applyFilters();
 
   visorTitulo.textContent = d.name;
+  visorImg.alt = d.name;
   docFinder.family = familyOf(d);
   closeDocFinder();
   closeEntry();
@@ -2622,7 +2630,7 @@ async function openDocument(id, idx, options = {}) {
   visorFicha.innerHTML = `
     <div class="record-head">
       <button type="button" id="record-edit">Edit</button>
-      <p class="form-status" id="form-status"></p>
+      <p class="form-status" id="form-status" role="status"></p>
     </div>
     <div id="record-read">${readPanel(d)}</div>
     <div id="record-write" hidden>${descriptionForm(d)}</div>
@@ -2810,7 +2818,8 @@ function redrawBehindViewer() {
     const top = main.scrollTop;
     void showSearch().then(() => main.scrollTo({ top }));
   } else if (state.section === 'home') {
-    void showHome();
+    const focused = document.activeElement?.id;
+    void showHome().then(() => focused && document.getElementById(focused)?.focus());
   }
 }
 
@@ -3261,7 +3270,7 @@ function localCard(docId, person) {
         <strong>${esc(person.name)}</strong>
         <span class="gp-badge gp-badge-local" title="Not in Gramps: recorded in Regesta only">Local</span>
         <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
-                title="Remove the link">✕</button>
+                title="Remove the link" aria-label="Remove the link">✕</button>
       </div>
     </div>`;
 }
@@ -3275,7 +3284,7 @@ function grampsGoneCard(docId, person) {
         <span class="gp-badge">Gramps</span>
         <code>${esc(person.gramps_id)}</code>
         <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
-                title="Remove the link">✕</button>
+                title="Remove the link" aria-label="Remove the link">✕</button>
       </div>
     </div>`;
 }
@@ -3287,9 +3296,7 @@ async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
   try {
     const p = await fetchJson(`/api/gramps/person/${encodeURIComponent(grampsId)}`);
 
-    const eventos = (p.events ?? [])
-      .slice(0, 8)
-      .map(
+    const list = (p.events ?? []).map(
         (e) => `
         <li class="gramps-evento">
           <strong>${esc(e.type)}</strong>
@@ -3311,8 +3318,9 @@ async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
               : ''
           }
         </li>`,
-      )
-      .join('');
+      );
+    const eventos = list.slice(0, 8).join('');
+    const more = list.slice(8);
 
     // Documents already linked to this person: their documentary trail
     // gathered, without having to search for it by name.
@@ -3342,7 +3350,12 @@ async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
       .join('');
 
     const events = eventos
-      ? `<ul class="gramps-eventos">${eventos}</ul>`
+      ? `<ul class="gramps-eventos">${eventos}</ul>${
+          more.length
+            ? `<details class="gramps-more"><summary>${more.length} more</summary>
+                 <ul class="gramps-eventos">${more.join('')}</ul></details>`
+            : ''
+        }`
       : '<p class="gramps-none">No events recorded in the tree.</p>';
 
     return `
@@ -3352,7 +3365,7 @@ async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
           ${p.dates ? `<span class="gp-fechas">${esc(p.dates)}</span>` : ''}
           <span class="gp-badge">Gramps</span>
           <code>${esc(p.gramps_id)}</code>
-          <button type="button" class="gp-remove" ${unlink} title="Remove the link">✕</button>
+          <button type="button" class="gp-remove" ${unlink} title="Remove the link" aria-label="Remove the link">✕</button>
         </div>
 
         ${
@@ -3622,7 +3635,7 @@ async function renderRecordTags(docId, alreadySet = []) {
             </button>`,
           )
           .join('')}
-        <button type="button" class="tag-button tag-new" id="tag-open-new" title="Create a tag">+</button>
+        <button type="button" class="tag-button tag-new" id="tag-open-new" title="Create a tag" aria-label="Create a tag">+</button>
       </div>
       <!-- It has no data-doc: that attribute is used by the handler that opens
            documents from the grid, and a click here would reopen the viewer,
@@ -3790,6 +3803,12 @@ async function showByFormat(d) {
     document.body.style.overflow = 'hidden';
     await new Promise((listo) => requestAnimationFrame(listo));
     if (mine !== currentLoad) return;
+    holdFocus(viewer);
+  }
+  // What is read by scrolling takes the focus, so that the keys scroll it.
+  if (!hasFocus(viewer) || document.activeElement === viewer) {
+    const scrolled = document.getElementById(`viewer-${family}`);
+    (scrolled?.tabIndex === 0 ? scrolled : viewer).focus({ preventScroll: true });
   }
 
   // The content is awaited, so it can be searched as soon as it opens.
@@ -4107,7 +4126,9 @@ function closeViewer(options = {}) {
     if (history.state?.viewer) history.back();
     else history.replaceState(null, '', urlFor());
   }
+  const read = state.documentoAbierto;
   viewer.hidden = true;
+  releaseFocus(viewer, document.getElementById(`open-${read}`) ?? undefined);
   visorImg.src = '';
   viewerHistory.length = 0;
   state.documentoAbierto = null;
@@ -4490,7 +4511,7 @@ function openEntry(id) {
     </label>`;
 
   cuerpoPartida.innerHTML = `
-    <p class="form-status" id="entry-state"></p>
+    <p class="form-status" id="entry-state" role="status"></p>
 
     <form class="record-form" id="form-entry" data-entry="${a.id}">
       <label class="field">
@@ -4588,7 +4609,7 @@ function renderEntryPeople() {
               ([val, t]) => `<option value="${val}"${val === v.certainty ? ' selected' : ''}>${t}</option>`,
             ).join('')}
           </select>
-          <button class="link-remove" data-remove-link="${v.id}" title="Remove">✕</button>
+          <button class="link-remove" data-remove-link="${v.id}" title="Remove" aria-label="Remove">✕</button>
         </div>
       </div>`,
     )
@@ -5147,7 +5168,7 @@ function moveInList(step) {
  * The address says what is on screen, so that Back, Forward, reloading and
  * bookmarks work. It lives after the '#': the server never sees it.
  */
-const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'gaps', 'duplicates'];
+const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates'];
 
 /** Name in the address and field of the state, for each search filter. */
 const URL_FILTERS = [
@@ -5163,6 +5184,7 @@ function urlFor(documentId) {
     if (state.page > 1) p.set('page', String(state.page));
   }
   if (state.section === 'people' && peopleView === 'linked') p.set('view', 'linked');
+  if (state.section === 'places' && placesView !== 'places') p.set('view', placesView);
   if (documentId) p.set('doc', String(documentId));
   const query = p.toString();
   return `#/${state.section}${query ? `?${query}` : ''}`;
@@ -5194,6 +5216,7 @@ function applyUrl() {
     }
     document.getElementById('q').value = state.query;
     peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
+    placesView = p.get('view') === 'provenances' ? 'provenances' : 'places';
     goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
     void renderBrowser();
   }
@@ -5211,7 +5234,10 @@ function goTo(section, options = {}) {
   state.page = options.page ?? 1;
   if (!options.fromUrl) pushUrl();
   for (const b of document.querySelectorAll('.sections button')) {
-    b.classList.toggle('active', b.dataset.go === section);
+    const here = b.dataset.go === section;
+    b.classList.toggle('active', here);
+    if (here) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
   }
   ({
     home: showHome,
@@ -5219,6 +5245,7 @@ function goTo(section, options = {}) {
     classification: showClassification,
     review: showReview,
     people: showPeople,
+    places: () => showPlaces(main, placesView, () => void renderBrowser()),
     gaps: showGaps,
     duplicates: showDuplicates,
   })[section]?.().catch((e) => {
@@ -5296,13 +5323,21 @@ document.getElementById('collapse-panel').addEventListener('click', toggleBrowse
 document.getElementById('expand-panel').addEventListener('click', toggleBrowser);
 document.getElementById('mobile-panel').addEventListener('click', toggleBrowser);
 
-for (const tab of document.querySelectorAll('.br-tabs button')) {
+for (const tab of document.querySelectorAll('.br-tabs [data-tree]')) {
   tab.addEventListener('click', () => {
     arbolActivo = tab.dataset.tree;
     writePreference('regesta.tree', arbolActivo);
     void renderBrowser();
   });
 }
+
+// With the keyboard, the arrows open and close a branch.
+brBody.addEventListener('keydown', (e) => {
+  const node = e.target.closest('[data-key]');
+  if (!node || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  e.preventDefault();
+  if (node.classList.contains('open') !== (e.key === 'ArrowRight')) toggleBranch(node.dataset.key);
+});
 
 /** Whether the list on screen is already filtered by that. */
 const isChosen = (field, value) => state.section === 'search' && state[field] === value;
@@ -5545,29 +5580,27 @@ function toggleBrowser() {
  * The number of columns depends on the window width, so it cannot be decided
  * in CSS: one has to look at where each card landed.
  */
-document.addEventListener(
-  'pointerover',
-  (e) => {
-    const doc = e.target.closest?.('.doc');
-    if (!doc) return;
-    const box = doc.getBoundingClientRect();
-    // 210 px is what the tallest preview takes with its margin.
-    doc.classList.toggle('previa-abajo', box.top < 210);
+function placePreview(e) {
+  const doc = e.target.closest?.('.doc');
+  if (!doc) return;
+  const box = doc.getBoundingClientRect();
+  // 210 px is what the tallest preview takes with its margin.
+  doc.classList.toggle('previa-abajo', box.top < 210);
 
-    // The preview is 290 px wide and centred: if its 145 px do not fit on one
-    // side, it aligns with the edge of the card.
-    // The left edge is that of the main area, not of the window: the side
-    // panel sits on top and would cover the preview.
-    const centro = box.left + box.width / 2;
-    const leftLimit = main?.getBoundingClientRect().left ?? 0;
-    doc.classList.toggle('previa-izq', centro - leftLimit < 160);
-    doc.classList.toggle('previa-der', centro > window.innerWidth - 160);
+  // The preview is 290 px wide and centred: if its 145 px do not fit on one
+  // side, it aligns with the edge of the card.
+  // The left edge is that of the main area, not of the window: the side
+  // panel sits on top and would cover the preview.
+  const centro = box.left + box.width / 2;
+  const leftLimit = main?.getBoundingClientRect().left ?? 0;
+  doc.classList.toggle('previa-izq', centro - leftLimit < 160);
+  doc.classList.toggle('previa-der', centro > window.innerWidth - 160);
 
-    const slot = doc.querySelector('[data-preview]');
-    if (slot) loadPreview(slot);
-  },
-  { passive: true },
-);
+  const slot = doc.querySelector('[data-preview]');
+  if (slot) loadPreview(slot);
+}
+document.addEventListener('pointerover', placePreview, { passive: true });
+document.addEventListener('focusin', placePreview);
 
 /**
  * Generates PDF thumbnails as they appear on screen. They are not all made
@@ -5977,7 +6010,9 @@ document.addEventListener('click', (e) => {
 let batchPanelState = null;
 
 function closeBatchPanel() {
-  document.getElementById('batch-panel')?.remove();
+  const panel = document.getElementById('batch-panel');
+  panel?.remove();
+  if (panel) releaseFocus(panel);
   batchPanelState = null;
 }
 
@@ -5989,8 +6024,12 @@ async function openBatchPanel() {
   const overlay = document.createElement('div');
   overlay.id = 'batch-panel';
   overlay.className = 'batch-panel';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'Edit the documents selected');
   overlay.innerHTML = '<div class="batch-card"><p class="loading">Loading…</p></div>';
   document.body.append(overlay);
+  holdFocus(overlay);
 
   let info;
   let tags;
@@ -6010,6 +6049,7 @@ async function openBatchPanel() {
   } catch {
     overlay.querySelector('.batch-card').innerHTML =
       '<p class="gramps-none">Could not read the selection.</p><button type="button" data-batch-close>Close</button>';
+    overlay.querySelector('button').focus();
     return;
   }
   if (!overlay.isConnected) return;
@@ -6047,7 +6087,7 @@ async function openBatchPanel() {
   overlay.querySelector('.batch-card').innerHTML = `
     <div class="batch-head">
       <h2>Edit ${formatNumber(info.count)} documents</h2>
-      <button type="button" data-batch-close title="Close">✕</button>
+      <button type="button" data-batch-close title="Close" aria-label="Close">✕</button>
     </div>
     <p class="gramps-none">Only what you change is written. Everything else keeps
       each document's own values.</p>
@@ -6092,11 +6132,12 @@ async function openBatchPanel() {
       <p class="gramps-none">Highlighted: all selected. Dashed: only some. Click to add to all or remove from all.</p>
     </div>
 
-    <p class="form-status" id="batch-status"></p>
+    <p class="form-status" id="batch-status" role="status"></p>
     <div class="batch-actions">
       <button type="button" data-batch-close>Cancel</button>
       <button type="button" class="primary" id="batch-apply">Apply to ${formatNumber(info.count)}</button>
     </div>`;
+  overlay.querySelector('[data-batch-field]').focus();
 }
 
 function batchTagButton(t) {

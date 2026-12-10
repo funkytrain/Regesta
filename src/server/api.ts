@@ -28,6 +28,8 @@ import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
 import { indexDocument } from './search-index.js';
 import { insideOf } from './paths.js';
+import { ensurePlace, forgetIfUnused, placeIndex, placeKey, registerPlaces } from './places.js';
+import { registerProvenances } from './provenances.js';
 import { sanitizeHtml } from './sanitize.js';
 import { textQuery } from './search-query.js';
 import type { Backups } from './backup.js';
@@ -77,6 +79,8 @@ const PERSON_DOCUMENTS = `
 
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
+  registerPlaces(app, db);
+  registerProvenances(app, db);
 
   /** Where the file of a document is, or why it cannot be served. */
   const originalOf = (
@@ -624,34 +628,6 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return nodes.map((n) => ({ ...n, documents: total.get(n.id) ?? 0 }));
   });
 
-  /** Places named in descriptions and entries, with how many documents each. */
-  app.get('/api/tree/places', async () => {
-    return [...placeIndex(db).values()]
-      .map((p) => ({ name: p.name, documents: p.documents.size }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  });
-
-  /**
-   * Places already used anywhere (descriptions and entries) that match what is
-   * being typed, most used first. Case, accents and spacing do not make two
-   * suggestions out of one. Free entry stays possible: these are only offers.
-   */
-  app.get<{ Querystring: { q?: string } }>('/api/places/suggest', async (request) => {
-    const key = placeKey(request.query.q ?? '');
-    if (key.length < 1) return [];
-    return [...placeIndex(db).entries()]
-      .filter(([k]) => k.includes(key))
-      .map(([k, p]) => ({ name: p.name, documents: p.documents.size, starts: k.startsWith(key) }))
-      .sort(
-        (a, b) =>
-          Number(b.starts) - Number(a.starts) ||
-          b.documents - a.documents ||
-          a.name.localeCompare(b.name),
-      )
-      .slice(0, 15)
-      .map(({ name, documents }) => ({ name, documents }));
-  });
-
   /** Tree by record type and century, to walk the archive chronologically. */
   app.get('/api/tree/record-types', async () => {
     const rows = db
@@ -1060,65 +1036,6 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         total,
         results: (rows as Array<Record<string, any>>).map(withOpenWarnings),
       };
-    },
-  );
-
-  /** Registered provenances, to choose from when describing. */
-  app.get('/api/provenances', async () => {
-    return db
-      .prepare(
-        `SELECT p.*, (SELECT COUNT(*) FROM description d WHERE d.provenance_id = p.id) AS documents
-         FROM provenance p ORDER BY p.name`,
-      )
-      .all();
-  });
-
-  app.post<{ Body: Record<string, string> }>('/api/provenances', async (request, reply) => {
-    const name = (request.body?.name ?? '').trim();
-    if (!name) return reply.code(400).send({ error: 'A name is required' });
-
-    const r = db
-      .prepare(
-        `INSERT INTO provenance (name, source_archive, original_reference, consulted_on, acquisition, url, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        name,
-        request.body.source_archive ?? null,
-        request.body.original_reference ?? null,
-        request.body.consulted_on ?? null,
-        request.body.acquisition ?? null,
-        request.body.url ?? null,
-        request.body.notes ?? null,
-      );
-    return { id: Number(r.lastInsertRowid), name };
-  });
-
-  /** Assigns a provenance to several documents at once. */
-  app.post<{ Body: { documents?: number[]; provenance?: number | null } }>(
-    '/api/provenances/assign',
-    async (request, reply) => {
-      const ids = request.body?.documents ?? [];
-      if (!Array.isArray(ids) || ids.length === 0) {
-        return reply.code(400).send({ error: 'Missing documents' });
-      }
-      const provenance = request.body.provenance ?? null;
-      if (provenance !== null && !db.prepare('SELECT 1 FROM provenance WHERE id = ?').get(provenance)) {
-        return reply.code(400).send({ error: 'No such provenance' });
-      }
-
-      inTransaction(db, () => {
-        const create = db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)');
-        const apply = db.prepare(
-          "UPDATE description SET provenance_id = ?, updated_at = datetime('now') WHERE document_id = ?",
-        );
-        for (const id of ids) {
-          create.run(id);
-          apply.run(provenance, id);
-        }
-      });
-
-      return { affected: ids.length };
     },
   );
 
@@ -1556,6 +1473,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       const FIELDS = ['record_type', 'folio', 'date', 'abstract', 'transcription', 'notes'] as const;
       const body = { ...(request.body ?? {}) };
 
+      const before = db.prepare('SELECT place_id FROM entry WHERE id = ?').get(id) as
+        | { place_id: number | null }
+        | undefined;
+
       // The place arrives as text and is normalised against the `place`
       // table: that way one place name written across twenty records is a
       // single entry and not twenty.
@@ -1575,6 +1496,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         ...changes.map(([, v]) => (v === '' ? null : (v as string | number | null))),
         id,
       );
+
+      if ('place_id' in body && before?.place_id && before.place_id !== body.place_id) {
+        forgetIfUnused(db, before.place_id);
+      }
 
       const entry = db
         .prepare(
@@ -1912,153 +1837,6 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     });
 
     return { saved };
-  });
-
-  /* ---------- Lugares normalizados ---------- */
-
-  /** A place changed its name: so did what the entries made there can be found by. */
-  const indexDocumentsFrom = (place: number): void => {
-    const documents = db
-      .prepare('SELECT DISTINCT document_id AS id FROM entry WHERE place_id = ?')
-      .all(place) as Array<{ id: number }>;
-    for (const { id } of documents) indexDocument(db, id);
-  };
-
-  /**
-   * Places already recorded, to suggest them while typing.
-   *
-   * Without `q` it returns them all with their usage, which is what the
-   * management screen needs; with `q` it filters by match key, so that 'Utiel'
-   * also finds 'Utiel (Valencia)'.
-   */
-  app.get<{ Querystring: { q?: string } }>('/api/places', async (request) => {
-    const q = (request.query.q ?? '').trim();
-    const uses = `(SELECT COUNT(*) FROM entry a WHERE a.place_id = l.id) AS uses`;
-
-    if (!q) {
-      return db.prepare(`SELECT l.*, ${uses} FROM place l ORDER BY uses DESC, l.name`).all();
-    }
-    return db
-      .prepare(
-        `SELECT l.*, ${uses} FROM place l
-         WHERE l.match_key LIKE ? OR l.name LIKE ?
-            OR EXISTS (SELECT 1 FROM place_variant vl
-                        WHERE vl.place_id = l.id AND vl.spelling LIKE ?)
-         ORDER BY uses DESC, l.name LIMIT 15`,
-      )
-      .all(`%${matchKey(q)}%`, `%${q}%`, `%${q}%`);
-  });
-
-  /** Creates or updates a place with its administrative data. */
-  app.post<{ Body: Record<string, string> }>('/api/places', async (request, reply) => {
-    const name = (request.body?.name ?? '').trim();
-    if (!name) return reply.code(400).send({ error: 'The place needs a name' });
-
-    const id = ensurePlace(db, name);
-    const FIELDS = ['type', 'municipality', 'province', 'country', 'notes'];
-    const changes = Object.entries(request.body ?? {}).filter(([k]) => FIELDS.includes(k));
-
-    if (changes.length > 0) {
-      const set = changes.map(([k]) => `${k} = ?`).join(', ');
-      db.prepare(`UPDATE place SET ${set} WHERE id = ?`).run(
-        ...changes.map(([, v]) => (v === '' ? null : v)),
-        id,
-      );
-    }
-
-    return db.prepare('SELECT * FROM place WHERE id = ?').get(id);
-  });
-
-  app.put<{ Params: { id: string }; Body: Record<string, string> }>(
-    '/api/place/:id',
-    async (request, reply) => {
-      const id = Number.parseInt(request.params.id, 10);
-      if (!db.prepare('SELECT 1 FROM place WHERE id = ?').get(id)) {
-        return reply.code(404).send({ error: 'No such place' });
-      }
-
-      const body = request.body ?? {};
-      if ('name' in body && !String(body.name ?? '').trim()) {
-        return reply.code(400).send({ error: 'The place needs a name' });
-      }
-
-      const FIELDS = ['name', 'type', 'municipality', 'province', 'country', 'notes'];
-      const changes = Object.entries(body).filter(([k]) => FIELDS.includes(k));
-      if (changes.length === 0) return reply.code(400).send({ error: 'Nothing to save' });
-
-      inTransaction(db, () => {
-        const set = changes.map(([k]) => `${k} = ?`).join(', ');
-        db.prepare(`UPDATE place SET ${set} WHERE id = ?`).run(
-          ...changes.map(([, v]) => (v === '' ? null : v)),
-          id,
-        );
-        if ('name' in body) {
-          db.prepare('UPDATE place SET match_key = ? WHERE id = ?').run(
-            matchKey(String(body.name)),
-            id,
-          );
-          indexDocumentsFrom(id);
-        }
-      });
-
-      return db.prepare('SELECT * FROM place WHERE id = ?').get(id);
-    },
-  );
-
-  /**
-   * Merges two places into one.
-   *
-   * 'Ayora' and 'Villa de Ayora' are the same place written by two different
-   * clerks. On merging, the absorbed spelling is kept as a variant: how the
-   * document named it is not lost.
-   */
-  app.post<{ Body: { from?: number; into?: number } }>(
-    '/api/places/merge',
-    async (request, reply) => {
-      const from = request.body?.from;
-      const into = request.body?.into;
-      if (!from || !into || from === into) {
-        return reply.code(400).send({ error: 'Two different places are required' });
-      }
-
-      const a = db.prepare('SELECT * FROM place WHERE id = ?').get(from) as
-        | { id: number; name: string }
-        | undefined;
-      const b = db.prepare('SELECT 1 FROM place WHERE id = ?').get(into);
-      if (!a || !b) return reply.code(404).send({ error: 'One of the places does not exist' });
-
-      const moved = inTransaction(db, () => {
-        const n = db.prepare('UPDATE entry SET place_id = ? WHERE place_id = ?').run(into, from)
-          .changes;
-        db.prepare('INSERT OR IGNORE INTO place_variant (place_id, spelling) VALUES (?, ?)').run(
-          into,
-          a.name,
-        );
-        db.prepare(
-          `INSERT OR IGNORE INTO place_variant (place_id, spelling)
-           SELECT ?, spelling FROM place_variant WHERE place_id = ?`,
-        ).run(into, from);
-        db.prepare('DELETE FROM place WHERE id = ?').run(from);
-        indexDocumentsFrom(into);
-        return n;
-      });
-
-      return { fundido: true, entries_moved: moved };
-    },
-  );
-
-  app.delete<{ Params: { id: string } }>('/api/place/:id', async (request, reply) => {
-    const id = Number.parseInt(request.params.id, 10);
-    const uses = db.prepare('SELECT COUNT(*) AS n FROM entry WHERE place_id = ?').get(id) as {
-      n: number;
-    };
-    if (uses.n > 0) {
-      return reply
-        .code(409)
-        .send({ error: `That place is used by ${uses.n} entr(y/ies). Merge it into another instead of deleting it.` });
-    }
-    db.prepare('DELETE FROM place WHERE id = ?').run(id);
-    return { deleted: true };
   });
 
   /* ---------- Open export ---------- */
@@ -2829,43 +2607,6 @@ function decode(data: Buffer): string {
   }
 }
 
-/** Path from the root of the scheme to a unit, for the breadcrumbs. */
-/**
- * Returns the place corresponding to a name, creating it if needed.
- *
- * Matching is by normalised key, not literal text: that way 'Ayora' and 'AYORA'
- * are the same place from the outset, without forcing a merge later. A new
- * spelling of an already known place is stored as a variant.
- */
-function ensurePlace(db: DB, name: string): number {
-  const limpio = name.trim();
-  const clave = matchKey(limpio);
-
-  const existente = db
-    .prepare(
-      `SELECT id, name FROM place WHERE match_key = ?
-       UNION SELECT l.id, l.name FROM place l
-         JOIN place_variant vl ON vl.place_id = l.id WHERE vl.spelling = ?
-       LIMIT 1`,
-    )
-    .get(clave, limpio) as { id: number; name: string } | undefined;
-
-  if (existente) {
-    if (existente.name !== limpio) {
-      db.prepare('INSERT OR IGNORE INTO place_variant (place_id, spelling) VALUES (?, ?)').run(
-        existente.id,
-        limpio,
-      );
-    }
-    return existente.id;
-  }
-
-  const res = db
-    .prepare('INSERT INTO place (name, match_key) VALUES (?, ?)')
-    .run(limpio, clave);
-  return Number(res.lastInsertRowid);
-}
-
 /** A document pending matching, with the candidates for each person. */
 interface MatchRow {
   document: number;
@@ -3084,37 +2825,7 @@ function ensurePerson(db: DB, name: string, grampsId: string | null): number {
   return Number(res.lastInsertRowid);
 }
 
-/** Case, accents and spacing do not make two places out of one. */
-function placeKey(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function placeIndex(db: DB): Map<string, { name: string; documents: Set<number> }> {
-  const rows = db
-    .prepare(
-      `SELECT x.document_id, x.name
-       FROM (SELECT document_id, place AS name FROM description
-             UNION ALL
-             SELECT a.document_id, l.name FROM entry a JOIN place l ON l.id = a.place_id) x
-       JOIN document d ON d.id = x.document_id AND d.present = 1`,
-    )
-    .all() as Array<{ document_id: number; name: string | null }>;
-
-  const places = new Map<string, { name: string; documents: Set<number> }>();
-  for (const row of rows) {
-    const key = placeKey(row.name ?? '');
-    if (!key) continue;
-    if (!places.has(key)) places.set(key, { name: row.name!.trim(), documents: new Set() });
-    places.get(key)!.documents.add(row.document_id);
-  }
-  return places;
-}
-
+/** Path from the root of the scheme to a unit, for the breadcrumbs. */
 function unitPath(db: DB, id: number): Array<{ id: number; title: string; level: string }> {
   const path_to_root: Array<{ id: number; title: string; level: string }> = [];
   let actual: number | null = id;

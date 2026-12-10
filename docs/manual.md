@@ -23,11 +23,12 @@ machine and **never touches your original files**: it only reads them.
 11. [Reviewing the suggested records](#reviewing-the-suggested-records)
 12. [What is left to find](#what-is-left-to-find)
 13. [Duplicates](#duplicates)
-14. [Gramps](#gramps)
-15. [Adding new documents](#adding-new-documents)
-16. [Backups](#backups)
-17. [Keyboard shortcuts](#keyboard-shortcuts)
-18. [If something goes wrong](#if-something-goes-wrong)
+14. [Places and provenances](#places-and-provenances)
+15. [Gramps](#gramps)
+16. [Adding new documents](#adding-new-documents)
+17. [Backups](#backups)
+18. [Keyboard shortcuts](#keyboard-shortcuts)
+19. [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -97,11 +98,12 @@ content, the passage where your term appears is shown.
 
 ## The side browser
 
-Four ways through the same material:
+Five ways through the same material:
 
 - **Folders** — the real structure on your disk, the one you already know.
 - **Record types** — baptisms, marriages, burials, by century.
 - **Places** — the parishes and towns written in the records.
+- **People** — those linked to documents.
 - **Tags** — your own marks.
 
 Clicking a branch filters the list, and clicking it again lets go of it. While
@@ -205,9 +207,9 @@ type the name and it is stored here only.
 ### Places
 
 The place field suggests the ones you have already used and matches by
-normalised key, so `Ayora` and `AYORA` are one place from the start. Two places
-can be merged later, and the absorbed spelling is kept as a variant: how the
-document named it is not lost.
+normalised key, so `Ayora` and `AYORA` are one place from the start. To merge two
+of them later, or correct one, see
+[Places and provenances](#places-and-provenances).
 
 ---
 
@@ -253,7 +255,8 @@ Where the document came from: source archive, its own reference code, the
 date you consulted it, and whether it is your own photograph, a download or
 an official copy. To assign it to a whole folder at once, because a folder
 usually comes from a single visit: click the folder, **Select this page** after
-ticking one, and **Edit selected**.
+ticking one, and **Edit selected**. The archive, the date and the rest are filled
+in under [Places and provenances](#places-and-provenances).
 
 ---
 
@@ -309,6 +312,26 @@ with different framing are not detected.
 
 ---
 
+## Places and provenances
+
+The **Places** screen is for putting in order the names that pile up while you
+describe. It has two lists, which work alike.
+
+- **Edit** corrects a name wherever it is written down, and completes what is
+  known about it: the municipality and province of a place, or the archive and
+  date of a provenance.
+- **Merging**: tick two or more, choose which name stays, and press **Merge**.
+  This cannot be undone. What was known about each is kept, and so is how the
+  place was spelled: typing the old spelling in an entry leads to the same place.
+- **Delete** takes away what is no longer needed. A place can only be deleted if
+  nothing mentions it; deleting a provenance leaves its documents without one.
+
+Above the places, *names that may be written in more than one way* brings
+together those that sound alike, such as `Ibi` and `Ybi`. Click a pair to tick
+it.
+
+---
+
 ## Gramps
 
 Regesta **reads** your tree to show context beside each document: the
@@ -324,6 +347,12 @@ at `%APPDATA%\gramps\grampsdb\<tree>\sqlite.db` on Windows, or
 Regesta copies that file into its own data folder and queries the copy,
 so Gramps can be open at the same time and nothing here can reach your tree.
 A button refreshes the copy when the tree changes.
+
+### What is shown of a person
+
+Their events in the tree, oldest first, with who else took part, the notes and
+the citations. Marriages are included, with both spouses, although Gramps keeps
+them in the family.
 
 ### Linking a document to a person
 
@@ -442,6 +471,10 @@ starts, the work survives.
 | Key | Action |
 |---|---|
 | `E` | Collapse or expand the browser |
+| `Tab` `Enter` | Go through what is on screen, and press it |
+| `←` `→` `↑` `↓` | In a list of documents, from one card to another |
+| `X` | Tick the document (`Shift+X`: all up to that one) |
+| `←` `→` | In the side browser, close and open a branch |
 
 ---
 

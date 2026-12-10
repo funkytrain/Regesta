@@ -15,6 +15,8 @@
  *                    working.
  */
 
+import { esc, formatNumber } from './common.js';
+
 const CENTURIES = {
   1500: '16th century',
   1600: '17th century',
@@ -27,14 +29,6 @@ const CENTURIES = {
 /** '18th century', for the hundred it starts in; 'none' for those with no date. */
 export const centuryName = (century) =>
   century === 'none' ? 'no readable date' : (CENTURIES[century] ?? String(century));
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
-}
-
-const formatNumber = (n) => new Intl.NumberFormat().format(n ?? 0);
 
 /** Expanded branches, so they do not collapse on repaint. */
 const expanded = new Set();
@@ -62,7 +56,7 @@ export function renderFolders(nodes, selection) {
         return `
           <div>
             <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
-                    data-unit-exp="${n.id}" data-key="c${n.id}"
+                    data-unit-exp="${n.id}" data-key="c${n.id}" ${hasChildren ? `aria-expanded="${open}"` : ''}
                     data-title="${esc(n.title)}"
                     title="${esc(n.title)} - ${formatNumber(n.documents)} documents">
               <span class="arrow ${hasChildren ? '' : 'hollow'}">▶</span>
@@ -148,7 +142,7 @@ export function renderRecordTypes(types, selection) {
       return `
         <div>
           <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
-                  data-record-exp="${esc(t.type)}" data-key="${key}"
+                  data-record-exp="${esc(t.type)}" data-key="${key}" aria-expanded="${open}"
                   data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)}"
                   title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} - ${formatNumber(t.total)} documents">
             <span class="arrow">▶</span>
@@ -179,7 +173,8 @@ export function renderPlaces(places, selection) {
           <span class="count">${formatNumber(p.documents)}</span>
         </button>`,
     )
-    .join('');
+    .join('')
+    .concat('<button class="br-manage" data-go="places">Tidy up the places…</button>');
 }
 
 /* ---------- People (linked) ---------- */
@@ -242,7 +237,7 @@ export function renderTags(tags, selection) {
   return `
     <form class="br-new" id="form-tag">
       <input id="new-tag" placeholder="New tag…" maxlength="60" autocomplete="off">
-      <button type="submit">+</button>
+      <button type="submit" aria-label="Create the tag">+</button>
     </form>
     ${list}`;
 }
@@ -256,6 +251,7 @@ export function toggleBranch(key) {
   const open = branch.hidden;
   branch.hidden = !open;
   button?.classList.toggle('open', open);
+  button?.setAttribute('aria-expanded', String(open));
   if (open) expanded.add(key);
   else expanded.delete(key);
   return true;

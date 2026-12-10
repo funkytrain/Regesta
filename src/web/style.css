@@ -115,7 +115,14 @@ button {
   border-radius: var(--radius);
 }
 button:hover { border-color: var(--accent); color: var(--accent); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+summary:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main:focus, .viewer:focus, .batch-panel:focus { outline: none; }
+
+/* Only seen when Tab reaches it. */
+.skip { position: absolute; left: -100vw; top: .5rem; z-index: 100; }
+.skip:focus { left: .5rem; }
 
 /* Links take the accent colour from the palette. The browser default blue is
    illegible over the warm backgrounds of this application, and in dark mode it
@@ -141,7 +148,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 .searchbox { display: flex; gap: .4rem; flex: 1; min-width: 240px; max-width: 560px; }
 .searchbox input {
-  flex: 1; font: inherit; padding: .45rem .7rem;
+  flex: 1; min-width: 0; font: inherit; padding: .45rem .7rem;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); color: var(--ink);
 }
@@ -363,6 +370,53 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
   border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
 }
 .linked-people li .count { margin-left: auto; color: var(--ink-faint); }
+
+/* ---------- Places and provenances ---------- */
+
+.manage { max-width: 56rem; margin: 0 auto; }
+.mg-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.mg-head .search-summary { margin: 0 auto 0 0; }
+.mg-head input, .mg-bar select { font: inherit; padding: .4rem .6rem; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.mg-bar {
+  position: sticky; top: -1.5rem; z-index: 5; min-height: 3rem;
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  padding: .4rem .6rem; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.mg-merge { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-right: auto; }
+.mg-bar p { margin: 0; }
+.mg-merge p { color: var(--ink-faint); }
+.manage:focus { outline: none; }
+.mg-bar select { max-width: 16rem; }
+.mg-list { list-style: none; margin: 0; padding: 0; }
+.mg-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .2rem .8rem; align-items: center;
+  padding: .5rem .6rem; border-bottom: 1px solid var(--line-soft);
+}
+.mg-row[hidden] { display: none; }
+.mg-name > * { display: block; overflow-wrap: anywhere; }
+.mg-name > :not(strong) { font-size: .82rem; color: var(--ink-soft); }
+.mg-count { font-size: .85rem; color: var(--ink-faint); white-space: nowrap; }
+a.mg-count { color: var(--accent); }
+.mg-actions { display: flex; gap: .3rem; }
+.mg-actions button { padding: .2rem .6rem; font-size: .85rem; }
+.mg-form {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem;
+  padding: .7rem; margin: .3rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.mg-long { grid-column: 1 / -1; }
+.mg-buttons { display: flex; gap: .5rem; align-items: center; }
+.mg-buttons p { margin: 0; }
+@media (max-width: 600px) {
+  .mg-row { grid-template-columns: auto minmax(0, 1fr); }
+  .mg-row > .mg-count, .mg-row > .mg-actions { grid-column: 2; }
+}
+.mg-alike { margin: 0 0 .6rem; color: var(--ink-soft); }
+.mg-alike ul { list-style: none; margin: .4rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.mg-alike button { font-size: .85rem; padding: .2rem .6rem; }
+.br-manage { margin: .8rem .6rem; font-size: .82rem; }
+.gramps-more { margin-top: .5rem; }
+.gramps-more > summary { cursor: pointer; font-size: .82rem; color: var(--ink-soft); margin-bottom: .5rem; }
 
 .record-form { display: flex; flex-direction: column; gap: .7rem; }
 
@@ -651,7 +705,11 @@ main {
 .doc:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 /* The highlighted card sits above its neighbours, so its preview is not
    covered by the next row. */
-.doc:hover, .doc:focus-visible { z-index: 10; }
+.doc:hover, .doc:has(:focus-visible) { z-index: 10; }
+.doc-open {
+  display: flex; flex-direction: column; flex: 1; width: 100%;
+  padding: 0; border: none; background: none; text-align: left;
+}
 
 .doc-img {
   aspect-ratio: 3 / 4;
@@ -749,7 +807,7 @@ main {
    would stay stuck after the first tap. */
 @media (hover: hover) and (pointer: fine) {
   .doc:hover .preview,
-  .doc:focus-visible .preview { display: flex; }
+  .doc:has(:focus-visible) .preview { display: flex; }
 }
 
 .preview strong { font-weight: 600; line-height: 1.35; }
@@ -1491,11 +1549,15 @@ main {
 .doc-select {
   position: absolute; top: .4rem; left: .4rem; z-index: 3;
   width: 1.15rem; height: 1.15rem; border-radius: 3px;
-  border: 2px solid var(--ink-faint); background: var(--surface);
+  padding: 0; border: 2px solid var(--ink-faint); background: var(--surface);
   opacity: 0; transition: opacity .1s;
 }
-.doc:hover .doc-select, .doc:focus-visible .doc-select, .doc.selected .doc-select,
+.doc:hover .doc-select, .doc:has(:focus-visible) .doc-select, .doc.selected .doc-select,
 body:has(#batch-bar) .doc-select { opacity: 1; }
+/* A finger does not hover: there it is always on view. */
+@media (hover: none) { .doc-select { opacity: 1; } }
+/* The viewer covers the list, and whatever is selected in it. */
+body:has(.viewer:not([hidden])) .batch-bar { display: none; }
 .doc.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .doc.selected .doc-select { background: var(--accent); border-color: var(--accent); }
 .doc.selected .doc-select::after {
