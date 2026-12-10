@@ -247,6 +247,8 @@ CREATE TABLE IF NOT EXISTS document_text (
   -- Hash of the file at extraction time: if it changes, extraction must be
   -- redone.
   hash           TEXT NOT NULL,
+  -- Why it could not be read, or null if it could.
+  error          TEXT,
   extracted_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

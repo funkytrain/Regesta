@@ -70,8 +70,10 @@ Lo primero que ves al abrir `http://tu-nas:8080`.
 
 ## Buscar
 
-La caja de arriba busca **en dos sitios a la vez**: el nombre del fichero y el
-texto que hay dentro de los documentos.
+La caja de arriba busca **en dos sitios a la vez**: lo que se sabe de cada
+documento (el nombre del fichero, su ficha y lo que hayas anotado de sus
+partidas, transcripciones incluidas) y el texto que hay dentro. Siempre busca en
+todo el archivo, sin los filtros que hubiera puestos.
 
 ### Lo que puedes escribir
 
@@ -82,7 +84,7 @@ texto que hay dentro de los documentos.
 | `fernandez` | También «Fernández» |
 | `escribano` | Documentos que contienen esa palabra **dentro** |
 | `"ante mi dicho escribano"` | Esa frase exacta, literal |
-| `juan AND aledo` | Los que contienen ambas palabras |
+| `maría garcía` | Los que contienen ambas palabras, en cualquier orden: también «María Antonia García» |
 
 > **Las grafías antiguas se resuelven solas.** `YSABEL`/`ISABEL`,
 > `JUSEPA`/`JOSEFA`, `XIMENEZ`/`JIMENEZ`, `DEL PESSO`/`DEL PESO`. No hace falta
@@ -92,8 +94,20 @@ texto que hay dentro de los documentos.
 
 Sobre la lista de resultados:
 
+- **Tipo de acto** — bautismos, matrimonios, defunciones…
 - **Formato** — imágenes, PDF, texto, Word
+- **Años** — desde uno, hasta otro o entre los dos
 - **Por página** — 30, 60, 120, 240 o *todos*. Se recuerda entre sesiones
+
+**Se combinan** entre sí, con lo que hayas buscado y con lo que pulses en el
+explorador lateral: por ejemplo, los matrimonios de una carpeta entre 1750 y
+1800 que lleven una etiqueta.
+
+Los que están puestos se ven debajo del número de documentos. Pulsa uno para
+quitarlo, o **Clear all** para quitarlos todos.
+
+> Dentro de un documento largo, las palabras que busques tienen que estar cerca
+> unas de otras: en un libro entero salen todos los nombres en algún sitio.
 
 ### La vista previa
 
@@ -123,6 +137,8 @@ que hay en las subcarpetas.
 
 ### Manejarlo
 
+- Pulsar una rama **filtra la lista**; pulsarla otra vez quita el filtro. Mientras
+  miras una lista, las ramas de distintas pestañas se suman
 - La **flecha ▶** abre y cierra una rama sin cambiar la búsqueda
 - Pasa el ratón por un nombre largo y verás el completo
 - **Arrastra el borde derecho** para ensancharlo (o flechas ← → con el teclado;
@@ -272,6 +288,7 @@ parezcan a cómo están las carpetas en el disco.
 | Crear algo dentro | Selecciona una unidad y pulsa **+ Unidad dentro** |
 | Describirla | Se abre su ficha a la derecha; se guarda sola |
 | Moverla | Desplegable **Depende de**, al final de la ficha |
+| Colgar documentos | Márcalos en cualquier lista, pulsa **Edit selected** y elige **Place in the scheme**. Para uno solo, también está al final de su ficha |
 | Ver lo que cuelga | Botón **Ver sus N documentos** |
 
 La ficha sigue **ISAD(G)**: título, nivel, signatura, fechas extremas, volumen,
@@ -322,6 +339,9 @@ y estado de conservación.
 
 El desplegable **Procedencia** registra de dónde salió el documento: qué
 archivo, qué visita. Puedes crear una nueva desde ahí mismo.
+
+Para ponérsela a muchos de una vez, márcalos en la lista, pulsa **Edit selected**
+y elige **Provenance**.
 
 Es el dato que se pierde si no se anota en el momento: dentro de cinco años no
 recordarás si aquel PDF vino de FamilySearch o del Archivo Diocesano.
@@ -380,8 +400,13 @@ te dice **qué hechos no tienen ningún papel que los respalde**.
 Es la única pantalla que no mira lo que ya tienes sino lo que falta: un plan de
 trabajo para la próxima visita al archivo.
 
-Cada línea dice de quién, qué acto, qué año y qué lugar. El botón **Buscar** lo
-busca en tu archivo, por si ya lo tienes indexado sin enlazar.
+La lista va **por lugares**, porque cada visita es a un archivo: abre uno para ver
+qué buscar allí. Pulsa un tipo de acto, arriba, para ver solo los de ese tipo.
+
+Cada línea dice de quién, qué acto y qué año. El botón **Buscar** lo busca en tu
+archivo, por si ya lo tienes indexado sin enlazar.
+
+**Download as CSV** guarda la lista como hoja de cálculo, para llevártela.
 
 **Requiere Gramps conectado y documentos enlazados a personas.** Cuantos más
 enlaces, más útil.
@@ -455,6 +480,10 @@ documentos.
 segundos aparece en la aplicación, con su miniatura y su texto ya buscable.
 
 Regesta vigila la carpeta y además la repasa entera al arrancar y cada 6 horas.
+
+El texto de los documentos se lee en segundo plano. Con un archivo grande, la
+primera vez tarda: la pantalla de inicio dice cuántos quedan y, hasta que
+termine, la búsqueda no encuentra todo lo que hay dentro.
 
 Si has copiado algo desde otro equipo y no aparece, pulsa **Buscar novedades**
 en la pantalla de inicio.
@@ -589,10 +618,12 @@ del botón.
 
 ## Si algo va mal
 
-**La extracción de texto se corta sin mostrar el resumen** (código de salida 137)
-El contenedor se ha quedado sin memoria con un PDF muy grande. Sube `mem_limit`
-en `docker-compose.yml` (por ejemplo a `4g`), vuelve a arrancar el contenedor y
-repite la extracción: sigue por donde se quedó.
+**El contenedor se reinicia mientras lee el texto de los documentos** (código de
+salida 137)
+Se ha quedado sin memoria con un PDF muy grande. Al arrancar otra vez, Regesta se
+salta ese PDF y sigue con el resto. Para leerlo también, sube `mem_limit` en
+`docker-compose.yml` (por ejemplo a `4g`), vuelve a arrancar el contenedor y
+ejecuta `docker exec regesta npm run index-text`.
 
 **No aparece un documento que acabo de copiar**
 Pulsa *Buscar novedades* en Inicio. Si sigue sin aparecer, es posible que los
@@ -613,7 +644,9 @@ versión anterior: vuelve a compilar la imagen (lo explica el README).
 
 **La búsqueda no encuentra texto dentro de un PDF**
 Puede ser un escaneo sin capa de texto: una imagen dentro de un PDF. Eso
-necesitaría OCR, que no está implementado.
+necesitaría OCR, que no está implementado. O puede que aún no se haya leído, o
+que esté dañado: la pantalla de inicio lo dice. Para volver a intentarlo con los
+dañados: `docker exec regesta npm run index-text`.
 
 **Un documento sale con un año imposible**
 El año se leyó de un número del nombre del fichero que no era una fecha (una

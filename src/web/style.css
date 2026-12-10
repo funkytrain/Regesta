@@ -674,6 +674,21 @@ main {
   background: var(--surface); color: var(--ink); cursor: pointer;
 }
 
+.per-page select#sel-type { max-width: 11rem; }
+.years-filter input {
+  width: 4.2rem; font: inherit; font-size: .85rem; padding: .2rem .45rem;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+}
+
+/* The filters in use: clicking one takes it away. */
+.filter-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.3rem 0 1rem; }
+.filter-chip {
+  font-size: .8rem; padding: .2rem .6rem; border-radius: 12px;
+  background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent);
+}
+.filter-clear { font-size: .8rem; padding: .2rem .6rem; border-color: transparent; background: none; }
+
 /* ---------- Preview on hover ---------- */
 
 .preview {
@@ -747,7 +762,12 @@ main {
 .bc-fill { height: 100%; background: var(--good); border-radius: 4px; }
 
 .row-laguna { grid-template-columns: 110px 1fr auto; }
-.row-laguna[hidden] { display: none; }
+.gap-place { border-bottom: 1px solid var(--line-soft); }
+.gap-place summary { padding: .6rem .2rem; cursor: pointer; font-weight: 500; }
+.gap-place summary:hover { color: var(--accent); }
+.gap-place .count { margin-left: .4rem; color: var(--ink-faint); font-weight: 400; font-size: .85rem; }
+.gap-place .list { margin: 0 0 1rem 1rem; }
+.figure[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); }
 .gap-record {
   font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
   color: var(--accent); background: var(--accent-bg);

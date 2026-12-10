@@ -24,6 +24,10 @@ const CENTURIES = {
   2000: '21st century',
 };
 
+/** '18th century', for the hundred it starts in; 'none' for those with no date. */
+export const centuryName = (century) =>
+  century === 'none' ? 'no readable date' : (CENTURIES[century] ?? String(century));
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],

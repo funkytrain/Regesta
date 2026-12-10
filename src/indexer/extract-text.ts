@@ -14,6 +14,7 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 export interface ExtractedText {
   text: string;
@@ -50,29 +51,38 @@ export async function extractFromPdf(path: string): Promise<ExtractedText> {
   }).promise;
 
   const chunks: string[] = [];
+  const pages = doc.numPages;
   let total = 0;
 
-  for (let n = 1; n <= doc.numPages; n++) {
-    const content = await (await doc.getPage(n)).getTextContent();
-    const line = content.items
-      .map((i) => ('str' in i ? i.str : ''))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  try {
+    for (let n = 1; n <= pages; n++) {
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
+      page.cleanup();
+      const line = content.items
+        .map((i) => ('str' in i ? i.str : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
-    if (line) {
-      chunks.push(line);
-      total += line.length;
-      if (total > CHARACTER_CAP) break;
+      if (line) {
+        chunks.push(line);
+        total += line.length;
+        if (total > CHARACTER_CAP) break;
+      }
+
+      // Under Node PDF.js works without pausing: a long book would leave the
+      // server unresponsive until its last page.
+      await nextTurn();
     }
+  } finally {
+    await doc.destroy();
   }
-
-  await doc.destroy();
 
   const text = chunks.join('\n').slice(0, CHARACTER_CAP);
   return {
     text,
-    pages: doc.numPages,
+    pages,
     // A scan with no text layer returns a few stray characters or none at
     // all; it is flagged so they can be counted and not mistaken for
     // failures.

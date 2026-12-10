@@ -17,9 +17,8 @@
 import { watch, type FSWatcher } from 'chokidar';
 import { join, relative } from 'node:path';
 import type { DB } from '../server/db.js';
-import { inTransaction } from '../server/db.js';
 import { index, indexOne, markMissing } from './indexer.js';
-import { extractText } from './extract-text.js';
+import { TextReader } from './text-reader.js';
 import { inSkippedFolder } from './filename-parser.js';
 
 export interface WatcherOptions {
@@ -28,7 +27,7 @@ export interface WatcherOptions {
   thumbnailDir: string;
   /** Minutes between full sweeps. 0 disables them. */
   sweepMinutes?: number;
-  /** Also extract the text of new documents. */
+  /** Also read the text inside the documents. */
   withText?: boolean;
   log?: (message: string) => void;
 }
@@ -40,6 +39,8 @@ export interface WatcherState {
   lastChange: string | null;
   lastSweep: string | null;
   sweeping: boolean;
+  /** The reading of the text inside the documents. */
+  text: { reading: boolean; pending: number; unreadable: number };
 }
 
 /** Wait before processing a file: a long copy notifies several times. */
@@ -51,19 +52,24 @@ export class Watcher {
   /** Notified files, each with its settle timer. */
   private queue = new Map<string, NodeJS.Timeout>();
 
-  readonly state: WatcherState = {
-    active: false,
-    pending: 0,
-    processed: 0,
-    lastChange: null,
-    lastSweep: null,
-    sweeping: false,
-  };
+  private readonly texts: TextReader;
+  readonly state: WatcherState;
 
   constructor(
     private readonly db: DB,
     private readonly op: WatcherOptions,
-  ) {}
+  ) {
+    this.texts = new TextReader(db, (m) => this.log(m));
+    this.state = {
+      active: false,
+      pending: 0,
+      processed: 0,
+      lastChange: null,
+      lastSweep: null,
+      sweeping: false,
+      text: this.texts.state,
+    };
+  }
 
   private log(message: string): void {
     this.op.log?.(message);
@@ -151,7 +157,7 @@ export class Watcher {
       const id = await indexOne(this.db, root, path, this.op.thumbnailDir);
       if (id === null) return;
 
-      if (this.op.withText !== false) await this.extract(id, path);
+      this.readTexts();
 
       this.state.processed++;
       this.state.lastChange = new Date().toISOString();
@@ -163,37 +169,12 @@ export class Watcher {
     }
   }
 
-  /** Extracts the text of the freshly indexed document, if it has any. */
-  private async extract(id: number, path: string): Promise<void> {
-    const doc = this.db
-      .prepare('SELECT extension, hash FROM document WHERE id = ?')
-      .get(id) as { extension: string | null; hash: string } | undefined;
-    if (!doc?.extension) return;
-
-    const already = this.db
-      .prepare('SELECT hash FROM document_text WHERE document_id = ?')
-      .get(id) as { hash: string } | undefined;
-    if (already?.hash === doc.hash) return;
-
-    const r = await extractText(path, doc.extension);
-    if (!r) return;
-
-    inTransaction(this.db, () => {
-      this.db.prepare('DELETE FROM document_text WHERE document_id = ?').run(id);
-      this.db
-        .prepare(
-          `INSERT INTO document_text (document_id, text, characters, pages, no_text_layer, hash)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(id, r.text, r.text.length, r.pages, r.noTextLayer ? 1 : 0, doc.hash);
-
-      this.db.prepare('DELETE FROM document_search WHERE document_id = ?').run(id);
-      if (!r.noTextLayer) {
-        this.db
-          .prepare('INSERT INTO document_search (text, document_id) VALUES (?, ?)')
-          .run(r.text, id);
-      }
-    });
+  /** Reads, in the background, the text of whatever has not been read yet. */
+  private readTexts(): void {
+    if (this.op.withText === false || !this.op.root) return;
+    this.texts
+      .run(this.op.root)
+      .catch((e) => this.log(`reading the text of the documents failed: ${String(e)}`));
   }
 
   /**
@@ -221,6 +202,7 @@ export class Watcher {
     } finally {
       this.state.sweeping = false;
     }
+    this.readTexts();
   }
 
   /**
@@ -246,6 +228,7 @@ export class Watcher {
     for (const t of this.queue.values()) clearTimeout(t);
     this.queue.clear();
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.texts.cancel();
     await this.watcher?.close();
     this.watcher = null;
     this.state.active = false;
