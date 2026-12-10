@@ -6,6 +6,8 @@
  * record it belonged to.
  */
 
+import { tr } from './i18n.js';
+
 const DELAY = 600;
 /** How long to wait before trying again when the server does not answer. */
 const RETRY = 5000;
@@ -72,17 +74,17 @@ async function attempt(d, earlier, leaving) {
       body,
       keepalive: leaving && !tooLong,
     });
-    if (r.status >= 500) throw new Error('Could not save. Trying again…');
+    if (r.status >= 500) throw new Error(tr('Could not save. Trying again…'));
     answer = await r.json().catch(() => null);
     d.atRisk = false;
     if (!r.ok) {
       // What the server does not accept it will not accept later either.
-      d.failed?.(new Error(answer?.error ?? 'Could not save'));
+      d.failed?.(new Error(tr(answer?.error ?? 'Could not save')));
       return;
     }
   } catch (e) {
     d.atRisk = true;
-    d.failed?.(e instanceof TypeError ? new Error('Could not save. Trying again…') : e);
+    d.failed?.(e instanceof TypeError ? new Error(tr('Could not save. Trying again…')) : e);
     // If something else has been typed since, that is already on its way.
     if (!d.unsent) {
       d.unsent = true;

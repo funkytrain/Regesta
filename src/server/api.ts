@@ -1092,7 +1092,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       }
       return { ok: true, copied_at: r.copied_at, summary: resumen };
     } catch (e) {
-      return reply.code(400).send({ error: `Could not read: ${String(e).slice(0, 160)}` });
+      return reply.code(400).send({ error: 'Could not read the copy', detail: String(e).slice(0, 160) });
     }
   });
 
@@ -1959,7 +1959,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
       return { ok: true, target, files: files.length + 1, texts: written, when };
     } catch (e) {
-      return reply.code(500).send({ error: `Could not export: ${String(e).slice(0, 160)}` });
+      return reply.code(500).send({ error: 'Could not export', detail: String(e).slice(0, 160) });
     }
   });
 

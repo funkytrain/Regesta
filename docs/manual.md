@@ -56,6 +56,10 @@ indexed.
 
 This is also where you set the indexed folder and connect Gramps.
 
+The interface speaks English or Spanish: the one your browser asks for, or the
+one you pick under **Language**, above the latest documents. What is exported
+and what the command line says is always in English.
+
 ---
 
 ## Searching
