@@ -1,0 +1,119 @@
+/** The people who appear in the documents. */
+
+import type { DB } from './db.js';
+import { matchKey } from '../indexer/filename-parser.js';
+
+/** Which person is linked to which document, by either of the two routes. */
+export const PERSON_DOCUMENTS = `
+  SELECT person_id, document_id FROM document_person
+  UNION
+  SELECT v.person_id, a.document_id
+    FROM link v JOIN entry a ON a.id = v.entry_id`;
+
+export const CERTAINTIES = ['certain', 'probable', 'uncertain'];
+
+/**
+ * The people linked from the record of a document: those of the tree
+ * (with a Gramps id) and those that exist only in Regesta (gramps_id null).
+ */
+export function linkedPeople(
+  db: DB,
+  document: number,
+): Array<{ id: number; name: string; gramps_id: string | null }> {
+  return db
+    .prepare(
+      `SELECT pe.id, pe.name, pe.gramps_id FROM document_person dp
+       JOIN person pe ON pe.id = dp.person_id
+       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+    )
+    .all(document) as Array<{ id: number; name: string; gramps_id: string | null }>;
+}
+
+/**
+ * Records that a person appears in a document.
+ *
+ * Creates the entry if the document had none marked: in that case the whole
+ * document is understood to be the entry. Returns whether it was saved.
+ */
+export function linkPerson(
+  db: DB,
+  document: number,
+  grampsId: string,
+  name: string,
+  role?: string,
+  certainty?: string,
+): boolean {
+  const doc = db
+    .prepare(
+      `SELECT COALESCE(de.record_type, p.record_type) AS record_type,
+              COALESCE(de.date, CAST(p.year AS TEXT)) AS date
+       FROM document d
+       LEFT JOIN suggestion p ON p.document_id = d.id
+       LEFT JOIN description de ON de.document_id = d.id
+       WHERE d.id = ?`,
+    )
+    .get(document) as { record_type: string | null; date: string | null } | undefined;
+  if (!doc) return false;
+
+  let entry = db
+    .prepare('SELECT id FROM entry WHERE document_id = ? ORDER BY id LIMIT 1')
+    .get(document) as { id: number } | undefined;
+  if (!entry) {
+    const res = db
+      .prepare('INSERT INTO entry (document_id, record_type, date) VALUES (?, ?, ?)')
+      .run(document, doc.record_type, doc.date);
+    entry = { id: Number(res.lastInsertRowid) };
+  }
+
+  const personId = ensurePerson(db, name, grampsId);
+  db.prepare(
+    `INSERT INTO link (person_id, entry_id, role, certainty) VALUES (?, ?, ?, ?)
+     ON CONFLICT(person_id, entry_id, role) DO UPDATE SET certainty = excluded.certainty`,
+  ).run(personId, entry.id, role ?? 'other', certainty ?? 'probable');
+  return true;
+}
+
+/**
+ * Returns the person corresponding to a name, creating them if needed.
+ *
+ * Where there is a Gramps identifier it takes precedence: it is the same
+ * person even if the document calls them something else, and the document's
+ * spelling is stored as a variant. Without an identifier, matching is by
+ * normalised name, which is all that can be asserted about a godparent who
+ * appears only once.
+ */
+export function ensurePerson(db: DB, name: string, grampsId: string | null): number {
+  const limpio = name.trim();
+  const clave = matchKey(limpio);
+
+  if (grampsId) {
+    db.prepare(
+      `INSERT INTO person (gramps_id, name, match_key) VALUES (?, ?, ?)
+       ON CONFLICT(gramps_id) DO UPDATE SET name = excluded.name`,
+    ).run(grampsId, limpio, clave);
+    // The rowid of the statement is useless: when the ON CONFLICT updates
+    // instead of inserting, it carries over the one from the connection's
+    // last insert, which may belong to another table.
+    return (db.prepare('SELECT id FROM person WHERE gramps_id = ?').get(grampsId) as { id: number })
+      .id;
+  }
+
+  // With no Gramps identifier, only someone who also lacks one is reused:
+  // treating a name match against someone in the tree as good would assert
+  // an identity nobody has verified.
+  const existente = db
+    .prepare('SELECT id FROM person WHERE match_key = ? AND gramps_id IS NULL LIMIT 1')
+    .get(clave) as { id: number } | undefined;
+  if (existente) {
+    db.prepare('INSERT OR IGNORE INTO name_variant (person_id, spelling) VALUES (?, ?)').run(
+      existente.id,
+      limpio,
+    );
+    return existente.id;
+  }
+
+  const res = db
+    .prepare('INSERT INTO person (name, match_key) VALUES (?, ?)')
+    .run(limpio, clave);
+  return Number(res.lastInsertRowid);
+}
