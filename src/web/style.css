@@ -363,6 +363,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
   border-color: var(--accent); background: var(--accent-bg); color: var(--accent);
 }
 .date-reading code { font-size: .75rem; color: var(--ink-faint); }
+.date-reading-fixed, .date-reading-fixed:hover { cursor: default; background: none; }
 .date-assist .date-order {
   display: flex; align-items: center; gap: .5rem; margin-top: .1rem;
   font-size: .72rem; color: var(--ink-faint);
