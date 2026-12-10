@@ -25,6 +25,10 @@ export function openDb(path: string): DB {
   mkdirSync(dirname(path), { recursive: true });
 
   const db = new DatabaseSync(path);
+  // SQLite's own default is to give up at once. The terminal commands write to
+  // the same file while the server runs, so a lock is waited out rather than
+  // turned into a save that fails.
+  db.exec('PRAGMA busy_timeout = 5000');
   // With WAL, NORMAL syncs at checkpoint rather than on every commit. A power
   // cut can lose the last few seconds, never corrupt the database; in exchange
   // it avoids an fsync per write, which on a NAS (Btrfs) is the costly part.
@@ -107,7 +111,9 @@ export function writeSetting(db: DB, key: string, value: string): void {
  * rows.
  */
 export function inTransaction<T>(db: DB, fn: () => T): T {
-  db.exec('BEGIN');
+  // IMMEDIATE, not the deferred default: a block that reads before it writes
+  // would otherwise fail, without waiting, if another process wrote in between.
+  db.exec('BEGIN IMMEDIATE');
   try {
     const r = fn();
     db.exec('COMMIT');

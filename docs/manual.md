@@ -316,7 +316,9 @@ the entry on the image and add the people to it.
 The **People** screen does this in bulk: it proposes tree candidates for
 whoever gives each document its name, using the date to tell namesakes apart.
 Where the identification admits no doubt — a unique name and a matching date
-— everything can be linked in one go.
+— everything can be linked in one go. It is not certain, and is left for you to
+confirm, when what the tree dates is another kind of fact (a burial, for a
+baptism) or when it has namesakes with no dates.
 
 Its **Linked** view lists everyone already attached to a document, from the
 record or from an entry. Click a name to see their documents.
@@ -431,3 +433,13 @@ flagged rather than hidden, so you can correct it by hand.
 
 **The container cannot see my folder.** Only what you mount exists inside it.
 Check the `volumes` section of `docker-compose.yml` and restart.
+
+**"That folder cannot be indexed from here."** Only `/documents` and the folders
+indexed before can be chosen from the interface, because whatever is indexed can
+be read by anyone on your network. If you mount another one, list them all in
+`REGESTA_ROOTS` (`/documents:/documents-2`) and restart.
+
+**"Regesta does not answer to the name…"** You are reaching it through a domain
+name. Any web page could use one of its own to get into your archive, so yours
+has to be declared: add it to `REGESTA_HOSTS` and restart. IP addresses and
+local names (`nas`, `nas.local`) need nothing.

@@ -46,36 +46,119 @@ export interface GrampsEvent {
 /**
  * Gramps event types, by their numeric code.
  *
- * The values are those of `gramps.gen.lib.eventtype`. They were verified
- * against a real tree: 12 is Birth and 15 is Baptism, not what the alphabetic
- * order of the interface would suggest.
+ * Copied from `gramps/gen/lib/eventtype.py` in the Gramps source, which is
+ * the only authority: the numbers follow no visible order, and guessing them
+ * turned divorces into marriages. 0 is a type of the user's own, whose name
+ * comes with the event.
  */
+export const EVENT = {
+  MARRIAGE: 1,
+  MARRIAGE_SETTLEMENT: 2,
+  MARRIAGE_LICENCE: 3,
+  MARRIAGE_CONTRACT: 4,
+  MARRIAGE_BANNS: 5,
+  ENGAGEMENT: 6,
+  DIVORCE: 7,
+  DIVORCE_FILING: 8,
+  ANNULMENT: 9,
+  ALTERNATE_MARRIAGE: 10,
+  ADOPTED: 11,
+  BIRTH: 12,
+  DEATH: 13,
+  ADULT_CHRISTENING: 14,
+  BAPTISM: 15,
+  BAR_MITZVAH: 16,
+  BAS_MITZVAH: 17,
+  BLESSING: 18,
+  BURIAL: 19,
+  CAUSE_OF_DEATH: 20,
+  CENSUS: 21,
+  CHRISTENING: 22,
+  CONFIRMATION: 23,
+  CREMATION: 24,
+  DEGREE: 25,
+  EDUCATION: 26,
+  ELECTED: 27,
+  EMIGRATION: 28,
+  FIRST_COMMUNION: 29,
+  IMMIGRATION: 30,
+  GRADUATION: 31,
+  MEDICAL_INFORMATION: 32,
+  MILITARY_SERVICE: 33,
+  NATURALIZATION: 34,
+  NOBILITY_TITLE: 35,
+  NUMBER_OF_MARRIAGES: 36,
+  OCCUPATION: 37,
+  ORDINATION: 38,
+  PROBATE: 39,
+  PROPERTY: 40,
+  RELIGION: 41,
+  RESIDENCE: 42,
+  RETIREMENT: 43,
+  WILL: 44,
+  STILLBIRTH: 45,
+} as const;
+
 const EVENT_TYPES: Record<number, string> = {
-  '-1': 'Custom', 0: 'Unknown',
-  1: 'Marriage', 2: 'Marriage Banns', 3: 'Marriage Contract',
-  4: 'Marriage License', 5: 'Marriage Settlement', 6: 'Civil Union',
-  7: 'Religious Marriage', 8: 'Divorce', 9: 'Divorce Filing',
-  10: 'Annulment', 11: 'Alternate Marriage',
-  12: 'Birth', 13: 'Death', 14: 'Adopted',
-  15: 'Baptism', 16: 'Adult Christening', 17: 'Bar Mitzvah',
-  18: 'Bas Mitzvah', 19: 'Burial', 20: 'Cause Of Death',
-  21: 'Census', 22: 'Christening', 23: 'Confirmation',
-  24: 'Adult Christening', 25: 'Cremation', 26: 'Degree',
-  27: 'Education', 28: 'Elected', 29: 'Emigration',
-  30: 'First Communion', 31: 'Immigration', 32: 'Graduation',
-  33: 'Retirement', 34: 'Naturalization', 35: 'Nobility Title',
-  36: 'Number of Marriages', 37: 'Occupation', 38: 'Ordination',
-  39: 'Probate', 40: 'Property', 41: 'Religion',
-  42: 'Residence', 43: 'Will', 44: 'Blessing',
-  45: 'Burial', 46: 'Physical Description', 47: 'Military Service',
-  48: 'Inheritance',
+  '-1': 'Unknown',
+  [EVENT.MARRIAGE]: 'Marriage',
+  [EVENT.MARRIAGE_SETTLEMENT]: 'Marriage Settlement',
+  [EVENT.MARRIAGE_LICENCE]: 'Marriage License',
+  [EVENT.MARRIAGE_CONTRACT]: 'Marriage Contract',
+  [EVENT.MARRIAGE_BANNS]: 'Marriage Banns',
+  [EVENT.ENGAGEMENT]: 'Engagement',
+  [EVENT.DIVORCE]: 'Divorce',
+  [EVENT.DIVORCE_FILING]: 'Divorce Filing',
+  [EVENT.ANNULMENT]: 'Annulment',
+  [EVENT.ALTERNATE_MARRIAGE]: 'Alternate Marriage',
+  [EVENT.ADOPTED]: 'Adopted',
+  [EVENT.BIRTH]: 'Birth',
+  [EVENT.DEATH]: 'Death',
+  [EVENT.ADULT_CHRISTENING]: 'Adult Christening',
+  [EVENT.BAPTISM]: 'Baptism',
+  [EVENT.BAR_MITZVAH]: 'Bar Mitzvah',
+  [EVENT.BAS_MITZVAH]: 'Bas Mitzvah',
+  [EVENT.BLESSING]: 'Blessing',
+  [EVENT.BURIAL]: 'Burial',
+  [EVENT.CAUSE_OF_DEATH]: 'Cause Of Death',
+  [EVENT.CENSUS]: 'Census',
+  [EVENT.CHRISTENING]: 'Christening',
+  [EVENT.CONFIRMATION]: 'Confirmation',
+  [EVENT.CREMATION]: 'Cremation',
+  [EVENT.DEGREE]: 'Degree',
+  [EVENT.EDUCATION]: 'Education',
+  [EVENT.ELECTED]: 'Elected',
+  [EVENT.EMIGRATION]: 'Emigration',
+  [EVENT.FIRST_COMMUNION]: 'First Communion',
+  [EVENT.IMMIGRATION]: 'Immigration',
+  [EVENT.GRADUATION]: 'Graduation',
+  [EVENT.MEDICAL_INFORMATION]: 'Medical Information',
+  [EVENT.MILITARY_SERVICE]: 'Military Service',
+  [EVENT.NATURALIZATION]: 'Naturalization',
+  [EVENT.NOBILITY_TITLE]: 'Nobility Title',
+  [EVENT.NUMBER_OF_MARRIAGES]: 'Number of Marriages',
+  [EVENT.OCCUPATION]: 'Occupation',
+  [EVENT.ORDINATION]: 'Ordination',
+  [EVENT.PROBATE]: 'Probate',
+  [EVENT.PROPERTY]: 'Property',
+  [EVENT.RELIGION]: 'Religion',
+  [EVENT.RESIDENCE]: 'Residence',
+  [EVENT.RETIREMENT]: 'Retirement',
+  [EVENT.WILL]: 'Will',
+  [EVENT.STILLBIRTH]: 'Stillbirth',
 };
 
-/** Roles of a participant in an event. */
+/**
+ * Roles of a participant in an event, from `gramps/gen/lib/eventroletype.py`.
+ * As above, 0 is one of the user's own.
+ */
 const ROLES: Record<number, string> = {
-  1: 'Primary', 2: 'Bride/Groom', 3: 'Witness', 4: 'Family',
-  5: 'Groom', 6: 'Bride', 7: 'Godfather', 8: 'Godmother',
-  9: 'Celebrant', 10: 'Informant', 11: 'Clerk',
+  '-1': 'Unknown',
+  1: 'Primary', 2: 'Clergy', 3: 'Celebrant', 4: 'Aide',
+  5: 'Bride', 6: 'Groom', 7: 'Witness', 8: 'Family',
+  9: 'Informant', 10: 'Godparent', 11: 'Father', 12: 'Mother',
+  13: 'Parent', 14: 'Child', 15: 'Multiple birth', 16: 'Friend',
+  17: 'Neighbor', 18: 'Officiator',
 };
 
 /**
@@ -346,6 +429,27 @@ export class GrampsReader {
       };
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Everyone in the tree by name, including those with nothing dated: they
+   * appear in no event, yet they are namesakes like any other.
+   */
+  people(): Array<{ gramps_id: string; name: string }> {
+    if (!this.open() || !this.cols('person').has('given_name')) return [];
+    try {
+      const rows = this.db!.prepare('SELECT gramps_id, given_name, surname FROM person').all() as Array<{
+        gramps_id: string;
+        given_name: string | null;
+        surname: string | null;
+      }>;
+      return rows.map((p) => ({
+        gramps_id: p.gramps_id,
+        name: [p.given_name, p.surname].filter(Boolean).join(' '),
+      }));
+    } catch {
+      return [];
     }
   }
 
@@ -666,11 +770,11 @@ export class GrampsReader {
 function typeName(tipo: unknown): string {
   if (Array.isArray(tipo)) {
     const [code, text] = tipo as [number, string];
-    return EVENT_TYPES[code] ?? text ?? 'Event';
+    return EVENT_TYPES[code] || text || 'Event';
   }
   if (typeof tipo === 'object' && tipo !== null) {
     const o = tipo as { value?: number; string?: string };
-    return EVENT_TYPES[o.value ?? -1] ?? o.string ?? 'Event';
+    return EVENT_TYPES[o.value ?? -1] || o.string || 'Event';
   }
   return 'Event';
 }
@@ -678,11 +782,11 @@ function typeName(tipo: unknown): string {
 function roleName(role: unknown): string {
   if (Array.isArray(role)) {
     const [code, text] = role as [number, string];
-    return ROLES[code] ?? text ?? 'Participant';
+    return ROLES[code] || text || 'Participant';
   }
   if (typeof role === 'object' && role !== null) {
     const o = role as { value?: number; string?: string };
-    return ROLES[o.value ?? -1] ?? o.string ?? 'Participant';
+    return ROLES[o.value ?? -1] || o.string || 'Participant';
   }
   return 'Participant';
 }

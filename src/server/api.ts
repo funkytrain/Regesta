@@ -24,6 +24,8 @@ import sharp from 'sharp';
 import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
+import { allowedRoots, isAllowedFolder } from './folders.js';
+import { EVENT } from './gramps.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 import { extractFromHtml } from '../indexer/extract-text.js';
 import { MatchIndex, suggestedRole } from './matching.js';
@@ -108,7 +110,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
          FROM document d
          LEFT JOIN suggestion p ON p.document_id = d.id
          LEFT JOIN description des ON des.document_id = d.id
-         WHERE ${yearSql()} BETWEEN 1400 AND 2026 AND d.present = 1`,
+         WHERE ${plausibleYearSql()} AND d.present = 1`,
       )
       .get();
     const duplicates = db
@@ -163,19 +165,19 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       db.prepare('SELECT COUNT(*) AS n FROM document WHERE present = 1').get() as { n: number }
     ).n;
 
-    // Candidates: whatever hangs off the usual mount points.
+    // Candidates: the folders that may be indexed and what hangs off them.
     const candidates: Array<{ path: string; entries: number }> = [];
-    for (const base of ['/documents', '/data/documents', process.cwd()]) {
+    const offer = (path: string, entries: number): void => {
+      if (!candidates.some((c) => c.path === path)) candidates.push({ path, entries });
+    };
+    for (const base of await allowedRoots(db)) {
       try {
         const hijas = await readdir(base, { withFileTypes: true });
         const folders = hijas.filter((h) => h.isDirectory() && !h.name.startsWith('.'));
-        candidates.push({ path: base, entries: folders.length });
-        for (const c of folders.slice(0, 40)) {
-          candidates.push({ path: join(base, c.name), entries: -1 });
-        }
-        break; // the first one that exists is enough
+        offer(base, folders.length);
+        for (const c of folders.slice(0, 40)) offer(join(base, c.name), -1);
       } catch {
-        /* that mount point does not exist */
+        /* not there at the moment: it cannot be chosen */
       }
     }
 
@@ -187,12 +189,22 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
    *
    * Documents from the previous folder are flagged missing rather than
    * deleted: if the user switches back, the description is still there.
+   * Deleting them is not offered here at all: with no accounts, one request
+   * from anywhere on the network would be enough to lose the whole catalogue.
    */
-  app.post<{ Body: { path?: string; forget?: boolean } }>(
+  app.post<{ Body: { path?: string } }>(
     '/api/folder',
     async (request, reply) => {
-      const path = (request.body?.path ?? '').trim();
-      if (!path) return reply.code(400).send({ error: 'Missing path' });
+      const asked = String(request.body?.path ?? '').trim();
+      if (!asked) return reply.code(400).send({ error: 'Missing path' });
+      const path = resolve(asked);
+
+      if (!(await isAllowedFolder(await allowedRoots(db), path))) {
+        return reply.code(403).send({
+          error:
+            'That folder cannot be indexed from here. Index it from the command line, or add it to REGESTA_ROOTS.',
+        });
+      }
 
       try {
         const info = await stat(path);
@@ -216,12 +228,6 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         db.prepare('UPDATE document SET present = 0').run();
         writeSetting(db, 'document_root', path);
       });
-
-      if (request.body?.forget) {
-        // Only on explicit request: deletes the missing documents and
-        // everything that hung off them.
-        db.prepare('DELETE FROM document WHERE present = 0').run();
-      }
 
       // Watching follows the new folder and sweeps it. The sweep is not
       // awaited: over thousands of files it takes minutes, and the interface
@@ -1374,13 +1380,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
       // Which Regesta record type corresponds to each Gramps event type.
       const EQUIVALENT: Record<number, string> = {
-        12: 'baptism', // a birth is documented by the baptism entry
-        13: 'burial',
-        15: 'baptism',
-        1: 'marriage',
-        7: 'marriage',
-        23: 'confirmation',
-        19: 'burial',
+        [EVENT.BIRTH]: 'baptism', // a birth is documented by the baptism entry
+        [EVENT.DEATH]: 'burial',
+        [EVENT.BAPTISM]: 'baptism',
+        [EVENT.MARRIAGE]: 'marriage',
+        [EVENT.CONFIRMATION]: 'confirmation',
+        [EVENT.BURIAL]: 'burial',
       };
 
       const { type, from, to } = request.query;

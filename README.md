@@ -193,6 +193,8 @@ Everything has a working default.
 | `REGESTA_WATCH` | `1` | Watch the folder; `0` disables it |
 | `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them |
 | `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Needed on network shares |
+| `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
+| `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
 | `REGESTA_LOG` | `info` | Log level |
 
 ## How it is built

@@ -472,6 +472,9 @@ reiniciar el contenedor:
 volumes:
   - /volume1/TU_ARCHIVO:/documentos:ro
   - /volume1/otra-coleccion:/documentos-2:ro
+environment:
+  # Las carpetas que se pueden elegir desde la interfaz, separadas por ':'
+  REGESTA_ROOTS: "/documentos:/documentos-2"
 ```
 
 Al cambiar, lo indexado de la carpeta anterior se marca como ausente pero **no
@@ -598,6 +601,17 @@ necesitaría OCR, que no está implementado.
 El año se leyó de un número del nombre del fichero que no era una fecha (una
 signatura, un número de página). Sale tachado y marcado. Corrígelo con el
 botón **Edit** de la ficha.
+
+**«That folder cannot be indexed from here»**
+Desde la interfaz solo se pueden elegir `/documents` y las carpetas ya indexadas
+antes, porque lo que se indexa lo puede leer cualquiera de tu red. Si montas
+otra, ponlas todas en `REGESTA_ROOTS` (`/documentos:/documentos-2`) y reinicia.
+
+**«Regesta does not answer to the name…»**
+Estás entrando por un nombre de dominio. Una web cualquiera podría usar uno suyo
+para colarse en tu archivo, así que el tuyo hay que declararlo: añádelo a
+`REGESTA_HOSTS` y reinicia. Las direcciones IP y los nombres locales (`nas`,
+`nas.local`) no necesitan nada.
 
 **Gramps dice que la copia no se puede leer**
 Comprueba la ruta: debe apuntar al `sqlite.db`, no a la carpeta. Y que esté
