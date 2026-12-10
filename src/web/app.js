@@ -2932,41 +2932,74 @@ async function renderGramps(docId, linked) {
   }
   if (!slot.isConnected || render !== grampsRender) return;
 
-  // With nothing to read, the section is only of use while editing.
-  slot.classList.toggle(
-    'edit-only',
-    !estadoG.configured || !estadoG.available || linked.length === 0,
-  );
+  const connected = estadoG.configured && estadoG.available;
 
-  if (!estadoG.configured || !estadoG.available) {
-    slot.innerHTML = `
-      <span>Gramps tree</span>
-      <p class="gramps-none">
-        Not connected. Set it up in <strong>Home</strong>, pointing at your
-        <code>sqlite.db</code>. Regesta only reads it, and over a copy.
-      </p>`;
-    return;
-  }
+  // With nobody linked, the section is only of use while editing.
+  slot.classList.toggle('edit-only', linked.length === 0);
 
   if (linked.length) {
-    slot.innerHTML = '<span>People in Gramps</span><p class="gramps-none">Loading…</p>';
+    slot.innerHTML = '<span>People</span><p class="gramps-none">Loading…</p>';
   }
 
   // With several people, their events start folded: unfolded they would push
-  // the second person far down the panel.
+  // the second person far down the panel. People who are not in the tree have
+  // no events: they are a plain card, and need no Gramps at all.
   const cards = await Promise.all(
-    linked.map((person) => grampsCard(docId, person, linked.length > 1)),
+    linked.map((person) =>
+      person.gramps_id
+        ? connected
+          ? grampsCard(docId, person, linked.length > 1)
+          : Promise.resolve(grampsGoneCard(docId, person))
+        : Promise.resolve(localCard(docId, person)),
+    ),
   );
   if (!slot.isConnected || render !== grampsRender) return;
 
   slot.innerHTML = `
-    <span>${linked.length > 1 ? 'People' : 'Person'} in Gramps</span>
+    <span>People</span>
     ${cards.join('')}
     <div class="gramps-search ${linked.length ? 'edit-only' : ''}">
       <input id="gramps-q" autocomplete="off" data-gramps-doc="${docId}"
-             data-linked="${esc(linked.map((p) => p.gramps_id).join(' '))}"
-             placeholder="${linked.length ? 'Add another person…' : 'Search the tree…'}">
+             data-linked="${esc(linked.map((p) => p.id).join(' '))}"
+             placeholder="${
+               connected
+                 ? linked.length ? 'Add another person…' : 'Search the tree or add a person…'
+                 : linked.length ? 'Add another person…' : 'Add a person…'
+             }">
       <div class="gramps-results" id="gramps-results"></div>
+      ${
+        connected
+          ? ''
+          : `<p class="gramps-none">Gramps is not connected: you can still add people that
+             exist only here. Connect your tree in <strong>Home</strong> to link them to it.</p>`
+      }
+    </div>`;
+}
+
+/** A person who exists only in Regesta: no tree, no events. */
+function localCard(docId, person) {
+  return `
+    <div class="gramps-person">
+      <div class="gp-cabecera">
+        <strong>${esc(person.name)}</strong>
+        <span class="gp-badge gp-badge-local" title="Not in Gramps: recorded in Regesta only">Local</span>
+        <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
+                title="Remove the link">✕</button>
+      </div>
+    </div>`;
+}
+
+/** A person of the tree while the tree cannot be read. */
+function grampsGoneCard(docId, person) {
+  return `
+    <div class="gramps-person">
+      <div class="gp-cabecera">
+        <strong>${esc(person.name)}</strong>
+        <span class="gp-badge">Gramps</span>
+        <code>${esc(person.gramps_id)}</code>
+        <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
+                title="Remove the link">✕</button>
+      </div>
     </div>`;
 }
 
@@ -3040,6 +3073,7 @@ async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
         <div class="gp-cabecera">
           <strong>${esc([p.name, p.surname].filter(Boolean).join(' ')) || esc(grampsId)}</strong>
           ${p.dates ? `<span class="gp-fechas">${esc(p.dates)}</span>` : ''}
+          <span class="gp-badge">Gramps</span>
           <code>${esc(p.gramps_id)}</code>
           <button type="button" class="gp-remove" ${unlink} title="Remove the link">✕</button>
         </div>
@@ -3087,27 +3121,55 @@ document.addEventListener('input', (e) => {
     }
 
     try {
-      const found = await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`);
-      const already = new Set(field.dataset.linked.split(' '));
-      const list = found.filter((p) => !already.has(p.gramps_id));
-      box.innerHTML = list.length
-        ? list
-            .map(
-              (p) => `
+      const [found, here] = await Promise.all([
+        fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`).catch(() => []),
+        fetchJson(`/api/people?q=${encodeURIComponent(text)}`).catch(() => []),
+      ]);
+      const already = new Set(field.dataset.linked.split(' ').filter(Boolean));
+      // People already recorded here that are not in the tree; those of the
+      // tree come from the tree itself, with their dates.
+      const locals = here.filter((p) => !p.gramps_id && !already.has(String(p.id)));
+      const inTree = found.filter((p) => {
+        const known = here.find((x) => x.gramps_id === p.gramps_id);
+        return !(known && already.has(String(known.id)));
+      });
+
+      const rows = [
+        ...inTree.map(
+          (p) => `
             <button type="button" class="gramps-op" data-link-to="${esc(p.gramps_id)}" data-document="${docId}">
               <span class="go-name">
                 ${esc([p.name, p.surname].filter(Boolean).join(' ')) || esc(p.gramps_id)}
               </span>
               <span class="go-data">
                 ${p.dates ? `<span class="go-fechas">${esc(p.dates)}</span>` : ''}
+                <span class="gp-badge">Gramps</span>
                 <code>${esc(p.gramps_id)}</code>
               </span>
             </button>`,
-            )
-            .join('')
-        : `<p class="gramps-none">${
-            found.length ? 'Already linked.' : 'Nobody by that name in the tree.'
-          }</p>`;
+        ),
+        ...locals.map(
+          (p) => `
+            <button type="button" class="gramps-op" data-link-person="${p.id}" data-document="${docId}">
+              <span class="go-name">${esc(p.name)}</span>
+              <span class="go-data">
+                <span class="gp-badge gp-badge-local">Local</span>
+              </span>
+            </button>`,
+        ),
+      ];
+
+      // A name nobody has yet can be added as a person of Regesta alone.
+      const exact = [...inTree.map((p) => [p.name, p.surname].filter(Boolean).join(' ')), ...locals.map((p) => p.name)]
+        .some((n) => n.toLowerCase() === text.toLowerCase());
+      if (!exact) {
+        rows.push(`
+            <button type="button" class="gramps-op gramps-new" data-link-new="${esc(text)}" data-document="${docId}">
+              <span class="go-name">Add “${esc(text)}” as a local person</span>
+              <span class="go-data"><span class="gp-badge gp-badge-local">Local</span></span>
+            </button>`);
+      }
+      box.innerHTML = rows.join('');
     } catch {
       box.innerHTML = '';
     }
@@ -3119,12 +3181,12 @@ document.addEventListener('input', (e) => {
  * loud: showing the person card without having saved it looks exactly like
  * success.
  */
-async function saveGrampsLink(docId, grampsId, remove = false) {
+async function saveGrampsLink(docId, who, remove = false) {
   try {
     const r = await fetch('/api/gramps/link', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ document: docId, gramps_id: grampsId, remove }),
+      body: JSON.stringify({ document: docId, ...who, remove }),
     });
     if (!r.ok) throw new Error('not saved');
     return (await r.json()).linked;
@@ -3140,13 +3202,19 @@ async function saveGrampsLink(docId, grampsId, remove = false) {
 
 // Link and unlink.
 document.addEventListener('click', async (e) => {
-  const enlazar = e.target.closest('[data-link-to]');
+  const enlazar = e.target.closest('[data-link-to], [data-link-person], [data-link-new]');
   if (enlazar) {
     // Propagation is stopped: without this the click reaches the handler
     // that opens documents and the whole viewer reloads.
     e.stopPropagation();
     const docId = Number(enlazar.dataset.document);
-    const linked = await saveGrampsLink(docId, enlazar.dataset.linkTo);
+    const who =
+      enlazar.dataset.linkTo !== undefined
+        ? { gramps_id: enlazar.dataset.linkTo }
+        : enlazar.dataset.linkPerson !== undefined
+          ? { person_id: Number(enlazar.dataset.linkPerson) }
+          : { name: enlazar.dataset.linkNew };
+    const linked = await saveGrampsLink(docId, who);
     if (linked) {
       await renderGramps(docId, linked);
       markAsDescribed(docId);
@@ -3157,7 +3225,10 @@ document.addEventListener('click', async (e) => {
   const remove = e.target.closest('[data-unlink]');
   if (remove) {
     const docId = Number(remove.dataset.unlink);
-    const linked = await saveGrampsLink(docId, remove.dataset.grampsId, true);
+    const who = remove.dataset.personId
+      ? { person_id: Number(remove.dataset.personId) }
+      : { gramps_id: remove.dataset.grampsId };
+    const linked = await saveGrampsLink(docId, who, true);
     if (linked) await renderGramps(docId, linked);
   }
 });

@@ -320,4 +320,44 @@ describe('linked from the record', () => {
 
     assert.deepEqual(await link('I1', true), ['I2']);
   });
+
+  test('holds people who are not in the tree, reused by name across documents', async () => {
+    const a = document('padron-local-a.pdf', 'ADELA SERRANO SANCHEZ', 1770, 'baptism');
+    const b = document('padron-local-b.pdf', 'ADELA SERRANO SANCHEZ', 1771, 'baptism');
+    const link = async (doc: number, payload: object) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/gramps/link',
+        payload: { document: doc, ...payload },
+      });
+      assert.equal(r.statusCode, 200);
+      return r.json().linked as Array<{ id: number; name: string; gramps_id: string | null }>;
+    };
+
+    const first = await link(a, { name: 'Jaume Vila' });
+    assert.equal(first.length, 1);
+    assert.equal(first[0].name, 'Jaume Vila');
+    assert.equal(first[0].gramps_id, null);
+
+    // The same name on another document is the same person.
+    const second = await link(b, { name: '  jaume vila ' });
+    assert.equal(second[0].id, first[0].id);
+
+    // Suggested by the autocomplete, and linkable by id.
+    const found = (await app.inject({ url: '/api/people?q=vila' })).json();
+    assert.ok(found.some((p: any) => p.id === first[0].id && p.gramps_id === null));
+
+    // Mixed with a person of the tree, and removed on its own by id.
+    const mixed = await link(a, { gramps_id: 'I1' });
+    assert.deepEqual(mixed.map((p) => p.gramps_id), [null, 'I1']);
+    const left = await link(a, { person_id: first[0].id, remove: true });
+    assert.deepEqual(left.map((p) => p.gramps_id), ['I1']);
+
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/gramps/link',
+      payload: { document: a, person_id: 999999 },
+    });
+    assert.equal(r.statusCode, 404);
+  });
 });
