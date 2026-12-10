@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS unit (
   -- ISAD(G) 3.6 · Notes area
   notes          TEXT,
   position       INTEGER NOT NULL DEFAULT 0,   -- to order siblings manually
+  -- The folder it was created from ('Parish/Baptisms'), if any. It stays when
+  -- the unit is renamed or moved, so that the folder is not given another.
+  folder         TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -263,8 +266,8 @@ CREATE INDEX IF NOT EXISTS idx_document_text_hash ON document_text(hash);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   title,
   text,
-  kind UNINDEXED,          -- 'document' | 'unit' | 'entry' | 'person'
-  ref_id UNINDEXED,
+  kind UNINDEXED,          -- always 'document'
+  ref_id UNINDEXED,        -- the document, which is also the rowid
   tokenize = "unicode61 remove_diacritics 2"
 );
 
@@ -276,7 +279,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 -- the text, which already lives in `document_text`.
 CREATE VIRTUAL TABLE IF NOT EXISTS document_search USING fts5(
   text,
-  document_id UNINDEXED,
+  document_id UNINDEXED,   -- also the rowid: looking by anything else reads it whole
   tokenize = "unicode61 remove_diacritics 2"
 );
 
