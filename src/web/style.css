@@ -1423,3 +1423,43 @@ main {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+
+/* ---------- Batch editing ---------- */
+.doc-select {
+  position: absolute; top: .4rem; left: .4rem; z-index: 3;
+  width: 1.15rem; height: 1.15rem; border-radius: 3px;
+  border: 2px solid var(--ink-faint); background: var(--surface);
+  opacity: 0; transition: opacity .1s;
+}
+.doc:hover .doc-select, .doc:focus-visible .doc-select, .doc.selected .doc-select,
+body:has(#batch-bar) .doc-select { opacity: 1; }
+.doc.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.doc.selected .doc-select { background: var(--accent); border-color: var(--accent); }
+.doc.selected .doc-select::after {
+  content: "✓"; position: absolute; inset: 0; color: #fff; font-size: .8rem;
+  line-height: 1; display: grid; place-items: center;
+}
+.batch-bar {
+  position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 50;
+  display: flex; align-items: center; gap: .6rem; padding: .5rem .8rem;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: var(--shadow); font-size: .85rem;
+}
+.batch-panel {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .35);
+  display: flex; justify-content: flex-end;
+}
+.batch-card {
+  width: min(26rem, 100%); height: 100%; overflow-y: auto; padding: 1rem 1.2rem;
+  background: var(--surface); display: flex; flex-direction: column; gap: .8rem;
+}
+.batch-head { display: flex; justify-content: space-between; align-items: center; }
+.batch-head h2 { margin: 0; font-size: 1.05rem; }
+.batch-card .field { display: flex; flex-direction: column; gap: .25rem; }
+.batch-card input, .batch-card select {
+  font: inherit; padding: .3rem .5rem; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--bg); color: var(--ink);
+}
+.batch-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: auto; }
+.tag-button.parcial { border-style: dashed; color: var(--accent); }

@@ -63,6 +63,10 @@ const state = {
   desplazado: { x: 0, y: 0 },
 };
 
+/** Documents ticked in the grid, for batch editing. Survives changing page. */
+const selection = new Set();
+let lastSelectedIndex = -1;
+
 /**
  * Reading adjustments. They are applied over the image on screen through
  * browser filters: the file on the NAS is not modified or reprocessed on the
@@ -111,8 +115,8 @@ const WARNINGS = {
   flagged_by_user: 'flagged by you',
 };
 
-async function fetchJson(url) {
-  const r = await fetch(url);
+async function fetchJson(url, options) {
+  const r = await fetch(url, options);
   if (!r.ok) throw new Error(`${r.status} fetching ${url}`);
   return r.json();
 }
@@ -812,7 +816,9 @@ function card(d, i) {
   const withSpouse = d.person_2 ? `${esc(person)} <span style="opacity:.6">and</span> ${esc(d.person_2)}` : esc(person);
 
   return `
-    <button class="doc" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
+    <button class="doc${selection.has(d.id) ? ' selected' : ''}" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
+      <span class="doc-select" data-select="${d.id}" role="checkbox"
+            aria-checked="${selection.has(d.id)}" title="Select (Shift+click for a range)"></span>
       <div class="doc-img">${img}</div>
       <div class="doc-foot">
         <div class="doc-person">${d.title ? esc(d.title) : withSpouse}</div>
@@ -2761,6 +2767,7 @@ function showDate(value) {
 /** Is this input one of the date fields of the description or of an entry? */
 function isDateField(el) {
   if (!el || el.tagName !== 'INPUT') return false;
+  if (el.closest('#batch-panel')) return ['date', 'end_date'].includes(el.dataset.batchField);
   if (el.closest('#form-descripcion')) return ['date', 'end_date'].includes(el.dataset.field);
   if (el.closest('#form-entry')) return el.dataset.entryField === 'date';
   return false;
@@ -5815,3 +5822,329 @@ document.addEventListener('keydown', (e) => {
 
 applyUrl();
 watchState();
+
+
+/* ---------- Batch editing from the grid ---------- */
+
+/**
+ * Ticking cards opens a bar at the bottom, and from it a panel to change
+ * several documents at once. Only what the user touches is written; what the
+ * selected documents do not share is shown as "<multiple values>", and a tag
+ * carried by only some of them stays as it is unless it is clicked.
+ */
+
+function syncSelectionMarks() {
+  for (const card of document.querySelectorAll('.doc[data-doc]')) {
+    const on = selection.has(Number(card.dataset.doc));
+    card.classList.toggle('selected', on);
+    card.querySelector('.doc-select')?.setAttribute('aria-checked', String(on));
+  }
+  renderBatchBar();
+}
+
+function renderBatchBar() {
+  let bar = document.getElementById('batch-bar');
+  if (selection.size === 0) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'batch-bar';
+    bar.className = 'batch-bar';
+    document.body.append(bar);
+  }
+  bar.innerHTML = `
+    <strong>${formatNumber(selection.size)} selected</strong>
+    <button type="button" data-batch="page">Select this page</button>
+    <button type="button" data-batch="edit" class="primary">Edit selected</button>
+    <button type="button" data-batch="clear">Clear</button>`;
+}
+
+// Capture phase: a tick must not open the document.
+document.addEventListener(
+  'click',
+  (e) => {
+    const box = e.target.closest?.('[data-select]');
+    if (!box) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const id = Number(box.dataset.select);
+    const index = Number(box.closest('.doc')?.dataset.i ?? -1);
+    const turnOn = !selection.has(id);
+
+    if (e.shiftKey && lastSelectedIndex >= 0 && index >= 0) {
+      const [from, to] = [lastSelectedIndex, index].sort((a, b) => a - b);
+      for (const r of state.results.slice(from, to + 1)) {
+        if (turnOn) selection.add(r.id);
+        else selection.delete(r.id);
+      }
+    } else if (turnOn) {
+      selection.add(id);
+    } else {
+      selection.delete(id);
+    }
+    lastSelectedIndex = index;
+    syncSelectionMarks();
+  },
+  true,
+);
+
+document.addEventListener('click', (e) => {
+  const action = e.target.closest?.('[data-batch]')?.dataset.batch;
+  if (!action) return;
+  if (action === 'page') {
+    for (const r of state.results) selection.add(r.id);
+    syncSelectionMarks();
+  } else if (action === 'clear') {
+    selection.clear();
+    lastSelectedIndex = -1;
+    syncSelectionMarks();
+  } else if (action === 'edit') {
+    void openBatchPanel();
+  }
+});
+
+let batchPanelState = null;
+
+function closeBatchPanel() {
+  document.getElementById('batch-panel')?.remove();
+  batchPanelState = null;
+}
+
+async function openBatchPanel() {
+  closeBatchPanel();
+  const ids = [...selection];
+  if (ids.length === 0) return;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'batch-panel';
+  overlay.className = 'batch-panel';
+  overlay.innerHTML = '<div class="batch-card"><p class="loading">Loading…</p></div>';
+  document.body.append(overlay);
+
+  let info;
+  let tags;
+  try {
+    [info, tags] = await Promise.all([
+      fetchJson('/api/batch/state', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ documents: ids }),
+      }),
+      fetchJson('/api/tags'),
+    ]);
+  } catch {
+    overlay.querySelector('.batch-card').innerHTML =
+      '<p class="gramps-none">Could not read the selection.</p><button type="button" data-batch-close>Close</button>';
+    return;
+  }
+  if (!overlay.isConnected) return;
+
+  const counts = new Map(info.tags.map((t) => [t.id, t.n]));
+  const tagState = (id) => {
+    const n = counts.get(id) ?? 0;
+    return n === 0 ? 'none' : n === info.count ? 'all' : 'some';
+  };
+  batchPanelState = {
+    ids,
+    info,
+    // What each tag shows now, and what it showed on opening.
+    tags: new Map(tags.map((t) => [t.id, { initial: tagState(t.id), now: tagState(t.id) }])),
+  };
+
+  const mixed = (f) => !info.fields[f].same;
+  const value = (f) => (mixed(f) ? '' : (info.fields[f].value ?? ''));
+  const textField = (f, label, extra = '') => `
+    <label class="field">
+      <span>${label}</span>
+      <input data-batch-field="${f}" value="${esc(value(f))}" autocomplete="off"
+             ${mixed(f) ? 'placeholder="<multiple values>" data-mixed="1"' : ''} ${extra}>
+    </label>`;
+
+  overlay.querySelector('.batch-card').innerHTML = `
+    <div class="batch-head">
+      <h2>Edit ${formatNumber(info.count)} documents</h2>
+      <button type="button" data-batch-close title="Close">✕</button>
+    </div>
+    <p class="gramps-none">Only what you change is written. Everything else keeps
+      each document's own values.</p>
+
+    <label class="field">
+      <span>Record type</span>
+      <select data-batch-field="record_type" data-initial="${mixed('record_type') ? '__keep' : value('record_type')}">
+        ${mixed('record_type') ? '<option value="__keep" selected>&lt;multiple values&gt;</option>' : ''}
+        ${SELECTABLE_RECORD_TYPES.map(
+          ([v, t]) =>
+            `<option value="${v}"${!mixed('record_type') && v === value('record_type') ? ' selected' : ''}>${t}</option>`,
+        ).join('')}
+      </select>
+    </label>
+    ${textField('place', 'Place', 'list="batch-places"')}
+    <datalist id="batch-places"></datalist>
+    ${textField('date', 'Date')}
+    ${textField('end_date', 'End date')}
+
+    <div class="field">
+      <span>Tags</span>
+      <div class="record-lbl-lista" id="batch-tags">
+        ${
+          tags.length
+            ? tags.map((t) => batchTagButton(t)).join('')
+            : '<p class="gramps-none">Create tags in the browser to mark documents.</p>'
+        }
+      </div>
+      <p class="gramps-none">Highlighted: all selected. Dashed: only some. Click to add to all or remove from all.</p>
+    </div>
+
+    <p class="form-status" id="batch-status"></p>
+    <div class="batch-actions">
+      <button type="button" data-batch-close>Cancel</button>
+      <button type="button" class="primary" id="batch-apply">Apply to ${formatNumber(info.count)}</button>
+    </div>`;
+}
+
+function batchTagButton(t) {
+  const st = batchPanelState?.tags.get(t.id)?.now ?? 'none';
+  return `<button type="button" class="tag-button ${st === 'all' ? 'puesta' : ''} ${st === 'some' ? 'parcial' : ''}"
+            data-batch-tag="${t.id}" aria-pressed="${st === 'all'}">
+            ${esc(t.name)}${st === 'some' ? ` (${batchPanelState.info.tags.find((x) => x.id === t.id)?.n ?? 0}/${batchPanelState.info.count})` : ''}
+          </button>`;
+}
+
+let batchPlaceTimer = null;
+document.addEventListener('input', (e) => {
+  const field = e.target.closest?.('#batch-panel [data-batch-field]');
+  if (!field) return;
+  field.dataset.dirty = '1';
+  if (field.dataset.batchField !== 'place') return;
+  clearTimeout(batchPlaceTimer);
+  batchPlaceTimer = setTimeout(async () => {
+    const list = document.getElementById('batch-places');
+    if (!list || !field.value.trim()) return;
+    try {
+      const places = await fetchJson(`/api/places/suggest?q=${encodeURIComponent(field.value)}`);
+      list.innerHTML = places
+        .map((l) => suggestionOption(l.name, `${l.documents} document(s)`))
+        .join('');
+    } catch {
+      /* without suggestions you can still type */
+    }
+  }, 150);
+});
+document.addEventListener('change', (e) => {
+  const field = e.target.closest?.('#batch-panel select[data-batch-field]');
+  if (field) field.dataset.dirty = field.value === field.dataset.initial ? '' : '1';
+});
+
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-batch-close]') || e.target.id === 'batch-panel') {
+    requestCloseBatchPanel();
+    return;
+  }
+
+  const tagBtn = e.target.closest('#batch-panel [data-batch-tag]');
+  if (tagBtn && batchPanelState) {
+    const id = Number(tagBtn.dataset.batchTag);
+    const t = batchPanelState.tags.get(id);
+    t.now = t.now === 'all' ? 'none' : 'all';
+    const name = tagBtn.textContent.replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+    tagBtn.outerHTML = batchTagButton({ id, name });
+    return;
+  }
+
+  if (e.target.id !== 'batch-apply' || !batchPanelState) return;
+  const { ids, info } = batchPanelState;
+  const status = document.getElementById('batch-status');
+  const say = (text, bad) => {
+    status.textContent = text;
+    status.className = `form-status ${bad ? 'error' : 'ok'}`;
+  };
+
+  const fields = {};
+  let overwrites = false;
+  for (const el of document.querySelectorAll('#batch-panel [data-batch-field]')) {
+    if (!el.dataset.dirty) continue;
+    const f = el.dataset.batchField;
+    let text = el.value.trim();
+    if (text !== '' && (f === 'date' || f === 'end_date')) {
+      // Many documents at once: a mistyped date is not written anywhere.
+      const r = parseDate(text, getDateOrder());
+      if (r.recognised && r.candidates.length === 1) {
+        text = r.candidates[0].iso;
+      } else {
+        say(
+          r.recognised
+            ? `"${text}" can be read in more than one way. Pick one from the list under the field.`
+            : `"${text}" is not a date I can read. Try 1857, 1857-03 or 11/03/1857.`,
+          true,
+        );
+        el.focus();
+        return;
+      }
+    }
+    fields[f] = text === '' ? null : text;
+    // Replacing different values (or filled and empty ones) loses something.
+    if (!info.fields[f].same) overwrites = true;
+  }
+  const tagChanges = [...batchPanelState.tags]
+    .filter(([, t]) => t.now !== t.initial)
+    .map(([id, t]) => [id, t.now === 'all']);
+
+  if (Object.keys(fields).length === 0 && tagChanges.length === 0) {
+    say('Nothing changed.', true);
+    return;
+  }
+  if (
+    overwrites &&
+    !confirm(
+      `Some of the ${formatNumber(ids.length)} documents have different values in a field you changed. ` +
+        'They will all be replaced. Continue?',
+    )
+  ) {
+    return;
+  }
+
+  e.target.disabled = true;
+  try {
+    const post = (url, body) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => {
+        if (!r.ok) throw new Error('not saved');
+      });
+    if (Object.keys(fields).length) await post('/api/batch/describe', { documents: ids, fields });
+    for (const [tag, apply] of tagChanges) await post('/api/tag', { documents: ids, tag, apply });
+  } catch {
+    e.target.disabled = false;
+    say('Could not save everything. Check the documents and try again.', true);
+    return;
+  }
+
+  closeBatchPanel();
+  // The grid, the side browser and the home behind it show the new values.
+  catalogueChanged = true;
+  redrawBehindViewer();
+});
+
+/** Has anything in the open panel been touched and not applied? */
+function batchPanelDirty() {
+  if (!batchPanelState) return false;
+  return (
+    [...document.querySelectorAll('#batch-panel [data-batch-field]')].some((el) => el.dataset.dirty) ||
+    [...batchPanelState.tags.values()].some((t) => t.now !== t.initial)
+  );
+}
+
+/** Closing without applying: Esc, Cancel, ✕ or a click outside all ask first if there is something to lose. */
+function requestCloseBatchPanel() {
+  if (batchPanelDirty() && !confirm('You have changes that have not been applied. Discard them?')) return;
+  closeBatchPanel();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('batch-panel')) requestCloseBatchPanel();
+});
