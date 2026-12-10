@@ -9,6 +9,7 @@
  * processes what is missing.
  */
 
+import '../env.js';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { openDb, readSetting } from '../server/db.js';

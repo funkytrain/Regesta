@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a branch makes what was running for the previous one useless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=moderate
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t regesta .
+      - name: It starts, and answers
+        run: |
+          mkdir data documents && echo "Gaspar Molina" > documents/a.txt
+          docker run -d --name regesta -p 8080:8080 --user "$(id -u):$(id -g)" \
+            -v "$PWD/data:/data" -v "$PWD/documents:/documents:ro" regesta
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8080/api/summary && break
+            sleep 1
+          done
+          curl -fs http://localhost:8080/ > /dev/null || { docker logs regesta; exit 1; }
+      - name: Its terminal commands work
+        run: |
+          docker exec regesta npm run index -- --root /documents
+          docker exec regesta npm run index-text
+          docker exec regesta npm run stats
+          curl -fs "http://localhost:8080/api/search?q=molina" | grep a.txt

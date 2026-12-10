@@ -4,6 +4,7 @@
  *   npm run index -- --root "/path/to/archive" [--no-thumbnails]
  */
 
+import '../env.js';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { openDb, writeSetting } from '../server/db.js';

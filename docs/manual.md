@@ -119,7 +119,8 @@ key collapses and expands it, and it remembers between sessions.
 ## The document viewer
 
 Clicking a document opens it over the page, without losing your search. There
-is a viewer for each format: images, PDF, plain text, Word and saved web pages.
+is a viewer for each format: images (TIFF included), PDF, plain text, Word and
+saved web pages.
 
 A saved web page (`.html`, `.htm`) is shown as a still document: its scripts do
 not run and nothing is fetched from the internet, so a page saved as a single

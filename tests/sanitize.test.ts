@@ -1,36 +1,14 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { sanitizeHtml } from '../src/server/sanitize.ts';
+
 /**
  * The HTML produced by converting a .docx is inserted into the page. A .docx
  * is a file that may come from anywhere -- a download, an email -- so its
  * content is treated as untrusted even though the converter does not emit
  * scripts of its own.
- *
- * A replica of the server function: if it changes there, it must change here.
  */
-function sanitizeHtml(html: string): string {
-  const PERMITIDAS = new Set([
-    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 'sub', 'sup',
-    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-    'ul', 'ol', 'li',
-    'table', 'thead', 'tbody', 'tr', 'td', 'th',
-    'blockquote', 'hr', 'img',
-  ]);
-
-  return html
-    .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<\/?([a-zA-Z0-9]+)((?:\s[^>]*)?)\/?>/g, (tag, name: string, atributos: string) => {
-      const n = name.toLowerCase();
-      if (!PERMITIDAS.has(n)) return '';
-      if (tag.startsWith('</')) return `</${n}>`;
-      if (n === 'img') {
-        const src = /\ssrc\s*=\s*"(data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+)"/i.exec(atributos);
-        return src ? `<img src="${src[1]}" alt="">` : '';
-      }
-      return `<${n}>`;
-    });
-}
 
 describe('limpieza del HTML convertido', () => {
   test('conserva la estructura que da sentido al document', () => {
@@ -78,5 +56,40 @@ describe('limpieza del HTML convertido', () => {
 
   test('descarta una imagen cuyo origen no sea una imagen', () => {
     assert.equal(sanitizeHtml('<img src="data:text/html;base64,PHNjcmlwdD4=">'), '');
+  });
+
+  test('lets no tag through in disguise', () => {
+    // Each of these was, or could be, a tag for the browser and not for a
+    // filter that looks for them one by one.
+    for (const input of [
+      '<svg/onload=alert(1)>',
+      '<img src=x onerror=alert(1)>',
+      '<img/src="x"/onerror=alert(1)>',
+      '<scr<script>ipt>alert(1)</script>',
+      '<<script>alert(1)//<</script>',
+      '<p title=">"><img src=x onerror=alert(1)>">x</p>',
+      '<p title=\'a>b\' onclick="x()">x</p>',
+      '<img src="data:image/svg+xml;base64,PHN2Zz4=">',
+      '<img src="data:image/png;base64,AAAA" onerror="x()">',
+      '<iframe src=x>',
+      '<!--><img src=x onerror=alert(1)>-->',
+      '<p<img src=x onerror=x()>',
+      '<a href="x"',
+      '<p',
+    ]) {
+      const left = sanitizeHtml(input)
+        .replace(/<\/?(p|b|i|br)>/g, '')
+        .replace(/<img src="data:image\/png;base64,[A-Za-z0-9+/=]+" alt="">/g, '');
+      assert.ok(!left.includes('<'), `${input} -> ${sanitizeHtml(input)}`);
+    }
+  });
+
+  test('text that happens to have a < in it can still be read', () => {
+    assert.equal(sanitizeHtml('<p>3 < 4 &amp; 5 > 2</p>'), '<p>3 &lt; 4 &amp; 5 > 2</p>');
+    assert.equal(sanitizeHtml('<p>age &lt; 7</p>'), '<p>age &lt; 7</p>');
+  });
+
+  test('keeps an attribute with a > inside from cutting the tag short', () => {
+    assert.equal(sanitizeHtml('<td title="a > b">x</td>'), '<td>x</td>');
   });
 });
