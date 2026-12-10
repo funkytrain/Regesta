@@ -29,3 +29,14 @@ export function esc(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 }
+
+/** Says beside a form how the saving of one of its fields went. */
+export function noteSaving(notice, error) {
+  if (!notice) return;
+  notice.textContent = error ? error.message : tr('Saved');
+  notice.className = `form-status ${error ? 'error' : 'ok'}`;
+  if (error) return;
+  setTimeout(() => {
+    if (notice.isConnected && notice.textContent === tr('Saved')) notice.textContent = '';
+  }, 1800);
+}
