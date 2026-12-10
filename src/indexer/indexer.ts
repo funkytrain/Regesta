@@ -14,13 +14,13 @@ import { join, relative, extname, basename, sep } from 'node:path';
 import sharp from 'sharp';
 import type { DB } from '../server/db.js';
 import { inTransaction } from '../server/db.js';
+import { indexDocument } from '../server/search-index.js';
 import {
   parseName,
   isIgnorable,
   isSkippedFolder,
   inSkippedFolder,
   SKIPPED_FOLDER_NAMES,
-  matchKey,
   looksLikeCertificate,
 } from './filename-parser.js';
 
@@ -194,15 +194,62 @@ function ensureUnitForFolder(db: DB, relativePath: string): number | null {
   return parentId;
 }
 
-/** Stores in the search index what has been deduced about a document. */
-function indexForSearch(db: DB, docId: number, name: string, extra: string): void {
-  db.prepare('DELETE FROM search WHERE kind = ? AND ref_id = ?').run('document', docId);
-  db.prepare('INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, ?, ?)').run(
-    name,
-    extra,
-    'document',
-    docId,
-  );
+/** The unit a folder was turned into, if it was and is still called that. */
+function findUnitForFolder(db: DB, relativePath: string): number | null {
+  const folders = relativePath.split(sep).filter(Boolean).slice(0, -1);
+  let id: number | null = null;
+  for (const title of folders) {
+    const unit = db
+      .prepare('SELECT id FROM unit WHERE title = ? AND parent_id IS ?')
+      .get(title, id) as { id: number } | undefined;
+    if (!unit) return null;
+    id = unit.id;
+  }
+  return id;
+}
+
+/**
+ * Whether files are still on disk, asked one by one but reading each folder
+ * only once.
+ *
+ * Names are compared letter for letter: on Windows, opening 'a.jpg' also works
+ * once it has been renamed to 'A.jpg', which is registered separately. And
+ * only a folder that is not there counts as proof: one that cannot be read at
+ * the moment says nothing about what it holds.
+ */
+function diskChecker(root: string): (relativePath: string) => Promise<boolean> {
+  const folders = new Map<string, Promise<Map<string, 'file' | 'folder'> | 'gone' | 'unreadable'>>();
+
+  const list = (dir: string) => {
+    let names = folders.get(dir);
+    if (!names) {
+      names = readdir(dir, { withFileTypes: true }).then(
+        (entries) =>
+          new Map(
+            entries.flatMap((e): Array<[string, 'file' | 'folder']> =>
+              e.isDirectory() ? [[e.name, 'folder']] : e.isFile() ? [[e.name, 'file']] : [],
+            ),
+          ),
+        (e: NodeJS.ErrnoException) =>
+          e.code === 'ENOENT' || e.code === 'ENOTDIR' ? 'gone' : 'unreadable',
+      );
+      folders.set(dir, names);
+    }
+    return names;
+  };
+
+  return async (relativePath) => {
+    const parts = relativePath.split(sep);
+    let dir = root;
+    for (const [i, part] of parts.entries()) {
+      const names = await list(dir);
+      if (names === 'gone') return false;
+      if (names === 'unreadable') return true;
+      if (names.get(part) !== (i === parts.length - 1 ? 'file' : 'folder')) return false;
+      dir = join(dir, part);
+    }
+    return true;
+  };
 }
 
 /**
@@ -244,9 +291,19 @@ function adoptMoved(
     thumbnail: string | null;
     width: number | null;
     height: number | null;
-    unitId: number | null;
   },
 ): void {
+  // The unit follows the folder only if it came from it: a document the user
+  // placed elsewhere in the scheme stays where they put it.
+  const before = db.prepare('SELECT path, unit_id FROM document WHERE id = ?').get(id) as {
+    path: string;
+    unit_id: number | null;
+  };
+  const unitId =
+    before.unit_id === findUnitForFolder(db, before.path)
+      ? ensureUnitForFolder(db, f.rel)
+      : before.unit_id;
+
   db.prepare(
     `UPDATE document
      SET path = ?, name = ?, extension = ?, mime = ?, bytes = ?, mtime = ?, hash = ?,
@@ -264,10 +321,10 @@ function adoptMoved(
     f.thumbnail,
     f.width,
     f.height,
-    f.unitId,
+    unitId,
     id,
   );
-  indexForSearch(db, id, f.name, f.rel);
+  indexDocument(db, id);
 }
 
 /**
@@ -355,8 +412,6 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
       }
 
       inTransaction(db, () => {
-        const unitId = ensureUnitForFolder(db, rel);
-
         if (existing) {
           db.prepare(
             `UPDATE document
@@ -366,18 +421,19 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
              WHERE id = ?`,
           ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
           summary.updated++;
-          indexForSearch(db, existing.id, name, rel);
+          indexDocument(db, existing.id);
           return;
         }
 
         if (movedFrom !== null) {
           adoptMoved(db, movedFrom, {
-            rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height, unitId,
+            rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
           });
           summary.moved++;
           return;
         }
 
+        const unitId = ensureUnitForFolder(db, rel);
         const r = db
           .prepare(
             `INSERT INTO document
@@ -392,7 +448,6 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
         // Reading of the name: the suggested record the user will validate.
         // It is only attempted on what looks like a certificate; a screenshot
         // or a journal offprint would produce an invented record.
-        let key = '';
         if (looksLikeCertificate(name)) {
           const parsed = parseName(name);
           db.prepare(
@@ -410,19 +465,10 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
             parsed.confidence,
             JSON.stringify(parsed.warnings),
           );
-
-          // Both spouses are indexed: searching for the wife must find her
-          // marriage.
-          key = [parsed.name, parsed.secondName]
-            .filter((n): n is string => Boolean(n))
-            .map(matchKey)
-            .join(' ');
         }
 
-        // Searchable text: the file name, its path and the match keys, so
-        // that 'Isabel' also finds the 'Ysabel' spellings. Every document is
-        // searchable, whether it has a record or not.
-        indexForSearch(db, docId, name, `${rel} ${key}`);
+        // Every document is searchable, whether it has a record or not.
+        indexDocument(db, docId);
 
         summary.added++;
       });
@@ -432,17 +478,25 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
   }
 
   // Whatever was registered and no longer appears on disk is flagged missing.
+  // Not being in the list is not enough: it was made when the sweep started,
+  // so a file copied since then (and already registered by the watcher) would
+  // vanish from the application until the next one.
+  const registered = db.prepare('SELECT id, path FROM document WHERE present = 1').all() as Array<{
+    id: number;
+    path: string;
+  }>;
+  const isOnDisk = diskChecker(op.root);
+  const gone: typeof registered = [];
+  for (const d of registered) {
+    if (seen.has(d.path)) continue;
+    if (inSkippedFolder(d.path) || !(await isOnDisk(d.path))) gone.push(d);
+  }
+
   inTransaction(db, () => {
-    const registered = db.prepare('SELECT id, path FROM document WHERE present = 1').all() as Array<{
-      id: number;
-      path: string;
-    }>;
-    for (const d of registered) {
-      if (!seen.has(d.path)) {
-        db.prepare('UPDATE document SET present = 0 WHERE id = ?').run(d.id);
-        summary.missing++;
-      }
-    }
+    // The path is checked too: the watcher may have just recorded that the
+    // document moved.
+    const flag = db.prepare('UPDATE document SET present = 0 WHERE id = ? AND path = ?');
+    for (const d of gone) summary.missing += Number(flag.run(d.id, d.path).changes);
   });
 
   summary.ms = Date.now() - t0;
@@ -525,8 +579,6 @@ export async function indexOne(
   }
 
   return inTransaction(db, () => {
-    const unitId = ensureUnitForFolder(db, rel);
-
     if (existing) {
       db.prepare(
         `UPDATE document
@@ -535,17 +587,18 @@ export async function indexOne(
              present = 1, seen_at = datetime('now')
          WHERE id = ?`,
       ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
-      indexForSearch(db, existing.id, name, rel);
+      indexDocument(db, existing.id);
       return existing.id;
     }
 
     if (movedFrom !== null) {
       adoptMoved(db, movedFrom, {
-        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height, unitId,
+        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
       });
       return movedFrom;
     }
 
+    const unitId = ensureUnitForFolder(db, rel);
     const r = db
       .prepare(
         `INSERT INTO document
@@ -555,7 +608,6 @@ export async function indexOne(
       .run(rel, name, ext, MIME[ext] ?? null, info.size, hash, width, height, thumbnail, mtime, unitId);
     const docId = Number(r.lastInsertRowid);
 
-    let key = '';
     if (looksLikeCertificate(name)) {
       const parsed = parseName(name);
       db.prepare(
@@ -573,13 +625,9 @@ export async function indexOne(
         parsed.confidence,
         JSON.stringify(parsed.warnings),
       );
-      key = [parsed.name, parsed.secondName]
-        .filter((n): n is string => Boolean(n))
-        .map(matchKey)
-        .join(' ');
     }
 
-    indexForSearch(db, docId, name, `${rel} ${key}`);
+    indexDocument(db, docId);
     return docId;
   });
 }

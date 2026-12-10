@@ -25,6 +25,8 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
+import { indexDocument } from './search-index.js';
+import type { Backups } from './backup.js';
 import { EVENT } from './gramps.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 import { extractFromHtml } from '../indexer/extract-text.js';
@@ -49,6 +51,8 @@ export interface ApiContext {
   } | null;
   /** Reader for the Gramps tree. Read-only, and over a copy. */
   gramps?: import('./gramps.js').GrampsReader | null;
+  /** Automatic backups; null when they are turned off. */
+  backups?: Pick<Backups, 'status'> | null;
 }
 
 /**
@@ -688,28 +692,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
     // Text described by hand enters the search: an abstract or a
     // transcription is exactly what one wants to be able to find.
-    const d = db.prepare('SELECT * FROM description WHERE document_id = ?').get(id) as
-      | Record<string, string | null>
-      | undefined;
-    const doc = db.prepare('SELECT name, path FROM document WHERE id = ?').get(id) as {
-      name: string;
-      path: string;
-    };
-
-    const texto = [
-      d?.title, d?.people, d?.place, d?.abstract, d?.transcription,
-      d?.notes, d?.creator, d?.reference_code, d?.folio,
-    ]
-      .filter(Boolean)
-      .join(' ');
-
-    db.prepare("DELETE FROM search WHERE kind = 'document' AND ref_id = ?").run(id);
-    db.prepare('INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, ?, ?)').run(
-      d?.title || doc.name,
-      `${doc.path} ${texto} ${texto ? matchKey(texto) : ''}`,
-      'document',
-      id,
-    );
+    indexDocument(db, id);
 
     // Describing by hand any of the fields the review decides on settles that
     // review: what the user writes overrides what was read from the name.
@@ -999,12 +982,16 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   /**
    * Next batch of documents to review, with everything needed to decide
    * without asking for anything else.
+   *
+   * `after` is the last document of the previous batch. What is skipped stays
+   * in the queue, so without it the same batch would come back for ever; and
+   * a position would not do, because what gets decided leaves the queue.
    */
-  app.get<{ Querystring: { from?: string; limit?: string } }>(
+  app.get<{ Querystring: { after?: string; limit?: string } }>(
     '/api/review/queue',
     async (request) => {
       const limit = Math.min(50, Math.max(1, Number.parseInt(request.query.limit ?? '20', 10)));
-      const from = Number.parseInt(request.query.from ?? '0', 10);
+      const after = Number.parseInt(request.query.after ?? '', 10) || null;
 
       // A document already described by hand has been reviewed, even if it
       // was described before the application recorded that. These are closed
@@ -1046,17 +1033,21 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
            LEFT JOIN description de ON de.document_id = d.id
            LEFT JOIN unit u ON u.id = d.unit_id
            WHERE p.status = 'pending' AND d.present = 1
+             ${after === null
+               ? ''
+               : `AND (-p.confidence, COALESCE(p.year, -1), d.id) > (
+                    SELECT -confidence, COALESCE(year, -1), document_id
+                    FROM suggestion WHERE document_id = ? LIMIT 1)`}
            -- From most reliable to most doubtful: that way many good
            -- records are confirmed in a row before reaching the ones that
            -- require thought.
            ORDER BY p.confidence DESC, p.year, d.id
-           LIMIT ? OFFSET ?`,
+           LIMIT ?`,
         )
-        .all(limit, from);
+        .all(...(after === null ? [] : [after]), limit);
 
       return {
         total,
-        from,
         results: (rows as Array<Record<string, any>>).map(withOpenWarnings),
       };
     },
@@ -1768,8 +1759,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
    *
    * Only those with a reviewed record get in: matching against an unconfirmed
    * reading of the file name would be building on sand.
+   *
+   * `after` is the last document of the previous batch, as in the review.
    */
-  app.get<{ Querystring: { limit?: string; from?: string; certainty?: string } }>(
+  app.get<{ Querystring: { limit?: string; after?: string; certainty?: string } }>(
     '/api/matches/queue',
     async (request, reply) => {
       const idx = indiceSugerencias();
@@ -1780,6 +1773,19 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
       const all = matchPending(db, idx);
       const filtered = soloSeguras ? all.filter(isFullyCertain) : all;
+
+      const after = Number.parseInt(request.query.after ?? '', 10) || null;
+      const last = after
+        ? (db.prepare('SELECT year FROM suggestion WHERE document_id = ?').get(after) as
+            | { year: number | null }
+            | undefined)
+        : undefined;
+      const upcoming = last
+        ? filtered.filter((r) => {
+            const [year, lastYear] = [r.read_year ?? -1, last.year ?? -1];
+            return year > lastYear || (year === lastYear && r.document > after!);
+          })
+        : filtered;
 
       // Only reviewed records are matched. An empty queue means something
       // different when nothing has been reviewed yet, and the screen has to
@@ -1795,7 +1801,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       ).n;
 
       return {
-        results: filtered.slice(0, limit),
+        results: upcoming.slice(0, limit),
         total: filtered.length,
         certain_count: all.filter(isFullyCertain).length,
         reviewed,
@@ -2026,6 +2032,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       people: n('SELECT COUNT(*) AS n FROM person'),
       places: n('SELECT COUNT(*) AS n FROM place'),
       last: readSetting(db, 'last_export'),
+      backup: (await ctx.backups?.status()) ?? null,
     };
   });
 
@@ -2828,6 +2835,8 @@ interface MatchRow {
   unit_title: string | null;
   record_type: string | null;
   year: number;
+  /** The year read from the file name, which is what the queue is sorted by. */
+  read_year: number | null;
   role: string;
   couple: boolean;
   people: Array<{ name: string; candidates: Candidate[] }>;
@@ -2862,7 +2871,7 @@ function matchPending(
       `SELECT d.id, d.name AS file, d.thumbnail, d.extension,
               ${typeSql('de')} AS record_type,
               p.name AS name_1, p.name_2, de.people,
-              ${yearSql('de')} AS year,
+              ${yearSql('de')} AS year, p.year AS read_year,
               u.title AS unit_title
        FROM document d
        JOIN suggestion p ON p.document_id = d.id
@@ -2889,6 +2898,7 @@ function matchPending(
     name_2: string | null;
     people: string | null;
     year: number | null;
+    read_year: number | null;
     unit_title: string | null;
   }>;
 
@@ -2915,6 +2925,7 @@ function matchPending(
       unit_title: f.unit_title,
       record_type: f.record_type,
       year: f.year,
+      read_year: f.read_year,
       role: suggestedRole(f.record_type),
       couple: event !== null,
       people: [

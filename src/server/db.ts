@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rebuildSearch, SEARCH_INDEX_VERSION } from './search-index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -68,6 +69,13 @@ function migrate(db: DB): void {
   }
 
   moveRecordLinks(db);
+
+  if (readSetting(db, 'search_index') !== SEARCH_INDEX_VERSION) {
+    inTransaction(db, () => {
+      rebuildSearch(db);
+      writeSetting(db, 'search_index', SEARCH_INDEX_VERSION);
+    });
+  }
 }
 
 /**

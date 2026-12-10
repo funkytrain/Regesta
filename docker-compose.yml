@@ -29,7 +29,8 @@ services:
       - /path/to/your/archive:/documents:ro
 
       # The only thing the application writes: its database and thumbnails.
-      # Back this folder up and you have all your cataloguing.
+      # Back this folder up and you have all your cataloguing. It also holds
+      # the automatic daily copies, in backups/.
       - ./data:/data
 
       # Optional. Your Gramps tree, also READ-ONLY. Regesta copies the
@@ -72,6 +73,9 @@ services:
       # Only if you reach Regesta through a domain of your own (a reverse
       # proxy, a VPN name): any other domain is refused.
       # REGESTA_HOSTS: "regesta.example.org"
+
+      # How many daily backups of the catalogue to keep. "0" turns them off.
+      # REGESTA_BACKUPS: "7"
 
       # Set to "0" to turn folder watching off entirely.
       # REGESTA_WATCH: "1"

@@ -1,0 +1,59 @@
+/**
+ * What can be found about a document from the search box.
+ *
+ * The indexer and the description form both used to write this, each with the
+ * half it knew: describing a document dropped the names read from its file,
+ * and moving the file dropped the description. Hence a single definition,
+ * always built from everything the database holds about the document.
+ */
+
+import type { DB } from './db.js';
+import { matchKey } from '../indexer/filename-parser.js';
+
+/**
+ * Raise it when what gets indexed changes: databases written by an earlier
+ * version are then indexed again on opening.
+ */
+export const SEARCH_INDEX_VERSION = '1';
+
+type Row = Record<string, string | null> & { id: number; path: string };
+
+const ROWS = `
+  SELECT d.id, d.path, COALESCE(NULLIF(des.title, ''), d.name) AS title,
+         (SELECT GROUP_CONCAT(COALESCE(p.name, '') || ' ' || COALESCE(p.name_2, ''), ' ')
+            FROM suggestion p WHERE p.document_id = d.id) AS read_names,
+         des.title AS described_title, des.people, des.place, des.abstract,
+         des.transcription, des.notes, des.creator, des.reference_code, des.folio
+  FROM document d LEFT JOIN description des ON des.document_id = d.id`;
+
+function insert(db: DB, row: Row): void {
+  // The names read from the file stay even when People says otherwise: the
+  // file is still called that, and whoever remembers it will look for it.
+  const words = [
+    row.read_names, row.described_title, row.people, row.place, row.abstract,
+    row.transcription, row.notes, row.creator, row.reference_code, row.folio,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  // Alongside the literal text goes its match key, so that 'Isabel' also
+  // finds the 'Ysabel' spellings.
+  db.prepare("INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, 'document', ?)").run(
+    row.title ?? '',
+    `${row.path} ${words} ${matchKey(words)}`,
+    row.id,
+  );
+}
+
+/** Brings up to date what can be found about one document. */
+export function indexDocument(db: DB, id: number): void {
+  db.prepare("DELETE FROM search WHERE kind = 'document' AND ref_id = ?").run(id);
+  const row = db.prepare(`${ROWS} WHERE d.id = ?`).get(id) as Row | undefined;
+  if (row) insert(db, row);
+}
+
+/** Indexes every document again. Must run inside a transaction. */
+export function rebuildSearch(db: DB): void {
+  db.exec("DELETE FROM search WHERE kind = 'document'");
+  for (const row of db.prepare(ROWS).all() as Row[]) insert(db, row);
+}
