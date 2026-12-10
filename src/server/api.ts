@@ -659,6 +659,59 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return [...byType.values()].sort((a, b) => b.total - a.total);
   });
 
+  const DESCRIPTION_FIELDS = [
+    'title', 'record_type', 'date', 'end_date', 'folio',
+    'people', 'place', 'abstract', 'transcription', 'notes',
+    'creator', 'medium', 'condition', 'reference_code',
+  ] as const;
+
+  /**
+   * Writes some fields of the description of a document. Must run inside a
+   * transaction: it is shared by the single and the batch endpoints.
+   */
+  const writeDescription = (id: number, changes: Array<[string, string | null]>): void => {
+    db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(id);
+
+    const set = changes.map(([k]) => `${k} = ?`).join(', ');
+    db.prepare(`UPDATE description SET ${set}, updated_at = datetime('now') WHERE document_id = ?`)
+      .run(...changes.map(([, v]) => (v === '' ? null : v)), id);
+
+    // Text described by hand enters the search: an abstract or a
+    // transcription is exactly what one wants to be able to find.
+    const d = db.prepare('SELECT * FROM description WHERE document_id = ?').get(id) as
+      | Record<string, string | null>
+      | undefined;
+    const doc = db.prepare('SELECT name, path FROM document WHERE id = ?').get(id) as {
+      name: string;
+      path: string;
+    };
+
+    const texto = [
+      d?.title, d?.people, d?.place, d?.abstract, d?.transcription,
+      d?.notes, d?.creator, d?.reference_code, d?.folio,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    db.prepare("DELETE FROM search WHERE kind = 'document' AND ref_id = ?").run(id);
+    db.prepare('INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, ?, ?)').run(
+      d?.title || doc.name,
+      `${doc.path} ${texto} ${texto ? matchKey(texto) : ''}`,
+      'document',
+      id,
+    );
+
+    // Describing by hand any of the fields the review decides on settles that
+    // review: what the user writes overrides what was read from the name.
+    // Without this the suggestion would stay pending forever and the
+    // document would reappear in the queue after being corrected.
+    if (changes.some(([k]) => k === 'record_type' || k === 'people' || k === 'date')) {
+      db.prepare(
+        "UPDATE suggestion SET status = 'accepted', decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE document_id = ? AND status = 'pending'",
+      ).run(id);
+    }
+  };
+
   /**
    * Saves the description of a document.
    *
@@ -672,62 +725,85 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       const exists = db.prepare('SELECT 1 FROM document WHERE id = ?').get(id);
       if (!exists) return reply.code(404).send({ error: 'No such document' });
 
-      const FIELDS = [
-        'title', 'record_type', 'date', 'end_date', 'folio',
-        'people', 'place', 'abstract', 'transcription', 'notes',
-        'creator', 'medium', 'condition', 'reference_code',
-      ] as const;
-
       const changes = Object.entries(request.body ?? {}).filter(([k]) =>
-        (FIELDS as readonly string[]).includes(k),
-      );
+        (DESCRIPTION_FIELDS as readonly string[]).includes(k),
+      ) as Array<[string, string | null]>;
       if (changes.length === 0) return reply.code(400).send({ error: 'Nothing to save' });
 
-      inTransaction(db, () => {
-        db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(id);
-
-        const set = changes.map(([k]) => `${k} = ?`).join(', ');
-        db.prepare(`UPDATE description SET ${set}, updated_at = datetime('now') WHERE document_id = ?`)
-          .run(...changes.map(([, v]) => (v === '' ? null : v)), id);
-
-        // Text described by hand enters the search: an abstract or a
-        // transcription is exactly what one wants to be able to find.
-        const d = db.prepare('SELECT * FROM description WHERE document_id = ?').get(id) as
-          | Record<string, string | null>
-          | undefined;
-        const doc = db.prepare('SELECT name, path FROM document WHERE id = ?').get(id) as {
-          name: string;
-          path: string;
-        };
-
-        const texto = [
-          d?.title, d?.people, d?.place, d?.abstract, d?.transcription,
-          d?.notes, d?.creator, d?.reference_code, d?.folio,
-        ]
-          .filter(Boolean)
-          .join(' ');
-
-        db.prepare("DELETE FROM search WHERE kind = 'document' AND ref_id = ?").run(id);
-        db.prepare('INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, ?, ?)').run(
-          d?.title || doc.name,
-          `${doc.path} ${texto} ${texto ? matchKey(texto) : ''}`,
-          'document',
-          id,
-        );
-
-        // Describing by hand any of the fields the review decides on
-        // settles that review: what the user writes overrides what was read
-        // from the name. Without this the suggestion would stay pending
-        // forever and the document would reappear in the queue after being
-        // corrected.
-        if (changes.some(([k]) => k === 'record_type' || k === 'people' || k === 'date')) {
-          db.prepare(
-            "UPDATE suggestion SET status = 'accepted', decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE document_id = ? AND status = 'pending'",
-          ).run(id);
-        }
-      });
+      inTransaction(db, () => writeDescription(id, changes));
 
       return db.prepare('SELECT * FROM description WHERE document_id = ?').get(id);
+    },
+  );
+
+  /**
+   * Batch editing. Only the fields that make sense to share between many
+   * documents can be written this way: what identifies one document (title,
+   * people, transcription, notes...) stays out of reach.
+   */
+  const BATCH_FIELDS = ['record_type', 'place', 'date', 'end_date', 'creator'] as const;
+
+  /**
+   * What the selected documents have in common: for each field its value if
+   * they all agree, and for each tag how many of them carry it. The interface
+   * shows "<multiple values>" and partial tags from this.
+   */
+  app.post<{ Body: { documents?: number[] } }>('/api/batch/state', async (request, reply) => {
+    const ids = [...new Set((request.body?.documents ?? []).map(Number).filter(Boolean))];
+    if (ids.length === 0) return reply.code(400).send({ error: 'No documents' });
+
+    const marks = ids.map(() => '?').join(',');
+    const rows = db
+      .prepare(
+        `SELECT d.id, ${typeSql()} AS record_type, des.place, des.date, des.end_date, des.creator
+         FROM document d
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE d.id IN (${marks})`,
+      )
+      .all(...ids) as Array<Record<string, string | null>>;
+
+    const fields: Record<string, { same: boolean; value: string | null }> = {};
+    for (const f of BATCH_FIELDS) {
+      const values = new Set(rows.map((r) => r[f] ?? null));
+      fields[f] = { same: values.size <= 1, value: values.size === 1 ? [...values][0] ?? null : null };
+    }
+
+    const tags = db
+      .prepare(
+        `SELECT tag_id AS id, COUNT(*) AS n FROM document_tag
+         WHERE document_id IN (${marks}) GROUP BY tag_id`,
+      )
+      .all(...ids);
+
+    return { count: rows.length, fields, tags };
+  });
+
+  /**
+   * Writes the same values to many documents. Only the fields sent are
+   * touched, and only these ones: everything else keeps what each document
+   * had. All or nothing.
+   */
+  app.post<{ Body: { documents?: number[]; fields?: Record<string, string | null> } }>(
+    '/api/batch/describe',
+    async (request, reply) => {
+      const ids = [...new Set((request.body?.documents ?? []).map(Number).filter(Boolean))];
+      if (ids.length === 0) return reply.code(400).send({ error: 'No documents' });
+
+      const changes = Object.entries(request.body?.fields ?? {}).filter(([k]) =>
+        (BATCH_FIELDS as readonly string[]).includes(k),
+      ) as Array<[string, string | null]>;
+      if (changes.length === 0) return reply.code(400).send({ error: 'Nothing to save' });
+
+      const found = db
+        .prepare(`SELECT id FROM document WHERE id IN (${ids.map(() => '?').join(',')})`)
+        .all(...ids) as Array<{ id: number }>;
+
+      inTransaction(db, () => {
+        for (const { id } of found) writeDescription(id, changes);
+      });
+
+      return { affected: found.length };
     },
   );
 
