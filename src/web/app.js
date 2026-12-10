@@ -2724,7 +2724,7 @@ function suggestDescriptionPlaces(text) {
       list.innerHTML = lugares
         .map(
           (l) =>
-            `<option value="${esc(l.name)}">${l.documents} document(s)</option>`,
+            suggestionOption(l.name, `${l.documents} document(s)`),
         )
         .join('');
     } catch {
@@ -2795,8 +2795,7 @@ function updateDateAssist(field) {
   const order = getDateOrder();
   const r = parseDate(field.value, order);
 
-  // Empty, or already in stored form: there is nothing to offer.
-  if (r.empty || r.isIso) {
+  if (r.empty) {
     removeDateAssist();
     return;
   }
@@ -2821,9 +2820,15 @@ function updateDateAssist(field) {
     )
     .join('');
 
+  // Already in stored form: nothing to choose, but keep showing how it reads,
+  // so a typo such as 1865-02-31 is seen as soon as the last digit is typed.
   const readings = r.candidates
-    .map(
-      (c) => `<button type="button" class="date-reading" data-date-pick="${c.iso}">
+    .map((c) =>
+      r.isIso
+        ? `<div class="date-reading date-reading-fixed">
+        <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
+      </div>`
+        : `<button type="button" class="date-reading" data-date-pick="${c.iso}">
         <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
       </button>`,
     )
@@ -2832,7 +2837,9 @@ function updateDateAssist(field) {
   panel.dataset.state = r.recognised ? (r.ambiguous ? 'ambiguous' : 'one') : 'none';
   panel.innerHTML = `
     ${
-      r.ambiguous
+      r.isIso
+        ? '<p class="date-note">Read as:</p>'
+        : r.ambiguous
         ? '<p class="date-note">Which date do you mean?</p>'
         : r.recognised
           ? '<p class="date-note">Store it as:</p>'
@@ -4489,7 +4496,7 @@ async function suggestPeople(text) {
       if (!name || vistos.has(name)) continue;
       vistos.add(name);
       grampsPorNombre.set(name, p.gramps_id);
-      options.push(`<option value="${esc(name)}">In your tree - ${esc(p.gramps_id)}</option>`);
+      options.push(suggestionOption(name, `In your tree - ${p.gramps_id}`));
     }
 
     for (const p of deAqui) {
@@ -4497,7 +4504,7 @@ async function suggestPeople(text) {
       vistos.add(p.name);
       if (p.gramps_id) grampsPorNombre.set(p.name, p.gramps_id);
       options.push(
-        `<option value="${esc(p.name)}">${p.uses ? `${p.uses} entry(s)` : 'Already recorded'}</option>`,
+        suggestionOption(p.name, p.uses ? `${p.uses} entry(s)` : 'Already recorded'),
       );
     }
 
@@ -4505,6 +4512,17 @@ async function suggestPeople(text) {
   } catch {
     /* without matches you can still type */
   }
+}
+
+/**
+ * One suggestion of a <datalist>. Chrome shows the value and, beside it, the
+ * option text; Firefox shows only the option text and hides the value. So for
+ * Firefox the text carries the name too.
+ */
+const IS_FIREFOX = /firefox/i.test(navigator.userAgent);
+function suggestionOption(value, hint) {
+  const text = IS_FIREFOX ? (hint ? `${value} · ${hint}` : value) : hint;
+  return `<option value="${esc(value)}">${esc(text)}</option>`;
 }
 
 /** Suggestions of places already used, to avoid ending up with twenty spellings. */
@@ -4517,9 +4535,10 @@ async function suggestPlaces(text) {
     list.innerHTML = lugares
       .map(
         (l) =>
-          `<option value="${esc(l.name)}">${
-            l.uses ? `${l.uses} entry(s)` : ''
-          }${l.province ? ` · ${esc(l.province)}` : ''}</option>`,
+          suggestionOption(
+            l.name,
+            `${l.uses ? `${l.uses} entry(s)` : ''}${l.province ? ` · ${l.province}` : ''}`,
+          ),
       )
       .join('');
   } catch {
