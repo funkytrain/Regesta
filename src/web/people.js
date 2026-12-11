@@ -59,12 +59,19 @@ async function showLinkedPeople() {
     </div>`;
 }
 
-// Filter box of the People tab in the side browser.
+// Filter boxes of the People and Places tabs in the side browser. The counts
+// are not searched, only the names.
+const BROWSER_FILTERS = {
+  'br-people-filter': '[data-person-exp]',
+  'br-places-filter': '[data-place-exp]',
+};
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'br-people-filter') return;
+  const items = BROWSER_FILTERS[e.target.id];
+  if (!items) return;
   const wanted = e.target.value.trim().toLowerCase();
-  for (const b of document.querySelectorAll('#br-body [data-person-exp]')) {
-    b.hidden = !b.textContent.toLowerCase().includes(wanted);
+  for (const b of document.querySelectorAll(`#br-body ${items}`)) {
+    const name = b.querySelector('.lbl')?.textContent ?? b.textContent;
+    b.hidden = !name.toLowerCase().includes(wanted);
   }
 });
 

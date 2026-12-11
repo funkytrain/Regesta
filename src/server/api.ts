@@ -397,6 +397,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
                 ${yearSql()} AS year,
                 des.title, ${endDateSql()} AS end_date,
+                des.place, des.abstract,
                 p.page, p.confidence, p.warnings,
                 des.record_type AS described_type, des.people AS described_people,
                 des.date AS described_date,
@@ -442,11 +443,30 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       }
     }
 
+    // People linked from the record, also in a single query.
+    const linkedByDoc = new Map<number, Array<{ name: string; gramps_id: string | null }>>();
+    if (ids.length > 0) {
+      const links = db
+        .prepare(
+          `SELECT dp.document_id, pe.name, pe.gramps_id
+           FROM document_person dp JOIN person pe ON pe.id = dp.person_id
+           WHERE dp.document_id IN (${ids.map(() => '?').join(',')})
+           ORDER BY dp.rowid`,
+        )
+        .all(...ids) as Array<{ document_id: number; name: string; gramps_id: string | null }>;
+
+      for (const l of links) {
+        if (!linkedByDoc.has(l.document_id)) linkedByDoc.set(l.document_id, []);
+        linkedByDoc.get(l.document_id)!.push({ name: l.name, gramps_id: l.gramps_id });
+      }
+    }
+
     // Each result gets the snippet where what was searched for appears.
     const results = (rows as Array<Record<string, any>>).map((row) => ({
       ...withOpenWarnings(row),
       snippet: fragmentos.get(row.id) ?? null,
       tags: etiquetasPorDoc.get(row.id) ?? [],
+      linked: linkedByDoc.get(row.id) ?? [],
     }));
 
     // What the filters that arrive as an identifier are called, to say so on

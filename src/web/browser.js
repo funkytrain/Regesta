@@ -163,7 +163,10 @@ export function renderPlaces(places, selection) {
     return `<p class="br-empty">${tr('No places yet. They come from the Place field of the records.')}</p>`;
   }
 
-  return places
+  const filter = `<input class="br-filter" id="br-places-filter" placeholder="${tr('Filter by name…')}"
+           autocomplete="off" aria-label="${tr('Filter places by name')}">`;
+
+  return filter + places
     .map(
       (p) => `
         <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''}"
