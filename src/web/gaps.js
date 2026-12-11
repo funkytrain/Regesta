@@ -71,7 +71,7 @@ export async function showGaps() {
 
     <div class="scheme-head" style="margin-top:2rem">
       <h2>${tr('Still to find')}</h2>
-      <a id="gaps-csv" href="/api/gaps/csv" download>${tr('Download as CSV')}</a>
+      <a id="gaps-csv" href="/api/gaps/csv" download>${tr('Download all as CSV')}</a>
     </div>
     <p class="search-summary" style="margin-bottom:.8rem">
       ${tr(`Facts from the last 25 years are not listed: archives apply
@@ -131,7 +131,12 @@ document.addEventListener(
     if (!place?.open) return;
     const list = place.querySelector('.list');
     if (!list.hasChildNodes()) {
-      list.innerHTML = gaps.places[place.dataset.gapPlace][1].map(gapRow).join('');
+      const [name, rows] = gaps.places[place.dataset.gapPlace];
+      const params = new URLSearchParams({ place: name });
+      if (gaps.type) params.set('type', gaps.type);
+      list.innerHTML =
+        `<p class="gap-place-csv"><a href="/api/gaps/csv?${params}" download>${tr('Download this place as CSV')}</a></p>` +
+        rows.map(gapRow).join('');
     }
   },
   true,

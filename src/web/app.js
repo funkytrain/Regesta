@@ -142,10 +142,6 @@ async function showHome() {
     <div class="figures">${formatos}</div>
 
     <div id="export-panel"></div>
-    <p class="language"><label>${language === 'en' ? tr('Language') : `${tr('Language')} / Language`}
-      <select id="sel-language">${Object.entries(LANGUAGES)
-        .map(([l, name]) => `<option value="${l}" lang="${l}" ${l === language ? 'selected' : ''}>${name}</option>`)
-        .join('')}</select></label></p>
 
     <h2>${tr('Latest documents')}</h2>
     <div class="grid" id="latest"></div>
@@ -2771,7 +2767,7 @@ function applyFilters() {
  * The coordinates are stored as proportions (0..1), not pixels, so they stay
  * valid even if the zoom changes or the image is regenerated.
  */
-const crops = { active: false, list: [], docId: null, carga: 0 };
+const crops = { active: false, list: [], docId: null, carga: 0, shown: true };
 
 function toggleCropMode(on) {
   const quiere = on ?? !crops.active;
@@ -2780,6 +2776,24 @@ function toggleCropMode(on) {
   const button = document.getElementById('viewer-crop');
   button?.setAttribute('aria-pressed', String(quiere));
   document.getElementById('image-frame')?.classList.toggle('recortando', quiere);
+  // Marking while the marks are hidden would draw blind.
+  if (quiere) toggleMarks(true);
+}
+
+/** Shows or hides the rectangles over the folio, which hide the writing on a crowded one. */
+function toggleMarks(show) {
+  crops.shown = show ?? !crops.shown;
+  document.getElementById('viewer-marks')?.setAttribute('aria-pressed', String(crops.shown));
+  document.getElementById('image-frame')?.classList.toggle('marks-hidden', !crops.shown);
+}
+
+/** The button only makes sense when the document has marks. */
+function syncMarksButton() {
+  const button = document.getElementById('viewer-marks');
+  if (!button) return;
+  const n = crops.list.filter((a) => a.crop_x !== null).length;
+  button.hidden = n === 0;
+  button.textContent = n ? `${tr('Marks')} (${n})` : tr('Marks');
 }
 
 /** Fetches and draws the entries already marked in the document. */
@@ -2808,6 +2822,7 @@ async function loadCrops(docId) {
 function renderCrops() {
   const capa = document.getElementById('crop-layer');
   if (!capa) return;
+  syncMarksButton();
 
   capa.innerHTML = crops.list
     .filter((a) => a.crop_x !== null)
@@ -4216,7 +4231,11 @@ document.getElementById('viewer-out').addEventListener('click', () => {
 });
 document.getElementById('viewer-fit').addEventListener('click', fitToWindow);
 document.getElementById('viewer-lens').addEventListener('click', readingMode);
+document.getElementById('sel-language').innerHTML = Object.entries(LANGUAGES)
+  .map(([l, name]) => `<option value="${l}" lang="${l}" ${l === language ? 'selected' : ''}>${name}</option>`)
+  .join('');
 document.getElementById('viewer-crop').addEventListener('click', () => toggleCropMode());
+document.getElementById('viewer-marks').addEventListener('click', () => toggleMarks());
 enableCropDrawing();
 
 /* ---------- Controls of the in-document search box ---------- */

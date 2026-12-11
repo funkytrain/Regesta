@@ -240,6 +240,9 @@ export class Watcher {
       if (cancelled()) return;
       this.state.lastSweep = new Date().toISOString();
       if (r.added || r.updated || r.missing) {
+        // Otherwise the interface keeps saying "no changes" about files the
+        // sweep itself has just picked up.
+        this.state.lastChange = this.state.lastSweep;
         this.log(`sweep: ${r.added} added, ${r.updated} updated, ${r.missing} missing`);
       }
     } catch (e) {

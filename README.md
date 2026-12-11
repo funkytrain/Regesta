@@ -214,8 +214,8 @@ Everything has a working default.
 | `REGESTA_DB` | `data/regesta.db` | Database file |
 | `REGESTA_THUMBNAILS` | `data/thumbnails` | Generated thumbnails |
 | `REGESTA_WATCH` | `1` | Watch the folder; `0` disables it |
-| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them |
-| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Only for network shares (SMB, NFS): on a local folder, even one Docker Desktop mounts from Windows, it only slows indexing down |
+| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them. The supplied `docker-compose.yml` sets `10`: Docker Desktop on Windows does not pass file notifications to the container, so a document copied in shows up at the next sweep (or at once with *Check for new documents*) |
+| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Only for network shares (SMB, NFS): on a local folder it only slows indexing down. Docker Desktop on Windows does not forward notifications either, but a shorter `REGESTA_SWEEP_MIN` costs far less than polling every 30 s |
 | `REGESTA_MAX_TEXT_MB` | `300` | Largest file, in MB, whose text is read. Each one is loaded whole into memory, so a larger one is skipped rather than risk the container running out of it |
 | `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
 | `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |

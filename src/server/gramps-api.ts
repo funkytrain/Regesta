@@ -322,7 +322,7 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
    * An event counts as covered when there is a document linked to that
    * person whose record type and year fit the event.
    */
-  type GapsQuery = { type?: string; from?: string; to?: string };
+  type GapsQuery = { type?: string; from?: string; to?: string; place?: string };
   type Gap = ReturnType<GrampsReader['eventsWithPerson']>[number] & { expected_record: string };
 
   const findGaps = (gramps: GrampsReader, query: GapsQuery): { covered: number; gaps: Gap[] } => {
@@ -468,7 +468,10 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
   /** The same list, to take to the archive. */
   app.get<{ Querystring: GapsQuery }>('/api/gaps/csv', async (request, reply) => {
     if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps is not connected' });
-    const { gaps } = findGaps(ctx.gramps, request.query);
+    let { gaps } = findGaps(ctx.gramps, request.query);
+    // A single place, to take to that archive; an empty one is "no place given".
+    const place = request.query.place;
+    if (place !== undefined) gaps = gaps.filter((g) => (g.place ?? '') === place);
 
     const date = new Date().toISOString().slice(0, 10);
     return reply

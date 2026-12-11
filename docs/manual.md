@@ -302,7 +302,8 @@ those entries cannot be requested yet.
 
 The list goes by place, because a visit is to one archive: open a place to see
 what to look for there, and click a kind of record to list only that kind.
-**Download as CSV** saves the same list as a spreadsheet to take with you.
+**Download all as CSV** saves the same list as a spreadsheet to take with you;
+open a place and **Download this place as CSV** saves only that one.
 
 ---
 
