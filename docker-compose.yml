@@ -65,6 +65,14 @@ services:
       # share into the container.
       REGESTA_POLLING: "0"
 
+      # Only if you mount more than one folder: which ones may be chosen from
+      # the interface. With just /documents there is nothing to set.
+      # REGESTA_ROOTS: "/documents:/documents-2"
+
+      # Only if you reach Regesta through a domain of your own (a reverse
+      # proxy, a VPN name): any other domain is refused.
+      # REGESTA_HOSTS: "regesta.example.org"
+
       # Set to "0" to turn folder watching off entirely.
       # REGESTA_WATCH: "1"
 

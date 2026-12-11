@@ -11,7 +11,7 @@
  * of certainty, to be confirmed or dismissed in the review queue.
  */
 
-import type { GrampsReader } from './gramps.js';
+import { EVENT, type GrampsReader } from './gramps.js';
 import { matchKey } from '../indexer/filename-parser.js';
 
 /** Years of tolerance between the document date and the tree event date. */
@@ -25,13 +25,19 @@ export const YEAR_TOLERANCE = 2;
  * because offering a reviewable candidate beats offering none.
  */
 const EVENTS_BY_RECORD_TYPE: Record<string, number[]> = {
-  baptism: [15, 16, 12, 22, 24, 30],
-  birth: [12, 15],
-  burial: [13, 19, 45, 25, 20],
-  marriage: [1, 6, 7, 3, 5, 2, 4],
-  marriage_licence: [1, 6, 7, 3, 4, 5, 2],
-  nuptial_blessing: [1, 6, 7],
-  confirmation: [23, 30],
+  baptism: [EVENT.BAPTISM, EVENT.CHRISTENING, EVENT.ADULT_CHRISTENING, EVENT.BIRTH],
+  birth: [EVENT.BIRTH, EVENT.BAPTISM, EVENT.CHRISTENING],
+  burial: [EVENT.DEATH, EVENT.BURIAL, EVENT.CREMATION, EVENT.CAUSE_OF_DEATH, EVENT.STILLBIRTH],
+  marriage: [
+    EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE, EVENT.MARRIAGE_CONTRACT,
+    EVENT.MARRIAGE_SETTLEMENT, EVENT.MARRIAGE_BANNS, EVENT.MARRIAGE_LICENCE,
+  ],
+  marriage_licence: [
+    EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE, EVENT.MARRIAGE_CONTRACT,
+    EVENT.MARRIAGE_LICENCE, EVENT.MARRIAGE_SETTLEMENT, EVENT.MARRIAGE_BANNS,
+  ],
+  nuptial_blessing: [EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE],
+  confirmation: [EVENT.CONFIRMATION, EVENT.FIRST_COMMUNION],
 };
 
 /** Role proposed for the subject, according to the record type. */
@@ -82,9 +88,12 @@ export class MatchIndex {
   /** Words in the name of each person in the tree. */
   private wordsOf = new Map<string, Set<string>>();
   private eventsOfPerson = new Map<string, Event[]>();
+  /** People with that name and nothing dated, whom no year can rule out. */
+  private undatedByKey = new Map<string, Set<string>>();
 
   constructor(gramps: GrampsReader) {
-    for (const e of gramps.eventsWithPerson()) {
+    const events = gramps.eventsWithPerson();
+    for (const e of events) {
       if (!e.year) continue; // with no date it disambiguates nothing
       const key = matchKey(e.person);
       if (!key) continue;
@@ -116,6 +125,20 @@ export class MatchIndex {
         }
       }
     }
+
+    // Only once every dated event is in is it known who has none.
+    for (const e of events) this.noteUndated(e.person_id, e.person);
+    for (const p of gramps.people?.() ?? []) this.noteUndated(p.gramps_id, p.name);
+  }
+
+  /** Notes down whoever has no dated event at all. */
+  private noteUndated(id: string, name: string): void {
+    if (this.eventsOfPerson.has(id)) return;
+    const key = matchKey(name);
+    if (!key) return;
+    let who = this.undatedByKey.get(key);
+    if (!who) this.undatedByKey.set(key, (who = new Set()));
+    who.add(id);
   }
 
   get names(): number {
@@ -189,6 +212,11 @@ export class MatchIndex {
     // recorded.
     const base = ofType.length > 0 ? ofType : all;
 
+    // Whether what the tree dates is the kind of fact this record is about. A
+    // baptism and the death of a namesake in the same year coincide, but one
+    // says nothing about the other.
+    const fits = ofType.length > 0;
+
     const inRange = base.filter((e) => Math.abs(e.year - year) <= YEAR_TOLERANCE);
     if (inRange.length === 0) return [];
 
@@ -202,7 +230,8 @@ export class MatchIndex {
       }
     }
 
-    const namesakes = new Set(base.map((e) => e.gramps_id)).size;
+    const namesakes = new Set(all.map((e) => e.gramps_id)).size;
+    const undated = this.undatedByKey.get(matchKey(name))?.size ?? 0;
     const sole = bestPerPerson.size === 1;
 
     const candidates: Candidate[] = [];
@@ -220,11 +249,23 @@ export class MatchIndex {
         reason = sole
           ? `the tree has them as "${e.person}", and their ${e.type.toLowerCase()} is dated ${e.year}`
           : `${bestPerPerson.size} people in the tree contain that name`;
+      } else if (sole && exact && !fits) {
+        certainty = 'probable';
+        reason =
+          `the only one with that name and a date near ${year}, but what the tree dates ` +
+          `is their ${e.type.toLowerCase()}`;
+      } else if (sole && exact && undated > 0) {
+        // Any of them could be the one in the document: the tree just does not
+        // say when they lived.
+        certainty = 'probable';
+        reason =
+          `their ${e.type.toLowerCase()} is dated ${year}, but the tree has ${undated} ` +
+          `more with that name and no dates`;
       } else if (sole && exact) {
         certainty = 'certain';
         reason =
           namesakes > 1
-            ? `of ${namesakes} namesakes, only this one has an event in ${year}`
+            ? `of ${namesakes} namesakes, only this one has a fitting event (${e.type.toLowerCase()}) in ${year}`
             : `the only one in the tree with that name, and their ${e.type.toLowerCase()} is dated ${year}`;
       } else if (sole) {
         certainty = 'probable';

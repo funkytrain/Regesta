@@ -29,6 +29,12 @@ function toCsv(headers: string[], rows: unknown[][]): string {
 }
 
 /**
+ * Who a document is about: what was described, or else what was read from its
+ * name -- both people, when it joins two.
+ */
+const PEOPLE = "COALESCE(des.people, s.name || COALESCE(' / ' || s.name_2, ''))";
+
+/**
  * Documents with their description: the main dump.
  *
  * One row per document, with everything known about it. This is the file
@@ -40,13 +46,17 @@ export function documentsCsv(db: DB): string {
       `SELECT d.id, d.path, d.name, d.extension, d.bytes, d.hash,
               des.title,
               COALESCE(des.record_type, s.record_type) AS record_type,
-              COALESCE(des.people, s.name) AS people,
+              ${PEOPLE} AS people,
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
               COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, des.place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
                  FROM document_person dp JOIN person pe ON pe.id = dp.person_id
                 WHERE dp.document_id = d.id) AS gramps_id,
+              (SELECT GROUP_CONCAT(who, ' | ') FROM (
+                 SELECT pe.name || COALESCE(' [' || pe.gramps_id || ']', '') AS who
+                   FROM document_person dp JOIN person pe ON pe.id = dp.person_id
+                  WHERE dp.document_id = d.id ORDER BY dp.rowid)) AS linked,
               pr.name AS provenance,
               pr.source_archive, pr.consulted_on, pr.acquisition, pr.url,
               u.title AS folder,
@@ -70,7 +80,7 @@ export function documentsCsv(db: DB): string {
     'abstract', 'transcription', 'notes',
     'creator', 'reference_code', 'medium', 'condition',
     'gramps_id', 'provenance', 'source_archive', 'consulted_on', 'acquisition', 'url',
-    'folder', 'described', 'tags', 'present', 'title', 'end_date',
+    'folder', 'described', 'tags', 'present', 'title', 'end_date', 'linked',
   ];
 
   return toCsv(
@@ -81,6 +91,7 @@ export function documentsCsv(db: DB): string {
       'Creator', 'Original reference', 'Medium', 'Condition',
       'Gramps id', 'Provenance', 'Source archive', 'Consulted on',
       'Acquisition', 'URL', 'Folder', 'Described', 'Tags', 'Present on disk', 'Title', 'End date',
+      'Linked people',
     ],
     rows.map((r) => columns.map((c) => r[c])),
   );
@@ -264,7 +275,7 @@ export function documentText(db: DB, id: number): string | null {
       `SELECT d.path, d.name, d.extension, d.bytes,
               des.*, pr.name AS provenance, u.title AS folder,
               COALESCE(des.record_type, s.record_type) AS record,
-              COALESCE(des.people, s.name) AS who
+              ${PEOPLE} AS who
        FROM document d
        LEFT JOIN description des ON des.document_id = d.id
        LEFT JOIN suggestion s ON s.document_id = d.id
@@ -290,7 +301,7 @@ export function documentText(db: DB, id: number): string | null {
        JOIN person p ON p.id = dp.person_id
        WHERE dp.document_id = ? ORDER BY dp.rowid`,
     )
-    .all(id) as Array<{ name: string; gramps_id: string }>;
+    .all(id) as Array<{ name: string; gramps_id: string | null }>;
 
   const entries = db
     .prepare(
@@ -328,7 +339,12 @@ export function documentText(db: DB, id: number): string | null {
   t += line('Medium:', d.medium);
   t += line('Condition:', d.condition);
   t += line('Provenance:', d.provenance);
-  for (const p of linked) t += line('In Gramps:', `${p.name} [${p.gramps_id}]`);
+  for (const p of linked) {
+    // Those who are not in the tree have nothing to point at in it.
+    t += p.gramps_id
+      ? line('In Gramps:', `${p.name} [${p.gramps_id}]`)
+      : line('Linked person:', p.name);
+  }
   if (tags.length) t += line('Tags:', tags.join(', '));
 
   if (d.abstract) t += `\nABSTRACT\n${'-'.repeat(8)}\n${d.abstract}\n`;

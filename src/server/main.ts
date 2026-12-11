@@ -12,6 +12,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { openDb, readSetting, writeSetting } from './db.js';
 import { registerApi } from './api.js';
+import { registerHostCheck } from './hosts.js';
 import { Watcher } from '../indexer/watcher.js';
 import { purgeSkippedFolders } from '../indexer/indexer.js';
 import { GrampsReader } from './gramps.js';
@@ -37,6 +38,8 @@ const app = Fastify({
   // Archive scans can be large TIFFs.
   bodyLimit: 32 * 1024 * 1024,
 });
+
+registerHostCheck(app);
 
 // Clears out what folder watching let in from Synology snapshots before that
 // was fixed. After the first run it finds nothing and costs nothing.
