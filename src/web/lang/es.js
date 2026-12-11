@@ -69,7 +69,6 @@ export default {
   Provenances: 'Procedencias',
   and: 'y',
   year: 'año',
-  'and {0}': 'y {0}',
   'page {0}': 'página {0}',
   '{0} of {1}': '{0} de {1}',
   '{0} more': '{0} más',

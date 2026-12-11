@@ -831,6 +831,24 @@ function yearSpan(year, endDate) {
   return `${year ?? '?'}–${end}`;
 }
 
+/**
+ * The people of a document on one line, for the card. Under a title the
+ * people are not the heading, so they appear here; linked people are added
+ * to the ones typed in. CSS cuts it with an ellipsis if it is long.
+ */
+function whoLine(d) {
+  const names = [];
+  if (d.title && d.person) names.push(d.person);
+  if (d.title && d.person_2) names.push(d.person_2);
+  for (const l of d.linked ?? []) {
+    if (!names.some((n) => n.toLowerCase() === l.name.toLowerCase())) names.push(l.name);
+  }
+  return names.length ? `<div class="doc-who" title="${esc(names.join(' · '))}">${esc(names.join(' · '))}</div>` : '';
+}
+
+/** The folder a document is in, without the file name. */
+const folderOf = (path) => (path ?? '').replace(/[\\/][^\\/]*$/, '');
+
 function card(d, i) {
   // Documents with no thumbnail (PDF, text, Word) show their format instead
   // of an empty slot, so they can be told apart at a glance.
@@ -860,9 +878,11 @@ function card(d, i) {
         <div class="doc-meta">
           <span class="doc-type">${esc(RECORD_TYPES[d.record_type] ?? '')}</span>
           <span class="doc-year${isDoubtfulYear(d.year) ? ' doubtful-value' : ''}">${yearSpan(d.year, d.end_date)}</span>
+          ${d.place ? `<span class="doc-place">${esc(d.place)}</span>` : ''}
           ${d.page ? `<span>p. ${d.page}</span>` : ''}
           ${brand}
         </div>
+        ${whoLine(d)}
         ${
           d.tags?.length
             ? `<div class="doc-tags">${d.tags
@@ -879,20 +899,17 @@ function card(d, i) {
 /**
  * Preview that appears on hover.
  *
- * It only shows what does NOT fit on the card: the full untruncated name, the
- * second spouse, which series the document comes from and whether there are
- * copies in other folders. Repeating what is already legible under the
- * thumbnail would get in the way without adding anything.
+ * It completes the card so that the four archival questions can be answered
+ * without opening the document: what (title, type, tags, abstract), who
+ * (the people typed in and the linked ones), when and where (date, place and
+ * the folder on disk). It also carries what does not fit on the card: the
+ * series, copies in other folders and the technical data.
  */
 function preview(d) {
   const lines = [];
 
-  // Under a title the people are not on the card at all.
-  const nombreLargo = (d.person ?? '').length > 34 || d.person_2 || (d.title && d.person);
-  if (nombreLargo) {
-    lines.push(`<strong>${esc(d.person ?? d.name)}</strong>`);
-    if (d.person_2) lines.push(`<span class="pv-spouse">${tr('and {0}', esc(d.person_2))}</span>`);
-  }
+  // What: the title leads; without one, the people or the file name.
+  lines.push(`<strong>${esc(d.title ?? d.person ?? d.name)}</strong>`);
 
   const recordType = [
     RECORD_TYPES[d.record_type] ?? null,
@@ -902,6 +919,40 @@ function preview(d) {
     .filter(Boolean)
     .join(' · ');
   if (recordType) lines.push(`<span class="pv-record">${esc(recordType)}</span>`);
+
+  if (d.tags?.length) {
+    lines.push(
+      `<span class="pv-tags">${d.tags.map((t) => `<span class="tag-chip">${esc(t.name)}</span>`).join('')}</span>`,
+    );
+  }
+
+  if (d.abstract) lines.push(`<span class="pv-abstract">${esc(d.abstract)}</span>`);
+
+  // Who: the typed-in people (the heading already, if there is no title) and
+  // the linked ones, each with where it comes from.
+  const typed = d.title ? [d.person, d.person_2].filter(Boolean) : d.person_2 ? [d.person_2] : [];
+  const who = [
+    ...typed.map((n) => `<span>${esc(n)}</span>`),
+    ...(d.linked ?? []).map(
+      (l) =>
+        `<span>${esc(l.name)} ${
+          l.gramps_id
+            ? '<span class="gp-badge">Gramps</span>'
+            : `<span class="gp-badge gp-badge-local">${tr('Local')}</span>`
+        }</span>`,
+    ),
+  ];
+  if (who.length) lines.push(`<span class="pv-who">${who.join('')}</span>`);
+
+  // Where: the catalogued place, and the folder the file is in.
+  const folder = folderOf(d.path);
+  if (d.place || folder) {
+    lines.push(
+      `<span class="pv-where">${d.place ? `<b>${esc(d.place)}</b>` : ''}${
+        folder ? `<span class="pv-folder">${esc(folder)}</span>` : ''
+      }</span>`,
+    );
+  }
 
   if (d.unit_title) lines.push(`<span class="pv-series">${esc(d.unit_title)}</span>`);
 
