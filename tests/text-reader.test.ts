@@ -88,6 +88,20 @@ describe('reading the text of the documents', () => {
     assert.deepEqual(pendingTexts(db, { retry: true }).map((d) => d.path), ['broken.pdf']);
   });
 
+  test('a file too large to load in memory is left unread instead of bringing the server down', async () => {
+    writeFileSync(join(root, 'huge.txt'), 'x'.repeat(2 * 1024 * 1024));
+    await sweep();
+    process.env.REGESTA_MAX_TEXT_MB = '1';
+    try {
+      await reader.run(root);
+    } finally {
+      delete process.env.REGESTA_MAX_TEXT_MB;
+    }
+    assert.match(textOf('huge.txt')!.error!, /too large/);
+    assert.equal(find('molina'), 1, 'the rest is still read');
+    assert.deepEqual(pendingTexts(db), []);
+  });
+
   test('a file that cannot be opened for now stays pending', async () => {
     await sweep();
     renameSync(root, `${root}-unplugged`);
