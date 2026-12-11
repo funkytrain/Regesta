@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { noteUnitFolders } from '../indexer/folder-units.js';
 import { rebuildSearch, SEARCH_INDEX_VERSION } from './search-index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -59,6 +60,7 @@ function migrate(db: DB): void {
     ['suggestion', 'batch', 'TEXT'],
     ['suggestion', 'copied', 'TEXT'],
     ['document_text', 'error', 'TEXT'],
+    ['unit', 'folder', 'TEXT'],
   ];
 
   for (const [table, column, type] of newColumns) {
@@ -70,6 +72,13 @@ function migrate(db: DB): void {
   }
 
   moveRecordLinks(db);
+
+  if (readSetting(db, 'unit_folders') === null) {
+    inTransaction(db, () => {
+      noteUnitFolders(db);
+      writeSetting(db, 'unit_folders', '1');
+    });
+  }
 
   if (readSetting(db, 'search_index') !== SEARCH_INDEX_VERSION) {
     inTransaction(db, () => {

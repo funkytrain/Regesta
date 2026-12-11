@@ -91,11 +91,7 @@ export async function readText(
   };
 
   inTransaction(db, () => {
-    // The search index has no index of its own on the document, so deleting
-    // from it reads it whole: not worth it for one that was never there.
-    if (db.prepare('SELECT 1 FROM document_text WHERE document_id = ?').get(d.id)) {
-      db.prepare('DELETE FROM document_search WHERE document_id = ?').run(d.id);
-    }
+    db.prepare('DELETE FROM document_search WHERE rowid = ?').run(d.id);
     note(INTERRUPTED);
   });
 
@@ -105,7 +101,11 @@ export async function readText(
     inTransaction(db, () => {
       note(null, r?.text, r?.pages, !r || r.noTextLayer ? 1 : 0);
       if (r && !r.noTextLayer) {
-        db.prepare('INSERT INTO document_search (text, document_id) VALUES (?, ?)').run(r.text, d.id);
+        db.prepare('INSERT INTO document_search (rowid, text, document_id) VALUES (?, ?, ?)').run(
+          d.id,
+          r.text,
+          d.id,
+        );
       }
     });
     return !r || r.noTextLayer ? 'no-text' : 'read';

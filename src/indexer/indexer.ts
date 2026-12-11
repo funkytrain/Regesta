@@ -9,12 +9,13 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readdir, stat, mkdir, access } from 'node:fs/promises';
+import { readdir, stat, mkdir } from 'node:fs/promises';
 import { join, relative, extname, basename, sep } from 'node:path';
 import sharp from 'sharp';
 import type { DB } from '../server/db.js';
 import { inTransaction } from '../server/db.js';
 import { indexDocument } from '../server/search-index.js';
+import { ensureUnitForFolder, findUnitForFolder } from './folder-units.js';
 import {
   parseName,
   isIgnorable,
@@ -33,6 +34,8 @@ export interface IndexOptions {
   thumbnails?: boolean;
   /** Called with progress, so the user can be kept informed. */
   onProgress?: (seen: number, total: number, file: string) => void;
+  /** Asked before each file: once it says yes, the sweep is abandoned. */
+  cancelled?: () => boolean;
 }
 
 export interface IndexSummary {
@@ -159,56 +162,6 @@ async function makeThumbnail(
 }
 
 /**
- * Seeds the classification scheme from the folder structure. It does not
- * invent a canonical archival hierarchy: it mirrors the one the user already
- * has, so they can correct it instead of starting from an empty screen.
- */
-function ensureUnitForFolder(db: DB, relativePath: string): number | null {
-  const parts = relativePath.split(sep).filter(Boolean);
-  parts.pop(); // drop the file name
-  if (parts.length === 0) return null;
-
-  let parentId: number | null = null;
-  for (let i = 0; i < parts.length; i++) {
-    const title = parts[i]!;
-    const level = i === 0 ? 'fonds' : i === 1 ? 'section' : 'series';
-
-    const existing = db
-      .prepare(
-        parentId === null
-          ? 'SELECT id FROM unit WHERE title = ? AND parent_id IS NULL'
-          : 'SELECT id FROM unit WHERE title = ? AND parent_id = ?',
-      )
-      .get(...(parentId === null ? [title] : [title, parentId])) as { id: number } | undefined;
-
-    if (existing) {
-      parentId = existing.id;
-    } else {
-      const r: { lastInsertRowid: number | bigint } = db
-        .prepare('INSERT INTO unit (parent_id, level, title, position) VALUES (?, ?, ?, ?)')
-        .run(parentId, level, title, i);
-      parentId = Number(r.lastInsertRowid);
-    }
-  }
-
-  return parentId;
-}
-
-/** The unit a folder was turned into, if it was and is still called that. */
-function findUnitForFolder(db: DB, relativePath: string): number | null {
-  const folders = relativePath.split(sep).filter(Boolean).slice(0, -1);
-  let id: number | null = null;
-  for (const title of folders) {
-    const unit = db
-      .prepare('SELECT id FROM unit WHERE title = ? AND parent_id IS ?')
-      .get(title, id) as { id: number } | undefined;
-    if (!unit) return null;
-    id = unit.id;
-  }
-  return id;
-}
-
-/**
  * Whether files are still on disk, asked one by one but reading each folder
  * only once.
  *
@@ -267,12 +220,11 @@ async function findMovedFrom(
   const candidates = db
     .prepare('SELECT id, path FROM document WHERE hash = ? AND path != ? ORDER BY present ASC, id')
     .all(hash, rel) as Array<{ id: number; path: string }>;
+  if (candidates.length === 0) return null;
+  const isOnDisk = diskChecker(root);
   for (const c of candidates) {
-    try {
-      await access(join(root, c.path));
-    } catch {
-      return c.id; // the old path is gone: this is the same document, moved
-    }
+    // The old path is gone: this is the same document, moved.
+    if (!(await isOnDisk(c.path))) return c.id;
   }
   return null;
 }
@@ -295,8 +247,9 @@ function adoptMoved(
 ): void {
   // The unit follows the folder only if it came from it: a document the user
   // placed elsewhere in the scheme stays where they put it.
-  const before = db.prepare('SELECT path, unit_id FROM document WHERE id = ?').get(id) as {
+  const before = db.prepare('SELECT path, name, unit_id FROM document WHERE id = ?').get(id) as {
     path: string;
+    name: string;
     unit_id: number | null;
   };
   const unitId =
@@ -324,7 +277,189 @@ function adoptMoved(
     unitId,
     id,
   );
+  if (before.name !== f.name) rereadName(db, id, f.name);
   indexDocument(db, id);
+}
+
+/**
+ * Reading of the name: the suggested record the user will validate. It is
+ * only attempted on what looks like a certificate; a screenshot or a journal
+ * offprint would produce an invented record.
+ */
+function readName(db: DB, id: number, name: string): void {
+  if (!looksLikeCertificate(name)) return;
+  const parsed = parseName(name);
+  db.prepare(
+    `INSERT INTO suggestion
+       (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    parsed.recordType,
+    parsed.name,
+    parsed.secondName,
+    parsed.year,
+    parsed.endYear,
+    parsed.page,
+    parsed.confidence,
+    JSON.stringify(parsed.warnings),
+  );
+}
+
+/**
+ * Reads the name again after the file was renamed. Only while nobody has
+ * settled what the document is: from then on, that is what counts.
+ */
+function rereadName(db: DB, id: number, name: string): void {
+  const settled = db
+    .prepare(
+      `SELECT 1 FROM suggestion WHERE document_id = ?1 AND status <> 'pending'
+       UNION ALL
+       SELECT 1 FROM description
+        WHERE document_id = ?1
+          AND (record_type IS NOT NULL OR people IS NOT NULL OR date IS NOT NULL)`,
+    )
+    .get(id);
+  if (settled) return;
+  db.prepare('DELETE FROM suggestion WHERE document_id = ?').run(id);
+  readName(db, id, name);
+}
+
+/** Where a document from another folder goes when its path is needed here. */
+const OTHER_FOLDER = '(other folder)';
+
+/**
+ * After switching to another folder, makes room for its files.
+ *
+ * Documents are told apart by their path inside the folder, so a 'book.pdf'
+ * in the new one took over the record of the 'book.pdf' in the old one. The
+ * old one is set aside instead, off any path on disk, and with everything
+ * written about it: on switching back, it is recognised by its contents, like
+ * any other file that has moved.
+ *
+ * The same files in another place -- the archive moved to another disk, the
+ * database to another machine -- are not another folder, and nothing is done.
+ */
+async function setAsideOtherFolder(db: DB, root: string): Promise<void> {
+  const last = db.prepare('SELECT root FROM index_run ORDER BY id DESC LIMIT 1').get() as
+    | { root: string }
+    | undefined;
+  if (!last || last.root === root) return;
+
+  type Registered = { id: number; path: string; hash: string; bytes: number; mtime: string | null };
+  const clashes: Array<Registered & { size: number; changed: string }> = [];
+  for (const d of db
+    .prepare('SELECT id, path, hash, bytes, mtime FROM document')
+    .all() as Registered[]) {
+    const info = await stat(join(root, d.path)).catch(() => null);
+    if (info?.isFile()) clashes.push({ ...d, size: info.size, changed: info.mtime.toISOString() });
+  }
+
+  const isSame = async (d: (typeof clashes)[number]): Promise<boolean> => {
+    if (d.bytes !== d.size) return false;
+    if (d.mtime === d.changed) return true;
+    // One that cannot be read now is left alone.
+    return (await computeHash(join(root, d.path)).catch(() => d.hash)) === d.hash;
+  };
+
+  // A sample settles whether it is the same archive, without reading it whole.
+  const step = Math.max(1, Math.floor(clashes.length / 200));
+  const sample = clashes.filter((_, i) => i % step === 0);
+  let same = 0;
+  for (const d of sample) if (await isSame(d)) same++;
+  if (same * 2 > sample.length) return;
+
+  const others: typeof clashes = [];
+  for (const d of clashes) if (!(await isSame(d))) others.push(d);
+  inTransaction(db, () => {
+    const move = db.prepare('UPDATE document SET path = ?, present = 0 WHERE id = ?');
+    for (const d of others) move.run(join(OTHER_FOLDER, String(d.id), d.path), d.id);
+  });
+}
+
+/**
+ * Brings up to date what is registered about one file. Returns its document
+ * and what happened to it.
+ */
+async function registerFile(
+  db: DB,
+  root: string,
+  absolute: string,
+  info: { size: number; mtime: Date },
+  /** Null to leave the thumbnails for later. */
+  thumbnailDir: string | null,
+): Promise<{
+  id: number;
+  outcome: 'unchanged' | 'updated' | 'moved' | 'added';
+  isCopy: boolean;
+}> {
+  const rel = relative(root, absolute);
+  const name = basename(absolute);
+  const ext = extname(name).toLowerCase();
+  const mtime = info.mtime.toISOString();
+
+  const existing = db
+    .prepare('SELECT id, bytes, mtime, present FROM document WHERE path = ?')
+    .get(rel) as { id: number; bytes: number; mtime: string; present: number } | undefined;
+
+  // If size and timestamp match, the content has not changed: this avoids
+  // re-reading the whole file, which is the expensive part of a pass. Nothing
+  // is written either: one UPDATE per file, each in its own transaction and
+  // with its own fsync, multiplied the writes of a sweep that found no
+  // changes by thousands.
+  if (existing && existing.bytes === info.size && existing.mtime === mtime) {
+    if (!existing.present) {
+      db.prepare('UPDATE document SET present = 1 WHERE id = ?').run(existing.id);
+    }
+    return { id: existing.id, outcome: 'unchanged', isCopy: false };
+  }
+
+  const hash = await computeHash(absolute);
+  // Is this a file the user has moved? Same content, different path, and the
+  // old path no longer exists.
+  const movedFrom = existing ? null : await findMovedFrom(db, root, hash, rel);
+
+  const m = thumbnailDir === null ? null : await makeThumbnail(absolute, hash, thumbnailDir);
+  const thumbnail = m?.path ?? null;
+  const width = m?.width ?? null;
+  const height = m?.height ?? null;
+
+  return inTransaction(db, () => {
+    if (existing) {
+      db.prepare(
+        `UPDATE document
+         SET hash = ?, bytes = ?, mtime = ?, mime = ?, thumbnail = COALESCE(?, thumbnail),
+             width = COALESCE(?, width), height = COALESCE(?, height),
+             present = 1, seen_at = datetime('now')
+         WHERE id = ?`,
+      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
+      indexDocument(db, existing.id);
+      return { id: existing.id, outcome: 'updated', isCopy: false };
+    }
+
+    if (movedFrom !== null) {
+      adoptMoved(db, movedFrom, {
+        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
+      });
+      return { id: movedFrom, outcome: 'moved', isCopy: false };
+    }
+
+    const isCopy = Boolean(db.prepare('SELECT 1 FROM document WHERE hash = ?').get(hash));
+    const unitId = ensureUnitForFolder(db, rel);
+    const r = db
+      .prepare(
+        `INSERT INTO document
+           (path, name, extension, mime, bytes, hash, width, height, thumbnail, mtime, unit_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(rel, name, ext, MIME[ext] ?? null, info.size, hash, width, height, thumbnail, mtime, unitId);
+    const id = Number(r.lastInsertRowid);
+
+    readName(db, id, name);
+    // Every document is searchable, whether it has a record or not.
+    indexDocument(db, id);
+    return { id, outcome: 'added', isCopy };
+  });
 }
 
 /**
@@ -347,6 +482,8 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
     ms: 0,
   };
 
+  await setAsideOtherFolder(db, op.root);
+
   const run = db
     .prepare('INSERT INTO index_run (root) VALUES (?)')
     .run(op.root);
@@ -357,121 +494,22 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
 
   const seen = new Set<string>();
 
+  let complete = true;
   for (let i = 0; i < files.length; i++) {
+    if (op.cancelled?.()) {
+      complete = false;
+      break;
+    }
     const absolute = files[i]!;
     const rel = relative(op.root, absolute);
     op.onProgress?.(i + 1, files.length, rel);
 
     try {
-      const info = await stat(absolute);
-      const name = basename(absolute);
-      const ext = extname(name).toLowerCase();
-
-      const existing = db
-        .prepare('SELECT id, hash, bytes, mtime, present FROM document WHERE path = ?')
-        .get(rel) as
-        | { id: number; hash: string; bytes: number; mtime: string; present: number }
-        | undefined;
-
-      const mtime = info.mtime.toISOString();
-
-      // If size and timestamp match, the content has not changed: this avoids
-      // re-reading the whole file, which is the expensive part of a pass. Nothing
-      // is written either: one UPDATE per file, each in its own transaction and
-      // with its own fsync, multiplied the writes of a sweep that found no
-      // changes by thousands.
-      if (existing && existing.bytes === info.size && existing.mtime === mtime) {
-        if (!existing.present) {
-          db.prepare('UPDATE document SET present = 1 WHERE id = ?').run(existing.id);
-        }
-        seen.add(rel);
-        continue;
-      }
-
-      const hash = await computeHash(absolute);
+      const thumbnails = op.thumbnails === false ? null : op.thumbnailDir;
+      const r = await registerFile(db, op.root, absolute, await stat(absolute), thumbnails);
       seen.add(rel);
-
-      // Is this a file the user has moved? Same content, different path, and
-      // the old path no longer exists.
-      const byHash = db
-        .prepare('SELECT id, path FROM document WHERE hash = ? AND path != ?')
-        .all(hash, rel) as Array<{ id: number; path: string }>;
-      const movedFrom = existing ? null : await findMovedFrom(db, op.root, hash, rel);
-
-      let thumbnail: string | null = null;
-      let width: number | null = null;
-      let height: number | null = null;
-
-      if (op.thumbnails !== false) {
-        const m = await makeThumbnail(absolute, hash, op.thumbnailDir);
-        if (m) {
-          thumbnail = m.path;
-          width = m.width;
-          height = m.height;
-        }
-      }
-
-      inTransaction(db, () => {
-        if (existing) {
-          db.prepare(
-            `UPDATE document
-             SET hash = ?, bytes = ?, mtime = ?, mime = ?, thumbnail = COALESCE(?, thumbnail),
-                 width = COALESCE(?, width), height = COALESCE(?, height),
-                 present = 1, seen_at = datetime('now')
-             WHERE id = ?`,
-          ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
-          summary.updated++;
-          indexDocument(db, existing.id);
-          return;
-        }
-
-        if (movedFrom !== null) {
-          adoptMoved(db, movedFrom, {
-            rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
-          });
-          summary.moved++;
-          return;
-        }
-
-        const unitId = ensureUnitForFolder(db, rel);
-        const r = db
-          .prepare(
-            `INSERT INTO document
-               (path, name, extension, mime, bytes, hash, width, height, thumbnail, mtime, unit_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(rel, name, ext, MIME[ext] ?? null, info.size, hash, width, height, thumbnail, mtime, unitId);
-        const docId = Number(r.lastInsertRowid);
-
-        if (byHash.length > 0) summary.duplicates++;
-
-        // Reading of the name: the suggested record the user will validate.
-        // It is only attempted on what looks like a certificate; a screenshot
-        // or a journal offprint would produce an invented record.
-        if (looksLikeCertificate(name)) {
-          const parsed = parseName(name);
-          db.prepare(
-            `INSERT INTO suggestion
-               (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).run(
-            docId,
-            parsed.recordType,
-            parsed.name,
-            parsed.secondName,
-            parsed.year,
-            parsed.endYear,
-            parsed.page,
-            parsed.confidence,
-            JSON.stringify(parsed.warnings),
-          );
-        }
-
-        // Every document is searchable, whether it has a record or not.
-        indexDocument(db, docId);
-
-        summary.added++;
-      });
+      if (r.outcome !== 'unchanged') summary[r.outcome]++;
+      if (r.isCopy) summary.duplicates++;
     } catch {
       summary.errors++;
     }
@@ -481,10 +519,10 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
   // Not being in the list is not enough: it was made when the sweep started,
   // so a file copied since then (and already registered by the watcher) would
   // vanish from the application until the next one.
-  const registered = db.prepare('SELECT id, path FROM document WHERE present = 1').all() as Array<{
-    id: number;
-    path: string;
-  }>;
+  // A sweep abandoned half way has seen too little to tell.
+  const registered = (
+    complete ? db.prepare('SELECT id, path FROM document WHERE present = 1').all() : []
+  ) as Array<{ id: number; path: string }>;
   const isOnDisk = diskChecker(op.root);
   const gone: typeof registered = [];
   for (const d of registered) {
@@ -549,87 +587,7 @@ export async function indexOne(
   }
   if (!info.isFile()) return null;
 
-  const rel = relative(root, absolutePath);
-  const mtime = info.mtime.toISOString();
-
-  const existing = db
-    .prepare('SELECT id, hash, bytes, mtime, present FROM document WHERE path = ?')
-    .get(rel) as
-    | { id: number; hash: string; bytes: number; mtime: string; present: number }
-    | undefined;
-
-  if (existing && existing.bytes === info.size && existing.mtime === mtime) {
-    if (!existing.present) {
-      db.prepare('UPDATE document SET present = 1 WHERE id = ?').run(existing.id);
-    }
-    return existing.id;
-  }
-
-  const hash = await computeHash(absolutePath);
-  const movedFrom = existing ? null : await findMovedFrom(db, root, hash, rel);
-
-  let thumbnail: string | null = null;
-  let width: number | null = null;
-  let height: number | null = null;
-  const m = await makeThumbnail(absolutePath, hash, thumbnailDir);
-  if (m) {
-    thumbnail = m.path;
-    width = m.width;
-    height = m.height;
-  }
-
-  return inTransaction(db, () => {
-    if (existing) {
-      db.prepare(
-        `UPDATE document
-         SET hash = ?, bytes = ?, mtime = ?, mime = ?, thumbnail = COALESCE(?, thumbnail),
-             width = COALESCE(?, width), height = COALESCE(?, height),
-             present = 1, seen_at = datetime('now')
-         WHERE id = ?`,
-      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
-      indexDocument(db, existing.id);
-      return existing.id;
-    }
-
-    if (movedFrom !== null) {
-      adoptMoved(db, movedFrom, {
-        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
-      });
-      return movedFrom;
-    }
-
-    const unitId = ensureUnitForFolder(db, rel);
-    const r = db
-      .prepare(
-        `INSERT INTO document
-           (path, name, extension, mime, bytes, hash, width, height, thumbnail, mtime, unit_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(rel, name, ext, MIME[ext] ?? null, info.size, hash, width, height, thumbnail, mtime, unitId);
-    const docId = Number(r.lastInsertRowid);
-
-    if (looksLikeCertificate(name)) {
-      const parsed = parseName(name);
-      db.prepare(
-        `INSERT INTO suggestion
-           (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        docId,
-        parsed.recordType,
-        parsed.name,
-        parsed.secondName,
-        parsed.year,
-        parsed.endYear,
-        parsed.page,
-        parsed.confidence,
-        JSON.stringify(parsed.warnings),
-      );
-    }
-
-    indexDocument(db, docId);
-    return docId;
-  });
+  return (await registerFile(db, root, absolutePath, info, thumbnailDir)).id;
 }
 
 /**

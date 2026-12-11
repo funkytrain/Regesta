@@ -13,6 +13,7 @@ import {
   pagesWithTerm,
 } from './find-in-document.js';
 import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
+import { saveLater, saveNow } from './autosave.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -1251,6 +1252,7 @@ async function openUnit(id) {
 
   let u;
   try {
+    await saveNow();
     u = await fetchJson(`/api/unit/${id}`);
   } catch {
     record.innerHTML = '<p>That unit could not be loaded.</p>';
@@ -1350,49 +1352,40 @@ async function openUnit(id) {
     </p>`;
 }
 
+/** Says beside a form how the saving of one of its fields went. */
+function noteSaving(notice, error) {
+  if (!notice) return;
+  notice.textContent = error ? error.message : 'Saved';
+  notice.className = `form-status ${error ? 'error' : 'ok'}`;
+  if (error) return;
+  setTimeout(() => {
+    if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
+  }, 1800);
+}
+
 /** Saves a unit field shortly after typing stops. */
-const guardadoUnidad = new Map();
-
 function saveUnitField(id, field, value) {
-  clearTimeout(guardadoUnidad.get(field));
-  guardadoUnidad.set(
-    field,
-    setTimeout(async () => {
-      const notice = document.getElementById('unit-state');
-      try {
-        const r = await fetch(`/api/unit/${id}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error ?? 'not saved');
+  const note = (error) => {
+    const form = document.getElementById('form-unit');
+    if (Number(form?.dataset.unitRecord) === id) {
+      noteSaving(document.getElementById('unit-state'), error);
+    }
+  };
 
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-
-        // The tree shows title, level and reference code: it has to be
-        // refreshed so it does not keep showing the old values while editing.
-        if (['title', 'level', 'reference_code'].includes(field)) {
-          const n = scheme.nodes.find((x) => x.id === id);
-          if (n) {
-            n[field] = value || null;
-            renderClassificationTree();
-          }
-        }
-      } catch (e) {
-        if (notice) {
-          notice.textContent = e.message;
-          notice.className = 'form-status error';
-        }
+  saveLater(`/api/unit/${id}`, field, value, {
+    saved: () => {
+      note();
+      // The tree shows title, level and reference code: it has to be
+      // refreshed so it does not keep showing the old values while editing.
+      if (!['title', 'level', 'reference_code'].includes(field)) return;
+      const n = scheme.nodes.find((x) => x.id === id);
+      if (n) {
+        n[field] = value || null;
+        if (state.section === 'classification') renderClassificationTree();
       }
-    }, 600),
-  );
+    },
+    failed: note,
+  });
 }
 
 /** Closes the side panel and clears the selection in the tree. */
@@ -2610,6 +2603,8 @@ async function openDocument(id, idx, options = {}) {
   const atras = document.getElementById('viewer-back');
   if (atras) atras.hidden = viewerHistory.length === 0;
 
+  // What was being typed may be about this very document.
+  await saveNow();
   const d = await fetchJson(`/api/document/${id}`);
   if (opening !== currentOpening) return;
   state.indiceAbierto = idx ?? -1;
@@ -2914,41 +2909,19 @@ function descriptionForm(d) {
 }
 
 /** Saves a field shortly after typing stops. */
-const guardadoPendiente = new Map();
-
 function saveField(docId, field, value) {
-  // Keyed by document too: otherwise typing in the next one within the delay
-  // would cancel the save of this one.
-  const key = `${docId}:${field}`;
-  clearTimeout(guardadoPendiente.get(key));
-  guardadoPendiente.set(
-    key,
-    setTimeout(async () => {
-      const notice = document.getElementById('form-status');
-      try {
-        const r = await fetch(`/api/description/${docId}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        if (!r.ok) throw new Error('not saved');
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-        markAsDescribed(docId);
-        void refreshAfterSave(docId);
-      } catch {
-        if (notice) {
-          notice.textContent = 'Could not save';
-          notice.className = 'form-status error';
-        }
-      }
-    }, 600),
-  );
+  const note = (error) => {
+    if (state.documentoAbierto === docId) noteSaving(document.getElementById('form-status'), error);
+  };
+
+  saveLater(`/api/description/${docId}`, field, value, {
+    saved: () => {
+      note();
+      markAsDescribed(docId);
+      void refreshAfterSave(docId);
+    },
+    failed: note,
+  });
 }
 
 /** Reflects in the list that the document is now described. */
@@ -4341,6 +4314,8 @@ async function backFromCorrecting() {
   if (documento === null) return;
 
   try {
+    // The last thing typed may be what settles it.
+    await saveNow();
     const d = await fetchJson(`/api/document/${documento}`);
     if (d.suggestion_status === 'pending') return;
     if (review.cola[review.idx]?.id !== documento) return;
@@ -4797,45 +4772,24 @@ function renderEntryPeople() {
 }
 
 /** Saves an entry field shortly after typing stops. */
-const guardadoPartida = new Map();
-
 function saveEntryField(id, field, value) {
-  clearTimeout(guardadoPartida.get(field));
-  guardadoPartida.set(
-    field,
-    setTimeout(async () => {
-      const notice = document.getElementById('entry-state');
-      try {
-        const r = await fetch(`/api/entry/${id}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error ?? 'not saved');
+  const note = (error) => {
+    if (entry.id === id) noteSaving(document.getElementById('entry-state'), error);
+  };
+  // The in-memory list takes precedence over what is drawn over the folio,
+  // and it is what is shown on coming back to this entry.
+  const a = crops.list.find((x) => x.id === id);
+  if (a) a[field === 'place' ? 'place_name' : field] = value;
 
-        // The in-memory list takes precedence over what is drawn over the folio.
-        const a = crops.list.find((x) => x.id === id);
-        if (a) {
-          Object.assign(a, d);
-          renderCrops();
-        }
-
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-      } catch (e) {
-        if (notice) {
-          notice.textContent = e.message;
-          notice.className = 'form-status error';
-        }
-      }
-    }, 600),
-  );
+  saveLater(`/api/entry/${id}`, field, value, {
+    saved: (answer) => {
+      note();
+      if (!a) return;
+      Object.assign(a, answer);
+      if (crops.list.includes(a)) renderCrops();
+    },
+    failed: note,
+  });
 }
 
 /**

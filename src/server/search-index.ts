@@ -14,7 +14,7 @@ import { matchKey } from '../indexer/filename-parser.js';
  * Raise it when what gets indexed changes: databases written by an earlier
  * version are then indexed again on opening.
  */
-export const SEARCH_INDEX_VERSION = '2';
+export const SEARCH_INDEX_VERSION = '3';
 
 type Row = Record<string, string | null> & { id: number; path: string };
 
@@ -41,7 +41,10 @@ function insert(db: DB, row: Row): void {
 
   // Alongside the literal text goes its match key, so that 'Isabel' also
   // finds the 'Ysabel' spellings.
-  db.prepare("INSERT INTO search (title, text, kind, ref_id) VALUES (?, ?, 'document', ?)").run(
+  db.prepare(
+    "INSERT INTO search (rowid, title, text, kind, ref_id) VALUES (?, ?, ?, 'document', ?)",
+  ).run(
+    row.id,
     row.title ?? '',
     `${row.path} ${words} ${matchKey(words)}`,
     row.id,
@@ -53,13 +56,21 @@ function insert(db: DB, row: Row): void {
  * changing its description or any of its entries.
  */
 export function indexDocument(db: DB, id: number): void {
-  db.prepare("DELETE FROM search WHERE kind = 'document' AND ref_id = ?").run(id);
+  // By rowid, the only column a full-text table is not read whole for.
+  db.prepare('DELETE FROM search WHERE rowid = ?').run(id);
   const row = db.prepare(`${ROWS} WHERE d.id = ?`).get(id) as Row | undefined;
   if (row) insert(db, row);
 }
 
 /** Indexes every document again. Must run inside a transaction. */
 export function rebuildSearch(db: DB): void {
-  db.exec("DELETE FROM search WHERE kind = 'document'");
+  db.exec('DELETE FROM search');
   for (const row of db.prepare(ROWS).all() as Row[]) insert(db, row);
+
+  // The text inside the documents, which is already extracted.
+  db.exec(`
+    DELETE FROM document_search;
+    INSERT INTO document_search (rowid, text, document_id)
+      SELECT document_id, text, document_id FROM document_text
+       WHERE no_text_layer = 0 AND error IS NULL;`);
 }

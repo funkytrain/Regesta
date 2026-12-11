@@ -295,6 +295,9 @@ La ficha sigue **ISAD(G)**: título, nivel, signatura, fechas extremas, volumen,
 productor, alcance y contenido, y —plegados— historia institucional, acceso,
 soporte y conservación.
 
+Una unidad que salió de una carpeta sigue recibiendo los ficheros nuevos de esa
+carpeta, aunque la renombres o la cambies de sitio en el cuadro.
+
 > **Borrar una unidad no borra ningún documento.** Lo que colgaba de ella,
 > documentos y unidades, sube al nivel de arriba. Te lo dice antes de hacerlo.
 
@@ -481,6 +484,10 @@ segundos aparece en la aplicación, con su miniatura y su texto ya buscable.
 
 Regesta vigila la carpeta y además la repasa entera al arrancar y cada 6 horas.
 
+Puedes **renombrar los ficheros y cambiarlos de carpeta** con libertad: Regesta los
+reconoce por su contenido y conserva todo lo que hayas escrito. Si todavía no has
+revisado la ficha que se leyó del nombre, al corregir el nombre se corrige también.
+
 El texto de los documentos se lee en segundo plano. Con un archivo grande, la
 primera vez tarda: la pantalla de inicio dice cuántos quedan y, hasta que
 termine, la búsqueda no encuentra todo lo que hay dentro.
@@ -508,7 +515,8 @@ environment:
 ```
 
 Al cambiar, lo indexado de la carpeta anterior se marca como ausente pero **no
-se borra**. Si vuelves a ella, tu descripción sigue ahí.
+se borra**. Si vuelves a ella, tu descripción sigue ahí. Si las dos carpetas
+tienen ficheros con el mismo nombre, cada uno conserva su propia ficha.
 
 ---
 

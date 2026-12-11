@@ -221,6 +221,9 @@ To hang documents off a unit, tick them in any list, press **Edit selected** and
 choose their **Place in the scheme**. For a single one, it is also at the bottom
 of its record.
 
+A unit that came from a folder goes on receiving the new files of that folder,
+even after you rename it or move it elsewhere in the scheme.
+
 Deleting a unit never deletes documents: whatever hung off it moves up a
 level.
 
@@ -351,6 +354,13 @@ thumbnail and their suggested record, within seconds.
 If they do not, the file system notifications are not reaching the container
 across the network. Set `REGESTA_POLLING` to `1` and it will poll the
 disk instead.
+
+Files can be renamed and moved between folders freely: Regesta recognises them
+by their contents and keeps everything you wrote. If a record read from the file
+name has not been reviewed yet, correcting the name corrects it.
+
+You can also switch to another folder altogether, from the home screen. What was
+in the previous one is kept, and comes back when you switch back to it.
 
 The text inside PDFs, Word files and web pages is read in the background. With a
 large archive, the first time takes a while: the home screen says how many are

@@ -51,6 +51,14 @@ export class Watcher {
   private sweepTimer: NodeJS.Timeout | null = null;
   /** Notified files, each with its settle timer. */
   private queue = new Map<string, NodeJS.Timeout>();
+  /** The ones that stopped moving, waiting for their turn. */
+  private ready = new Set<string>();
+  /** What is under way, so that stopping can wait for it. */
+  private processing: Promise<void> | null = null;
+  private sweepUnderWay: Promise<void> | null = null;
+  private folderChange: Promise<unknown> = Promise.resolve();
+  /** Goes up on stopping: a sweep from before then is abandoned. */
+  private generation = 0;
 
   private readonly texts: TextReader;
   readonly state: WatcherState;
@@ -144,10 +152,30 @@ export class Watcher {
       path,
       setTimeout(() => {
         this.queue.delete(path);
-        void this.process(path);
+        this.ready.add(path);
+        this.processing ??= this.processReady().finally(() => {
+          this.processing = null;
+        });
       }, SETTLE_MS),
     );
-    this.state.pending = this.queue.size;
+    this.countPending();
+  }
+
+  private countPending(): void {
+    this.state.pending = this.queue.size + this.ready.size;
+  }
+
+  /**
+   * Processes the files one by one. A whole folder copied at once settles at
+   * once, and making hundreds of thumbnails at the same time takes more memory
+   * than a NAS has.
+   */
+  private async processReady(): Promise<void> {
+    // What is added meanwhile is reached too.
+    for (const path of this.ready) {
+      this.ready.delete(path);
+      await this.process(path);
+    }
   }
 
   private async process(path: string): Promise<void> {
@@ -165,7 +193,7 @@ export class Watcher {
     } catch (e) {
       this.log(`could not index ${path}: ${String(e)}`);
     } finally {
-      this.state.pending = this.queue.size;
+      this.countPending();
     }
   }
 
@@ -183,8 +211,18 @@ export class Watcher {
    * server was stopped, files moved between folders.
    */
   async sweep(): Promise<void> {
+    if (this.sweepUnderWay) return;
+    this.sweepUnderWay = this.sweepOnce().finally(() => {
+      this.sweepUnderWay = null;
+    });
+    await this.sweepUnderWay;
+  }
+
+  private async sweepOnce(): Promise<void> {
     const root = this.op.root;
-    if (!root || this.state.sweeping) return;
+    if (!root) return;
+    const mine = this.generation;
+    const cancelled = (): boolean => mine !== this.generation;
     this.state.sweeping = true;
     this.log('full sweep');
 
@@ -192,7 +230,9 @@ export class Watcher {
       const r = await index(this.db, {
         root,
         thumbnailDir: this.op.thumbnailDir,
+        cancelled,
       });
+      if (cancelled()) return;
       this.state.lastSweep = new Date().toISOString();
       if (r.added || r.updated || r.missing) {
         this.log(`sweep: ${r.added} added, ${r.updated} updated, ${r.missing} missing`);
@@ -202,7 +242,7 @@ export class Watcher {
     } finally {
       this.state.sweeping = false;
     }
-    this.readTexts();
+    if (!cancelled()) this.readTexts();
   }
 
   /**
@@ -212,26 +252,39 @@ export class Watcher {
    * natural thing is for watching to follow the new folder straight away.
    */
   async changeRoot(next: string): Promise<void> {
-    if (next === this.op.root) return;
-
-    await this.stop();
-    this.op.root = next;
-    this.start();
+    // One change at a time: between two, the sweep of the first would go on
+    // filing under the second folder what it finds in the first.
+    const change = this.folderChange.then(async () => {
+      if (next === this.op.root) return;
+      await this.stop();
+      this.op.root = next;
+      this.start();
+      // Not awaited here, or changing again would have to wait for it. But it
+      // has started: stopping abandons it.
+      return { sweep: this.sweep() };
+    });
+    this.folderChange = change.catch(() => {});
 
     // The sweep is awaited before treating the change as done: fired without
     // waiting, it could overlap with the flagging of missing files and leave
     // the new folder's counts half finished.
-    await this.sweep();
+    await (await change)?.sweep;
   }
 
   async stop(): Promise<void> {
     for (const t of this.queue.values()) clearTimeout(t);
     this.queue.clear();
+    this.ready.clear();
+    this.countPending();
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.texts.cancel();
+    this.generation++;
     await this.watcher?.close();
     this.watcher = null;
     this.state.active = false;
+    // At most, what is left of one file each.
+    await Promise.all([this.processing, this.sweepUnderWay]);
+    this.texts.cancel();
   }
 }
 
