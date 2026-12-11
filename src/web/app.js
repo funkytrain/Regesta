@@ -11,7 +11,24 @@ import { PdfViewer, loadPdfJs, pdfSource } from './pdf-viewer.js';
 import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
 import { saveLater, saveNow } from './autosave.js';
 import { hasFocus, holdFocus, releaseFocus, repaint } from './keyboard.js';
-import { esc, fetchJson, wrong } from './common.js';
+import { esc, fetchJson, noteSaving, wrong } from './common.js';
+import {
+  fileSize,
+  isDoubtfulYear,
+  keyIsTaken,
+  main,
+  readableYear,
+  readPreference,
+  RECORD_TYPES,
+  state,
+  viewer,
+  WARNINGS,
+  writePreference,
+} from './state.js';
+import { showClassification, unitOptions } from './scheme.js';
+import { nextReview, renderReview, review, showReview } from './review.js';
+import { showPeople } from './people.js';
+import { showGaps } from './gaps.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
 import {
@@ -24,8 +41,6 @@ import {
   centuryName,
 } from './browser.js';
 
-const main = document.getElementById('main');
-const viewer = document.getElementById('viewer');
 const visorImg = document.getElementById('viewer-img');
 const visorTitulo = document.getElementById('viewer-title');
 const visorFicha = document.getElementById('viewer-record');
@@ -33,37 +48,6 @@ const visorZoom = document.getElementById('viewer-zoom');
 
 /** How many documents are requested per page. 0 means all of them. */
 const PER_PAGE_OPTIONS = [30, 60, 120, 240, 0];
-
-function readPreference(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : Number(v);
-  } catch {
-    // In a private window storage can fail; that is no reason for the
-    // application to stop working.
-    return fallback;
-  }
-}
-
-function writePreference(key, value) {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    /* with no storage, the preference only lasts this session */
-  }
-}
-
-const state = {
-  section: 'home',
-  query: '',
-  page: 1,
-  perPage: readPreference('regesta.perPage', 60),
-  results: [],
-  indiceAbierto: -1,
-  zoom: 1,
-  // Offset of the image within the canvas, in screen pixels.
-  desplazado: { x: 0, y: 0 },
-};
 
 /** Documents ticked in the grid, for batch editing. Survives changing page. */
 const selection = new Set();
@@ -90,72 +74,6 @@ const DEFAULT_ADJUSTMENTS = {
   mirror: false,
 };
 let adjustments = { ...DEFAULT_ADJUSTMENTS };
-
-const RECORD_TYPES = {
-  birth: tr('Birth'),
-  baptism: tr('Baptism'),
-  marriage: tr('Marriage'),
-  burial: tr('Burial'),
-  marriage_licence: tr('Marriage licence'),
-  confirmation: tr('Confirmation'),
-  nuptial_blessing: tr('Nuptial blessing'),
-  index: tr('Index'),
-  record: tr('Record'),
-  census: tr('Census or roll'),
-  notarial: tr('Notarial record'),
-  lawsuit: tr('Lawsuit'),
-  other: tr('Other'),
-  unknown: tr('Unclassified'),
-};
-
-const WARNINGS = {
-  no_year: tr('no year'),
-  year_out_of_range: tr('impossible year'),
-  unrecognised_type: tr('record type not recognised'),
-  no_name: tr('no name'),
-  typo_in_type: tr('typo in the record type'),
-  flagged_by_user: tr('flagged by you'),
-};
-
-/**
- * Whether a key press is meant for something else than a one-key shortcut: a
- * browser command (Ctrl+C), a field, or a button that Enter is about to press.
- */
-function keyIsTaken(e) {
-  if (e.ctrlKey || e.altKey || e.metaKey) return true;
-  if (e.target.matches?.('input, textarea, select')) return true;
-  return e.key === 'Enter' && Boolean(e.target.closest?.('button, a, summary, [role="button"]'));
-}
-
-/**
- * A year read from the file name is only presented as a date if it can be
- * one. Archives hold page numbers and bundle reference codes that the reader
- * picks up as years; showing those under "Year" would pass them off as good
- * data.
- */
-function isDoubtfulYear(year) {
-  return year !== null && year !== undefined && (year < 1400 || year > new Date().getFullYear());
-}
-
-function readableYear(year) {
-  if (year === null || year === undefined) return '—';
-  if (isDoubtfulYear(year)) {
-    return `<span class="doubtful-value">${year}</span> <span class="tag">${tr('not a date')}</span>`;
-  }
-  return String(year);
-}
-
-function fileSize(bytes) {
-  if (!bytes) return '';
-  const u = ['B', 'kB', 'MB', 'GB'];
-  let i = 0;
-  let v = bytes;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toLocaleString(locale, { maximumFractionDigits: i === 0 ? 0 : 1 })} ${u[i]}`;
-}
 
 /* ---------- Pantallas ---------- */
 
@@ -224,10 +142,6 @@ async function showHome() {
     <div class="figures">${formatos}</div>
 
     <div id="export-panel"></div>
-    <p class="language"><label>${language === 'en' ? tr('Language') : `${tr('Language')} / Language`}
-      <select id="sel-language">${Object.entries(LANGUAGES)
-        .map(([l, name]) => `<option value="${l}" lang="${l}" ${l === language ? 'selected' : ''}>${name}</option>`)
-        .join('')}</select></label></p>
 
     <h2>${tr('Latest documents')}</h2>
     <div class="grid" id="latest"></div>
@@ -378,7 +292,7 @@ function updateTabsOverflow(revealActive = false) {
   );
 }
 
-async function renderBrowser() {
+export async function renderBrowser() {
   for (const b of document.querySelectorAll('.br-tabs [data-tree]')) {
     b.classList.toggle('active', b.dataset.tree === arbolActivo);
     b.setAttribute('aria-pressed', String(b.dataset.tree === arbolActivo));
@@ -405,7 +319,7 @@ async function renderBrowser() {
 }
 
 /** Clears the filters before applying a new one from the browser. */
-function clearFilters() {
+export function clearFilters() {
   state.query = '';
   state.type = null;
   state.unit = null;
@@ -1149,1418 +1063,6 @@ async function loadPreview(slot) {
   }
 }
 
-/* ---------- Classification scheme ---------- */
-
-const NIVELES = [
-  ['fonds', tr('Fonds')],
-  ['section', tr('Section')],
-  ['subsection', tr('Subsection')],
-  ['series', tr('Series')],
-  ['subseries', tr('Subseries')],
-  ['item', tr('Item')],
-  ['grouping', tr('Grouping')],
-];
-
-const levelName = (n) => (NIVELES.find(([v]) => v === n) ?? [n, n])[1];
-
-/** The units of the scheme as options of a drop-down list, indented by depth. */
-function unitOptions(nodes, chosen) {
-  const under = (parent, depth) =>
-    nodes
-      .filter((n) => (n.parent_id ?? null) === parent)
-      .map(
-        (n) =>
-          `<option value="${n.id}"${String(n.id) === String(chosen) ? ' selected' : ''}>${'\u2003'.repeat(depth)}${esc(n.title)}</option>${under(n.id, depth + 1)}`,
-      )
-      .join('');
-  return under(null, 0);
-}
-
-/** What the scheme has open and selected, across repaints. */
-const scheme = { nodes: [], expanded: new Set(), chosen: null };
-
-async function showClassification() {
-  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-  scheme.nodes = await fetchJson('/api/classification');
-
-  // The roots are expanded the first time: a fully collapsed scheme looks
-  // empty, and a fully expanded one cannot be read.
-  if (scheme.expanded.size === 0) {
-    for (const n of scheme.nodes.filter((x) => x.parent_id === null)) scheme.expanded.add(n.id);
-  }
-
-  main.innerHTML = `
-    <div class="scheme-head">
-      <h1>${tr('Classification scheme')}</h1>
-      <button id="scheme-new-fonds" class="minor-button">${tr('+ New fonds')}</button>
-    </div>
-    <p class="search-summary">
-      ${tr(`Seeded from your folders, but yours from here on: create the
-      fonds and series your archive really has, and hang the documents off them:
-      tick them in any list, press <strong>Edit selected</strong> and choose their
-      place in the scheme.`)}
-    </p>
-    <div class="scheme-two">
-      <div class="scheme-tree" id="scheme-tree"></div>
-      <aside class="scheme-record" id="scheme-record"></aside>
-    </div>`;
-
-  renderClassificationTree();
-  if (scheme.chosen) void openUnit(scheme.chosen);
-}
-
-function renderClassificationTree() {
-  const box = document.getElementById('scheme-tree');
-  if (!box) return;
-
-  const porPadre = new Map();
-  for (const n of scheme.nodes) {
-    const k = n.parent_id ?? 0;
-    if (!porPadre.has(k)) porPadre.set(k, []);
-    porPadre.get(k).push(n);
-  }
-
-  const render = (padre) => {
-    const hijos = porPadre.get(padre) ?? [];
-    if (!hijos.length) return '';
-
-    return `<ul class="tree">${hijos
-      .map((n) => {
-        const tieneHijos = (porPadre.get(n.id) ?? []).length > 0;
-        const open = scheme.expanded.has(n.id);
-        return `<li>
-          <div class="scheme-row${scheme.chosen === n.id ? ' elegida' : ''}">
-            <button class="scheme-caret${tieneHijos ? '' : ' vacio'}"
-                    data-collapse-unit="${n.id}"
-                    aria-expanded="${open}"
-                    ${tieneHijos ? '' : 'tabindex="-1" aria-hidden="true"'}>
-              ${tieneHijos ? (open ? '▾' : '▸') : ''}
-            </button>
-            <button class="node" data-open-unit="${n.id}">
-              <span class="nivel">${esc(levelName(n.level))}</span>
-              <span>${esc(n.title)}</span>
-              ${n.reference_code ? `<span class="scheme-ref">${esc(n.reference_code)}</span>` : ''}
-              ${n.documents ? `<span class="count">${formatNumber(n.documents)}</span>` : ''}
-            </button>
-          </div>
-          ${open ? render(n.id) : ''}
-        </li>`;
-      })
-      .join('')}</ul>`;
-  };
-
-  box.innerHTML = render(0) || `<p class="loading">${tr('The scheme is empty. Create a fonds to begin.')}</p>`;
-}
-
-/** ISAD(G) record of a unit, with whatever hangs from it. */
-async function openUnit(id) {
-  scheme.chosen = id;
-  renderClassificationTree();
-
-  const record = document.getElementById('scheme-record');
-  if (!record) return;
-  record.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-
-  let u;
-  try {
-    await saveNow();
-    u = await fetchJson(`/api/unit/${id}`);
-  } catch {
-    record.innerHTML = `<p>${tr('That unit could not be loaded.')}</p>`;
-    return;
-  }
-
-  const field = (k, tag, extra = '') => `
-    <label class="field">
-      <span>${esc(tag)}</span>
-      <input data-unit-field="${k}" value="${esc(u[k] ?? '')}" ${extra}>
-    </label>`;
-
-  const area = (k, tag, lines = 3) => `
-    <label class="field">
-      <span>${esc(tag)}</span>
-      <textarea data-unit-field="${k}" rows="${lines}">${esc(u[k] ?? '')}</textarea>
-    </label>`;
-
-  // Moving: any unit except itself and its own descendants, which would
-  // leave a branch hanging off itself.
-  const descendencia = new Set([id]);
-  let crecio = true;
-  while (crecio) {
-    crecio = false;
-    for (const n of scheme.nodes) {
-      if (n.parent_id !== null && descendencia.has(n.parent_id) && !descendencia.has(n.id)) {
-        descendencia.add(n.id);
-        crecio = true;
-      }
-    }
-  }
-  const posiblesPadres = scheme.nodes.filter((n) => !descendencia.has(n.id));
-
-  record.innerHTML = `
-    <button type="button" class="scheme-close" id="scheme-close" aria-label="${tr('Close')}">✕</button>
-    <div class="breadcrumbs">${(u.path_to_root ?? []).map((c) => esc(c.title)).join(' › ')}</div>
-    <p class="form-status" id="unit-state" role="status"></p>
-
-    <form class="record-form" id="form-unit" data-unit-record="${u.id}">
-      ${field('title', tr('Title'))}
-
-      <label class="field">
-        <span>${tr('Level of description')}</span>
-        <select data-unit-field="level">
-          ${NIVELES.map(
-            ([v, t]) => `<option value="${v}"${v === u.level ? ' selected' : ''}>${t}</option>`,
-          ).join('')}
-        </select>
-      </label>
-
-      ${field('reference_code', tr('Reference code'), 'placeholder="PR/StM/B"')}
-
-      <div class="field-pair">
-        ${field('start_date', tr('Start date'), 'placeholder="1552"')}
-        ${field('end_date', tr('End date'), 'placeholder="1991"')}
-      </div>
-
-      ${field('extent', tr('Extent'), `placeholder="${tr('1 volume, 240 fols.')}"`)}
-      ${field('creator', tr('Creator'), `placeholder="${tr('Parish of St Mary')}"`)}
-      ${area('scope_content', tr('Scope and content'), 3)}
-
-      <details class="advanced-field">
-        <summary>${tr('Context, access and condition')}</summary>
-        ${area('admin_history', tr('Administrative history'), 3)}
-        ${field('access', tr('Conditions of access'))}
-        ${field('medium', tr('Medium'))}
-        ${field('condition', tr('Condition'))}
-      </details>
-
-      ${area('notes', tr('Notes'), 2)}
-
-      <label class="field">
-        <span>${tr('Hangs from')}</span>
-        <select id="unit-parent">
-          <option value="">${tr('- root of the scheme -')}</option>
-          ${posiblesPadres
-            .map(
-              (n) =>
-                `<option value="${n.id}"${n.id === u.parent_id ? ' selected' : ''}>${esc(n.title)}</option>`,
-            )
-            .join('')}
-        </select>
-      </label>
-    </form>
-
-    <div class="scheme-actions">
-      <button class="minor-button" data-create-child="${u.id}">${tr('+ Unit inside')}</button>
-      <button class="minor-button" data-view-unit-docs="${u.id}">
-        ${tr('View its {0} documents', formatNumber(u.documents))}
-      </button>
-      <button class="minor-button peligro" data-remove-unit="${u.id}">${tr('Delete')}</button>
-    </div>
-
-    <p class="adjustments-note">
-      ${tr(`Deleting a unit never deletes documents: whatever hangs from it moves up
-      to the level above.`)}
-    </p>`;
-}
-
-/** Says beside a form how the saving of one of its fields went. */
-function noteSaving(notice, error) {
-  if (!notice) return;
-  notice.textContent = error ? error.message : tr('Saved');
-  notice.className = `form-status ${error ? 'error' : 'ok'}`;
-  if (error) return;
-  setTimeout(() => {
-    if (notice.isConnected && notice.textContent === tr('Saved')) notice.textContent = '';
-  }, 1800);
-}
-
-/** Saves a unit field shortly after typing stops. */
-function saveUnitField(id, field, value) {
-  const note = (error) => {
-    const form = document.getElementById('form-unit');
-    if (Number(form?.dataset.unitRecord) === id) {
-      noteSaving(document.getElementById('unit-state'), error);
-    }
-  };
-
-  saveLater(`/api/unit/${id}`, field, value, {
-    saved: () => {
-      note();
-      // The tree shows title, level and reference code: it has to be
-      // refreshed so it does not keep showing the old values while editing.
-      if (!['title', 'level', 'reference_code'].includes(field)) return;
-      const n = scheme.nodes.find((x) => x.id === id);
-      if (n) {
-        n[field] = value || null;
-        if (state.section === 'classification') renderClassificationTree();
-      }
-    },
-    failed: note,
-  });
-}
-
-/** Closes the side panel and clears the selection in the tree. */
-function closeSchemeRecord() {
-  scheme.chosen = null;
-  const record = document.getElementById('scheme-record');
-  if (record) record.innerHTML = '';
-  renderClassificationTree();
-}
-
-/** Creation form inside the side panel, with no browser dialogs. */
-function askUnitTitle(parentId) {
-  const record = document.getElementById('scheme-record');
-  if (!record) return;
-
-  record.innerHTML = `
-    <form class="record-form" id="form-new-unit">
-      <label class="field">
-        <span>${parentId ? tr('Title of the new unit') : tr('Title of the new fonds')}</span>
-        <input id="new-unit-title" autocomplete="off" required>
-      </label>
-      <p class="form-status error" id="new-unit-error"></p>
-      <div class="scheme-actions">
-        <button type="submit" class="minor-button">${tr('Create')}</button>
-        <button type="button" class="minor-button" id="new-unit-cancel">${tr('Cancel')}</button>
-      </div>
-    </form>`;
-
-  const form = document.getElementById('form-new-unit');
-  const input = document.getElementById('new-unit-title');
-  const cancel = () => {
-    if (parentId) void openUnit(parentId);
-    else closeSchemeRecord();
-  };
-
-  input.focus();
-  document.getElementById('new-unit-cancel').addEventListener('click', cancel);
-  form.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') cancel();
-  });
-  form.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = input.value.trim();
-    if (title) void createUnit(parentId, title);
-  });
-}
-
-async function createUnit(parentId, title) {
-  // The default level follows the parent's: inside a fonds usually comes a
-  // section, and inside a section a series.
-  const padre = scheme.nodes.find((n) => n.id === parentId);
-  const fallback = !padre
-    ? 'fonds'
-    : padre.level === 'fonds'
-      ? 'section'
-      : padre.level === 'section'
-        ? 'series'
-        : padre.level === 'series'
-          ? 'subseries'
-          : 'item';
-
-  try {
-    const r = await fetch('/api/unit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title: title.trim(), level: fallback, parent_id: parentId ?? null }),
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(wrong(d) ?? tr('it was not created'));
-
-    if (parentId) scheme.expanded.add(parentId);
-    scheme.chosen = d.id;
-    scheme.nodes = await fetchJson('/api/classification');
-    renderClassificationTree();
-    await openUnit(d.id);
-    void renderBrowser();
-  } catch (e) {
-    const notice = document.getElementById('new-unit-error');
-    if (notice) notice.textContent = tr('Could not create it: {0}', e.message);
-    else alert(tr('Could not create it: {0}', e.message));
-  }
-}
-
-// Scheme actions.
-document.addEventListener('click', async (e) => {
-  const plegar = e.target.closest('[data-collapse-unit]');
-  if (plegar) {
-    const id = Number(plegar.dataset.collapseUnit);
-    if (scheme.expanded.has(id)) scheme.expanded.delete(id);
-    else scheme.expanded.add(id);
-    renderClassificationTree();
-    return;
-  }
-
-  const open = e.target.closest('[data-open-unit]');
-  if (open) {
-    const id = Number(open.dataset.openUnit);
-    // Clicking the open unit again closes the panel.
-    if (scheme.chosen === id && document.querySelector('#form-unit')) closeSchemeRecord();
-    else await openUnit(id);
-    return;
-  }
-
-  if (e.target.closest('#scheme-close')) {
-    closeSchemeRecord();
-    return;
-  }
-
-  if (e.target.closest('#scheme-new-fonds')) {
-    askUnitTitle(null);
-    return;
-  }
-
-  const hija = e.target.closest('[data-create-child]');
-  if (hija) {
-    askUnitTitle(Number(hija.dataset.createChild));
-    return;
-  }
-
-  const verDocs = e.target.closest('[data-view-unit-docs]');
-  if (verDocs) {
-    const id = Number(verDocs.dataset.viewUnitDocs);
-    clearFilters();
-    state.unit = String(id);
-    goTo('search');
-    void renderBrowser();
-    return;
-  }
-
-  const remove = e.target.closest('[data-remove-unit]');
-  if (remove) {
-    const id = Number(remove.dataset.removeUnit);
-    const n = scheme.nodes.find((x) => x.id === id);
-    if (
-      !confirm(
-        tr(
-          'Delete "{0}" from the scheme?\n\nThe documents and units hanging from it are not deleted:\nthey move up a level.',
-          n?.title ?? tr('this unit'),
-        ),
-      )
-    ) {
-      return;
-    }
-
-    try {
-      const r = await fetch(`/api/unit/${id}`, { method: 'DELETE' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(wrong(d) ?? tr('it was not deleted'));
-
-      scheme.chosen = null;
-      scheme.nodes = await fetchJson('/api/classification');
-      renderClassificationTree();
-      const record = document.getElementById('scheme-record');
-      if (record) record.innerHTML = '';
-      void renderBrowser();
-    } catch (err) {
-      alert(tr('Could not remove it: {0}', err.message));
-    }
-  }
-});
-
-// Automatic saving of the unit record.
-document.addEventListener('input', (e) => {
-  const field = e.target.closest('[data-unit-field]');
-  const form = field?.closest('#form-unit');
-  if (!form) return;
-  saveUnitField(Number(form.dataset.unitRecord), field.dataset.unitField, field.value);
-});
-
-document.addEventListener('change', async (e) => {
-  const sel = e.target.closest('select[data-unit-field]');
-  if (sel) {
-    const form = sel.closest('#form-unit');
-    if (form) saveUnitField(Number(form.dataset.unitRecord), sel.dataset.unitField, sel.value);
-    return;
-  }
-
-  // Move the unit to another point of the scheme.
-  const padre = e.target.closest('#unit-parent');
-  if (!padre) return;
-
-  const form = padre.closest('.scheme-record')?.querySelector('#form-unit');
-  if (!form) return;
-  const id = Number(form.dataset.unitRecord);
-  const notice = document.getElementById('unit-state');
-
-  try {
-    const r = await fetch(`/api/unit/${id}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ parent_id: padre.value === '' ? null : Number(padre.value) }),
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(wrong(d) ?? tr('it was not moved'));
-
-    if (padre.value) scheme.expanded.add(Number(padre.value));
-    scheme.nodes = await fetchJson('/api/classification');
-    renderClassificationTree();
-    if (notice) {
-      notice.textContent = tr('Moved');
-      notice.className = 'form-status ok';
-    }
-    void renderBrowser();
-  } catch (err) {
-    if (notice) {
-      notice.textContent = err.message;
-      notice.className = 'form-status error';
-    }
-  }
-});
-
-
-/* ---------- Quick review of the suggested records ---------- */
-
-/**
- * The indexer reads each file name and proposes a record. Most are correct,
- * so reviewing them is mostly confirming: the document and its record are
- * shown, and it is accepted or corrected with a single key.
- */
-// `correcting` holds the document taken to the viewer to be corrected, and
-// `corrected` whether it actually got described: together they decide whether
-// the record leaves the queue on return or stays pending.
-// `decided` are the records accepted or dismissed in this session, oldest to
-// newest: the last one is the one «Undo» reverts.
-// `after` is the last record fetched, where the next batch starts, and `busy`
-// whether a decision is on its way to the server: pressing Enter twice must
-// not decide twice.
-const review = {
-  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, decided: [], after: null, busy: false,
-};
-
-/** Puts the last decided record back in the queue. */
-async function undoLastReview() {
-  const d = review.decided[review.decided.length - 1];
-  if (!d || review.busy) return;
-  review.busy = true;
-  try {
-    const r = await fetch('/api/review/undo', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ documents: [d.id] }),
-    });
-    if (!r.ok) return;
-  } catch {
-    return;
-  } finally {
-    review.busy = false;
-  }
-  review.decided.pop();
-  review.cola.splice(review.idx, 0, d);
-  review.done = Math.max(0, review.done - 1);
-  review.total++;
-  renderReview();
-}
-
-const undoButton = () =>
-  review.decided.length
-    ? `<button id="rev-undo" class="rev-batch">${tr('↶ Undo the last one')} <kbd>Z</kbd></button>`
-    : '';
-
-const recentLink =
-  `<button id="rev-recent" class="rev-batch">${tr('See what was reviewed recently')}</button>`;
-
-async function showReview() {
-  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-  review.done = 0;
-  review.corrigiendo = null;
-  review.after = null;
-  await fetchQueue();
-  renderReview();
-}
-
-/** Fetches the next batch. What was skipped is behind, and does not come back. */
-async function fetchQueue() {
-  const r = await fetchJson(
-    `/api/review/queue?limit=25${review.after === null ? '' : `&after=${review.after}`}`,
-  );
-  review.cola = r.results;
-  review.idx = 0;
-  review.total = r.total;
-  if (r.results.length > 0) review.after = r.results[r.results.length - 1].id;
-}
-
-/** Moves on to the next record, fetching another batch if this one is over. */
-async function nextReview() {
-  review.idx++;
-  if (review.idx >= review.cola.length && review.total > 0) await fetchQueue();
-  renderReview();
-}
-
-function renderReview() {
-  // An answer that arrives late must not paint over another screen.
-  if (state.section !== 'review') return;
-  const d = review.cola[review.idx];
-
-  if (!d) {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${review.total === 0 ? tr('Nothing left to review') : tr('End of the queue')}</h1>
-        <p class="search-summary">
-          ${review.done > 0 ? plural(review.done, 'You have reviewed {0} record.', 'You have reviewed {0} records.') : ''}
-          ${review.total > 0 ? tr('{0} still to review.', formatNumber(review.total)) : ''}
-        </p>
-        ${review.total > 0 ? `<button id="rev-seguir">${tr('Start again from the first')}</button>` : ''}
-        <p>${undoButton()} ${recentLink}</p>
-      </div>`;
-    return;
-  }
-
-  const avisos = JSON.parse(d.warnings ?? '[]');
-  const img = d.thumbnail
-    ? `<img src="/thumb/${esc(d.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((d.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
-
-  main.innerHTML = `
-    <div class="review">
-      <div class="rev-header">
-        <span class="rev-progreso">
-          ${tr('{0} to review / {1} of this batch', formatNumber(review.total), review.idx + 1)}
-        </span>
-        ${undoButton()}
-        ${recentLink}
-        ${
-          (d.confidence ?? 0) >= 0.9
-            ? `<button id="rev-batch" class="rev-batch">${tr('Accept all the reliable ones at once')}</button>`
-            : ''
-        }
-        <span class="rev-confidence">${tr('Reading reliability: {0} %', Math.round((d.confidence ?? 0) * 100))}</span>
-      </div>
-
-      <div class="rev-body">
-        <button class="rev-image" id="rev-open" title="${tr('Open in the viewer (V)')}">${img}</button>
-
-        <div class="rev-record">
-          <p class="rev-file">${esc(d.name)}</p>
-          <p class="rev-path">${esc(d.unit_title ?? '')}</p>
-
-          <dl class="rev-data">
-            <dt>${tr('Record type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? tr('not recognised'))}</dd>
-            <dt>${tr('People')}</dt>
-            <dd>${esc(d.person ?? '—')}${d.person_2 ? ` <span style="opacity:.6">${tr('and')}</span> ${esc(d.person_2)}` : ''}</dd>
-            <dt>${tr('Year')}</dt><dd>${readableYear(d.year)}</dd>
-            ${d.page ? `<dt>${tr('Page')}</dt><dd>${d.page}</dd>` : ''}
-          </dl>
-
-          ${
-            avisos.length
-              ? `<p class="rev-warnings">${avisos
-                  .map((a) => `<span class="tag">${esc(WARNINGS[a] ?? a)}</span>`)
-                  .join(' ')}</p>`
-              : ''
-          }
-
-          <div class="rev-actions">
-            <button id="rev-accept" class="rev-yes">${tr('Accept')} <kbd>${tr('Enter')}</kbd></button>
-            <button id="rev-correct">${tr('Correct')} <kbd>C</kbd></button>
-            <button id="rev-dismiss">${tr('Not a record')} <kbd>N</kbd></button>
-          </div>
-          <p class="rev-help">
-            <kbd>→</kbd> ${tr('skip without deciding /')} <kbd>V</kbd> ${tr('view the document')}
-          </p>
-        </div>
-      </div>
-    </div>`;
-}
-
-async function decideReview(action) {
-  const d = review.cola[review.idx];
-  if (!d || review.busy) return;
-
-  if (action === 'correct') {
-    // Correcting means describing: the viewer opens with the form already
-    // in place. Closing it resumes the queue, and the record counts as
-    // settled if something was really described (the server decides on
-    // save).
-    review.corrigiendo = d.id;
-    await openDocument(d.id, -1);
-    setEditing(true);
-    return;
-  }
-
-  review.busy = true;
-  try {
-    if (action !== 'skip') {
-      const path = action === 'accept' ? '/api/review/accept' : '/api/review/dismiss';
-      const r = await fetch(path, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documents: [d.id] }),
-      });
-      if (!r.ok) return;
-      review.done++;
-      review.total = Math.max(0, review.total - 1);
-      review.decided.push(d);
-    }
-    await nextReview();
-  } catch {
-    // Offline. If the decision did not get through the record stays, so it is
-    // not lost; if only the next batch failed, the end of this one is shown.
-    renderReview();
-  } finally {
-    review.busy = false;
-  }
-}
-
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#rev-accept')) void decideReview('accept');
-  else if (e.target.closest('#rev-dismiss')) void decideReview('dismiss');
-  else if (e.target.closest('#rev-correct')) void decideReview('correct');
-  else if (e.target.closest('#rev-open')) {
-    const d = review.cola[review.idx];
-    if (d) void openDocument(d.id, -1);
-  } else if (e.target.closest('#rev-seguir')) void showReview();
-  else if (e.target.closest('#rev-batch')) void acceptReliableBatch();
-  else if (e.target.closest('#rev-undo')) void undoLastReview();
-  else if (e.target.closest('#rev-recent')) void showRecentReview();
-  else if (e.target.closest('#rev-back')) {
-    // showReview resets the counter, but not what was decided in the session.
-    void showReview();
-  }
-});
-
-/* ---------- What was reviewed recently ---------- */
-
-const ago = (stamp) => {
-  const t = new Date(`${stamp.replace(' ', 'T')}Z`);
-  const min = Math.round((Date.now() - t.getTime()) / 60000);
-  if (min < 1) return tr('just now');
-  if (min < 60) return tr('{0} min ago', min);
-  if (min < 1440) return tr('{0} h ago', Math.round(min / 60));
-  return t.toLocaleDateString(locale);
-};
-
-async function showRecentReview() {
-  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-  let r;
-  try {
-    r = await fetchJson('/api/review/recent');
-  } catch {
-    main.innerHTML = `<p>${tr('Could not load what was reviewed.')}</p>`;
-    return;
-  }
-
-  const batches = r.batches
-    .map(
-      (b) => `<li class="rec-row">
-        <div class="rec-text">
-          <strong>${tr('Accepted in one go: {0} records', formatNumber(b.n))}</strong>
-          <span class="rec-meta">${ago(b.decided_at)}</span>
-        </div>
-        <button class="minor-button" data-rec-batch="${esc(b.batch)}">${tr('Undo the batch')}</button>
-      </li>`,
-    )
-    .join('');
-
-  const rows = r.individual
-    .map(
-      (x) => `<li class="rec-row">
-        <div class="rec-text">
-          <strong>${esc(x.person ?? x.name)}</strong>
-          <span class="rec-meta">
-            ${esc(RECORD_TYPES[x.record_type] ?? tr('not recognised'))} · ${readableYear(x.year)} ·
-            ${x.status === 'accepted' ? tr('accepted') : tr('dismissed')} ${ago(x.decided_at)}
-          </span>
-          <span class="rec-meta">${esc(x.name)}</span>
-        </div>
-        <button class="minor-button" data-rec-correct="${x.id}">${tr('Correct')}</button>
-        <button class="minor-button" data-rec-undo="${x.id}">${tr('Back to the queue')}</button>
-      </li>`,
-    )
-    .join('');
-
-  main.innerHTML = `
-    <div class="rev-recent">
-      <div class="scheme-head">
-        <h1>${tr('Recently reviewed')}</h1>
-        <button id="rev-back" class="minor-button">${tr('← Back to the review')}</button>
-      </div>
-      <p class="search-summary">
-        ${tr(`«Back to the queue» undoes the decision and the record reappears to be reviewed.
-        «Correct» opens the document to describe it by hand.`)}
-      </p>
-      ${batches || rows ? `<ul class="rec-list">${batches}${rows}</ul>` : `<p>${tr('Nothing yet.')}</p>`}
-    </div>`;
-}
-
-document.addEventListener('click', async (e) => {
-  const batch = e.target.closest('[data-rec-batch]');
-  const one = e.target.closest('[data-rec-undo]');
-  const correct = e.target.closest('[data-rec-correct]');
-
-  if (correct) {
-    await openDocument(Number(correct.dataset.recCorrect), -1);
-    setEditing(true);
-    return;
-  }
-  if (!batch && !one) return;
-
-  const body = batch
-    ? { batch: batch.dataset.recBatch }
-    : { documents: [Number(one.dataset.recUndo)] };
-  try {
-    const r = await fetch('/api/review/undo', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) throw new Error();
-    // What is undone here is no longer «the last one» of the session.
-    review.decided = [];
-  } catch {
-    alert(tr('Could not undo it.'));
-    return;
-  }
-  void showRecentReview();
-});
-
-/**
- * Accepts in one go every record that was read well.
- *
- * The indexer gets the vast majority right; reviewing one by one what is
- * already correct is wasted work. The doubtful ones still go through review.
- */
-async function acceptReliableBatch() {
-  if (!confirm(
-      tr('Every record read with high reliability will be accepted as good.\n\nYou can undo it later from «See what was reviewed recently».'),
-    )) return;
-
-  main.innerHTML = `<p class="loading">${tr('Accepting records…')}</p>`;
-  const batch = `l${Date.now().toString(36)}`;
-
-  try {
-    let accepted = 0;
-    // It is done in batches so thousands of ids are not sent at once.
-    for (;;) {
-      const r = await fetchJson('/api/review/queue?limit=50');
-      const fiables = r.results.filter((x) => (x.confidence ?? 0) >= 0.9).map((x) => x.id);
-      if (fiables.length === 0) break;
-
-      const resp = await fetch('/api/review/accept', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documents: fiables, batch }),
-      });
-      if (!resp.ok) break;
-      accepted += fiables.length;
-    }
-    review.decided = []; // the batch is undone whole from the list
-
-    review.done += accepted;
-    await showReview();
-  } catch {
-    await showReview();
-  }
-}
-
-// Review shortcuts, only while that screen is in front.
-document.addEventListener('keydown', (e) => {
-  if (state.section !== 'review' || !viewer.hidden) return;
-  if (keyIsTaken(e) || e.repeat) return;
-  // Nor over the list of what was reviewed recently, or while it loads: the
-  // key would decide on a record that is not on screen.
-  if (!main.querySelector('.review, .review-end')) return;
-
-  switch (e.key) {
-    case 'Enter':
-      void decideReview('accept');
-      break;
-    case 'c':
-    case 'C':
-      void decideReview('correct');
-      break;
-    case 'n':
-    case 'N':
-      void decideReview('dismiss');
-      break;
-    case 'ArrowRight':
-      void decideReview('skip');
-      break;
-    case 'z':
-    case 'Z':
-      void undoLastReview();
-      break;
-    case 'v':
-    case 'V': {
-      const d = review.cola[review.idx];
-      if (d) void openDocument(d.id, -1);
-      break;
-    }
-    default:
-      return;
-  }
-  e.preventDefault();
-});
-
-/* ---------- People: matching against the tree ---------- */
-
-/**
- * Identifies in Gramps whoever gives each document its name.
- *
- * This is the sibling of the review, but one step further in: there you
- * confirm *what* the document says, here *who* it is about. What decides
- * between two namesakes is always the date, so each candidate is shown with
- * the year of the fact that supports it.
- */
-// `after` and `busy` work as in the review.
-const matches = {
-  queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map(),
-  after: null, busy: false,
-};
-
-/** Which half of People is on screen: pending matches or those already linked. */
-let peopleView = 'queue';
-
-const showPeople = () => (peopleView === 'linked' ? showLinkedPeople() : showMatches());
-
-const peopleSwitch = () => `
-  <nav class="people-switch">
-    <button data-people-view="queue"${peopleView === 'queue' ? ' class="active"' : ''}>${tr('To identify')}</button>
-    <button data-people-view="linked"${peopleView === 'linked' ? ' class="active"' : ''}>${tr('Linked')}</button>
-  </nav>`;
-
-/** Which of the two lists of Places is on screen. */
-let placesView = 'places';
-
-document.addEventListener('click', (e) => {
-  const view = e.target.closest('[data-places-view]');
-  if (!view) return;
-  placesView = view.dataset.placesView;
-  goTo('places');
-});
-
-/** Why someone is proposed: a sentence, and what goes in its gaps. */
-function explain([sentence, ...parts]) {
-  return tr(sentence, ...parts.map((x) =>
-    x.event ? tr(x.event).toLowerCase() : x.why ? explain(x.why) : x));
-}
-
-async function showLinkedPeople() {
-  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-  const people = await fetchJson('/api/people/linked');
-  if (state.section !== 'people' || peopleView !== 'linked') return;
-
-  main.innerHTML = `
-    ${peopleSwitch()}
-    <div class="linked-people">
-      <p class="search-summary">${tr('<strong>{0}</strong> people linked to documents', formatNumber(people.length))}</p>
-      ${
-        people.length
-          ? `<input id="linked-filter" placeholder="${tr('Filter by name…')}" autocomplete="off">
-             <ul>${people
-               .map(
-                 (p) => `<li><button data-open-person="${p.id}" data-name="${esc(p.name)}">
-                   <span>${esc(p.name)}</span>
-                   ${p.gramps_id ? `<code>${esc(p.gramps_id)}</code>` : ''}
-                   <span class="count">${formatNumber(p.documents)}</span>
-                 </button></li>`,
-               )
-               .join('')}</ul>`
-          : `<p>${tr('Nobody yet. Link a document from its record, or from To identify.')}</p>`
-      }
-    </div>`;
-}
-
-// Filter box of the People tab in the side browser.
-document.addEventListener('input', (e) => {
-  if (e.target.id !== 'br-people-filter') return;
-  const wanted = e.target.value.trim().toLowerCase();
-  for (const b of document.querySelectorAll('#br-body [data-person-exp]')) {
-    b.hidden = !b.textContent.toLowerCase().includes(wanted);
-  }
-});
-
-document.addEventListener('input', (e) => {
-  if (e.target.id !== 'linked-filter') return;
-  const wanted = e.target.value.trim().toLowerCase();
-  for (const li of document.querySelectorAll('.linked-people li')) {
-    li.hidden = !li.textContent.toLowerCase().includes(wanted);
-  }
-});
-
-document.addEventListener('click', (e) => {
-  const view = e.target.closest('[data-people-view]');
-  if (view) {
-    peopleView = view.dataset.peopleView;
-    goTo('people');
-    return;
-  }
-
-  const person = e.target.closest('[data-open-person]');
-  if (person) {
-    clearFilters();
-    state.person = person.dataset.openPerson;
-    goTo('search');
-    void renderBrowser();
-  }
-});
-
-async function showMatches() {
-  main.innerHTML = `<p class="loading">${tr('Matching against the tree…')}</p>`;
-  matches.done = 0;
-  matches.after = null;
-
-  try {
-    await fetchMatches();
-  } catch (e) {
-    main.innerHTML = `${peopleSwitch()}<div class="review-end"><h1>${tr('Cannot match')}</h1>
-      <p class="search-summary">${tr('{0}. Connect the Gramps tree from Home.', esc(e.message))}</p></div>`;
-    return;
-  }
-  renderMatch();
-}
-
-/** Fetches the next batch. What was left for later is behind, and does not come back. */
-async function fetchMatches() {
-  const r = await fetchJson(
-    `/api/matches/queue?limit=25${matches.after === null ? '' : `&after=${matches.after}`}`,
-  );
-  matches.queue = r.results ?? [];
-  matches.idx = 0;
-  matches.chosen.clear();
-  matches.total = r.total ?? matches.queue.length;
-  matches.certain_count = r.certain_count ?? 0;
-  matches.reviewed = r.reviewed ?? 0;
-  if (matches.queue.length > 0) matches.after = matches.queue[matches.queue.length - 1].document;
-}
-
-function renderMatch() {
-  // An answer that arrives late must not paint over another screen.
-  if (state.section !== 'people' || peopleView !== 'queue') return;
-  paintMatch();
-  main.insertAdjacentHTML('afterbegin', peopleSwitch());
-}
-
-function paintMatch() {
-  const s = matches.queue[matches.idx];
-
-  if (!s) {
-    const remaining = matches.total > 0;
-
-    // Only reviewed records are offered here. With none reviewed, "nothing
-    // left" would read as if the work were done when it has not started.
-    if (!remaining && matches.done === 0) {
-      main.innerHTML = `
-        <div class="review-end">
-          <h1>${matches.reviewed ? tr('No matches in the tree') : tr('Nothing to match yet')}</h1>
-          <p class="search-summary">
-            ${
-              matches.reviewed
-                ? tr(
-                    `None of your {0} reviewed records matches a person in your Gramps
-                     tree by name and date, or they are already linked.`,
-                    formatNumber(matches.reviewed),
-                  )
-                : tr(`This screen proposes people from your Gramps tree for the records
-                     you have reviewed, and you have not reviewed any yet.`)
-            }
-            ${tr(`Review more records in <strong>Review</strong> and the ones the tree can
-                 identify will appear here.`)}
-          </p>
-          <button id="sug-go-review">${tr('Go to Review')}</button>
-        </div>`;
-      return;
-    }
-
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${remaining ? tr('End of the queue') : tr('Nothing left to identify')}</h1>
-        <p class="search-summary">
-          ${matches.done > 0 ? plural(matches.done, 'You have identified {0} person.', 'You have identified {0} people.') : ''}
-          ${remaining
-            ? tr('{0} still to identify.', formatNumber(matches.total))
-            : tr('As you review more records, the ones the tree can identify will appear here.')}
-        </p>
-        ${remaining ? `<button id="sug-next">${tr('Start again from the first')}</button>` : ''}
-      </div>`;
-    return;
-  }
-
-  const img = s.thumbnail
-    ? `<img src="/thumb/${esc(s.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((s.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
-
-  main.innerHTML = `
-    <div class="review">
-      <div class="rev-header">
-        <span class="rev-progreso">
-          ${tr('{0} to identify / {1} of this batch', formatNumber(matches.total), matches.idx + 1)}
-        </span>
-        ${matches.certain_count > 1 ? `<button id="sug-lote" class="rev-batch">${tr('Link the {0} certain ones', formatNumber(matches.certain_count))}</button>` : ''}
-        ${s.couple ? `<span class="rev-confidence">${tr('Both spouses match')}</span>` : ''}
-      </div>
-
-      <div class="rev-body">
-        <button class="rev-image" id="sug-open" title="${tr('Open in the viewer (V)')}">${img}</button>
-
-        <div class="rev-record">
-          <p class="rev-file">${esc(s.file)}</p>
-          <p class="rev-path">${esc(s.unit_title ?? '')}</p>
-
-          <dl class="rev-data">
-            <dt>${tr('Record type')}</dt><dd>${esc(RECORD_TYPES[s.record_type] ?? tr('not recognised'))}</dd>
-            <dt>${tr('Year')}</dt><dd>${readableYear(s.year)}</dd>
-            <dt>${tr('Role')}</dt><dd>${esc(roleLabel(s.role))}</dd>
-          </dl>
-
-          ${s.people.map((p, i) => personBlock(p, i)).join('')}
-
-          <div class="rev-actions">
-            <button id="sug-accept" class="rev-yes">${tr('Link')} <kbd>${tr('Enter')}</kbd></button>
-            <button id="sug-skip">${tr('Not now')} <kbd>→</kbd></button>
-          </div>
-          <p class="rev-help">
-            ${tr('What you link can be changed later, from the entry.')}
-          </p>
-        </div>
-      </div>
-    </div>`;
-}
-
-/** A spouse or the subject, with their candidates from the tree. */
-function personBlock(p, idx) {
-  if (p.candidates.length === 0) {
-    return `<div class="sug-person">
-      <p class="sug-read">${esc(p.name)}</p>
-      <p class="sug-empty">${tr('Not in the tree, or recorded under another spelling')}</p>
-    </div>`;
-  }
-
-  const key = String(idx);
-  if (!matches.chosen.has(key)) {
-    // An uncertain candidate comes unticked: if it did not, pressing Enter
-    // would be enough to accept an identification the matching itself does
-    // not support.
-    const first = p.candidates[0];
-    matches.chosen.set(key, first.certainty === 'uncertain' ? '' : first.gramps_id);
-  }
-  const chosen = matches.chosen.get(key);
-
-  const options = p.candidates
-    .map(
-      (c) => `
-      <label class="sug-option ${c.gramps_id === chosen ? 'elegida' : ''}">
-        <input type="radio" name="sug-${idx}" value="${esc(c.gramps_id)}"
-               data-person="${idx}" ${c.gramps_id === chosen ? 'checked' : ''}>
-        <span class="sug-name">${esc(c.name)}</span>
-        <span class="tag cert-${esc(c.certainty)}">${esc(tr(c.certainty))}</span>
-        <span class="sug-reason">${tr('{0} of {1}', esc(tr(c.event_type)), c.year)} · ${esc(explain(c.why))}</span>
-      </label>`,
-    )
-    .join('');
-
-  return `<div class="sug-person">
-    <p class="sug-read">${esc(p.name)}</p>
-    <div class="sug-options">${options}</div>
-    <label class="sug-none">
-      <input type="radio" name="sug-${idx}" value="" data-person="${idx}"
-             ${chosen === '' ? 'checked' : ''}>
-      ${tr('None of these')}
-    </label>
-  </div>`;
-}
-
-/** Saves the chosen links and moves on to the next document. */
-async function decideMatch(action) {
-  const s = matches.queue[matches.idx];
-  if (!s || matches.busy) return;
-
-  if (action === 'link') {
-    const links = [];
-    s.people.forEach((p, i) => {
-      const grampsId = matches.chosen.get(String(i));
-      if (!grampsId) return;
-      const c = p.candidates.find((x) => x.gramps_id === grampsId);
-      if (!c) return;
-      links.push({
-        document: s.document,
-        gramps_id: c.gramps_id,
-        name: c.name,
-        role: s.role,
-        certainty: c.certainty,
-      });
-    });
-
-    if (links.length > 0) {
-      matches.busy = true;
-      try {
-        const r = await fetch('/api/matches/accept', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ links }),
-        });
-        if (!r.ok) throw new Error(tr('not saved'));
-        matches.done += links.length;
-        matches.total = Math.max(0, matches.total - 1);
-      } catch {
-        return; // offline: do not advance, so the decision is not lost
-      } finally {
-        matches.busy = false;
-      }
-    }
-  }
-
-  matches.chosen.clear();
-  matches.idx++;
-  if (matches.idx >= matches.queue.length && matches.total > 0) {
-    matches.busy = true;
-    try {
-      await fetchMatches();
-    } catch {
-      /* offline: the end of this batch is shown */
-    } finally {
-      matches.busy = false;
-    }
-  }
-  renderMatch();
-}
-
-/**
- * Links in one stroke everything about which no doubt is possible.
- *
- * The server resolves it over the whole archive, not over the batch on
- * screen: pressing the button once per batch would be exactly the repetitive
- * work this screen exists to save.
- */
-async function acceptCertainMatches() {
-  if (matches.certain_count === 0) return;
-  if (
-    !confirm(
-      tr(
-        '{0} documents whose identification admits no doubt will be linked:\na unique name in the tree and a matching date.\n\nYou can undo any of them from its entry.',
-        formatNumber(matches.certain_count),
-      ),
-    )
-  ) {
-    return;
-  }
-
-  main.innerHTML = `<p class="loading">${tr('Linking…')}</p>`;
-  try {
-    const r = await fetch('/api/matches/accept-certain', { method: 'POST' });
-    if (!r.ok) throw new Error(tr('it could not be linked'));
-    matches.done += (await r.json()).saved ?? 0;
-  } catch {
-    /* it reloads either way: what was saved will show, what was not stays queued */
-  }
-  await showMatches();
-}
-
-document.addEventListener('change', (e) => {
-  const option = e.target.closest('[data-person]');
-  if (!option) return;
-  matches.chosen.set(option.dataset.person, option.value);
-  for (const l of document.querySelectorAll(`[name="sug-${option.dataset.person}"]`)) {
-    l.closest('.sug-option')?.classList.toggle('elegida', l.checked);
-  }
-});
-
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#sug-accept')) void decideMatch('link');
-  else if (e.target.closest('#sug-skip')) void decideMatch('skip');
-  else if (e.target.closest('#sug-next')) void showMatches();
-  else if (e.target.closest('#sug-go-review')) void goTo('review');
-  else if (e.target.closest('#sug-lote')) void acceptCertainMatches();
-  else if (e.target.closest('#sug-open')) {
-    const s = matches.queue[matches.idx];
-    if (s) void openDocument(s.document, -1);
-  }
-});
-
-// Matching shortcuts, only while that screen is in front.
-document.addEventListener('keydown', (e) => {
-  if (state.section !== 'people' || peopleView !== 'queue' || !viewer.hidden) return;
-  if (keyIsTaken(e) || e.repeat) return;
-  if (!main.querySelector('.review')) return; // the record is not on screen
-
-  switch (e.key) {
-    case 'Enter':
-      void decideMatch('link');
-      break;
-    case 'ArrowRight':
-      void decideMatch('skip');
-      break;
-    case 'v':
-    case 'V': {
-      const s = matches.queue[matches.idx];
-      if (s) void openDocument(s.document, -1);
-      break;
-    }
-    default:
-      return;
-  }
-  e.preventDefault();
-});
-
-/* ---------- Lagunas documentales ---------- */
-
-/**
- * Which facts in the tree have no document backing them up.
- *
- * This is the one screen that looks not at what is held but at what is
- * missing: it turns the archive into a work plan for the next visit.
- */
-async function showGaps() {
-  main.innerHTML = `<p class="loading">${tr('Crossing the tree with the archive…')}</p>`;
-
-  let r;
-  try {
-    r = await fetchJson('/api/gaps');
-  } catch {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${tr('The Gramps tree is needed')}</h1>
-        <p class="search-summary">
-          ${tr(`This screen crosses the facts in your tree with the documents you
-          hold. Connect it from <strong>Home</strong>.`)}
-        </p>
-      </div>`;
-    return;
-  }
-
-  if (r.total === 0) {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${tr('Nothing to cross yet')}</h1>
-        <p class="search-summary">
-          ${tr(`Link documents to people in the tree from each document's record,
-          and what is left to find will appear here.`)}
-        </p>
-      </div>`;
-    return;
-  }
-
-  const pct = r.total > 0 ? Math.round((r.covered / r.total) * 100) : 0;
-
-  main.innerHTML = `
-    <h1>${tr('What is left to find')}</h1>
-    <p class="search-summary">
-      ${tr(`Of {0} documentable facts in your tree, you have a record for
-      <strong>{1}</strong> ({2} %).
-      <strong>{3}</strong> are missing.`, formatNumber(r.total), formatNumber(r.covered), pct, formatNumber(r.gaps.length))}
-    </p>
-
-    <div class="coverage-bar" role="img"
-         aria-label="${tr('{0} per cent of the facts documented', pct)}">
-      <div class="bc-fill" style="width:${pct}%"></div>
-    </div>
-
-    <div class="figures" style="margin-top:1.2rem">
-      ${r.byType
-        .map(
-          (t) => `
-        <button class="figure" data-gap-type="${esc(t.type)}" aria-pressed="false"
-                title="${tr('List only these')}">
-          <div class="n">${formatNumber(t.n)}</div>
-          <div class="et">${tr('{0} with no document', esc(RECORD_TYPES[t.type] ?? t.type))}</div>
-        </button>`,
-        )
-        .join('')}
-    </div>
-
-    <div class="scheme-head" style="margin-top:2rem">
-      <h2>${tr('Still to find')}</h2>
-      <a id="gaps-csv" href="/api/gaps/csv" download>${tr('Download as CSV')}</a>
-    </div>
-    <p class="search-summary" style="margin-bottom:.8rem">
-      ${tr(`Facts from the last 25 years are not listed: archives apply
-      closure periods and those entries cannot be requested yet.`)}
-    </p>
-    <div id="lista-gaps"></div>`;
-
-  gaps.list = r.gaps;
-  gaps.type = null;
-  renderGaps();
-}
-
-/** What is missing, and the only kind of record being listed, if any. */
-const gaps = { list: [], type: null, places: [] };
-
-/**
- * The list, by place: a visit is to one archive. Each place is filled in on
- * being opened, because a whole tree can have thousands of rows.
- */
-function renderGaps() {
-  const places = new Map();
-  for (const g of gaps.list) {
-    if (gaps.type && g.expected_record !== gaps.type) continue;
-    const place = g.place ?? '';
-    if (!places.has(place)) places.set(place, []);
-    places.get(place).push(g);
-  }
-  // The places with the most to look for first; what has none, at the end.
-  gaps.places = [...places].sort(
-    ([a, x], [b, y]) => Number(a === '') - Number(b === '') || y.length - x.length || a.localeCompare(b),
-  );
-
-  document.getElementById('lista-gaps').innerHTML =
-    gaps.places
-      .map(
-        ([place, rows], i) => `
-      <details class="gap-place" data-gap-place="${i}"${gaps.places.length === 1 ? ' open' : ''}>
-        <summary>${esc(place || tr('No place given in the tree'))}
-          <span class="count">${formatNumber(rows.length)}</span></summary>
-        <div class="list"></div>
-      </details>`,
-      )
-      .join('') || `<p>${tr('Nothing is missing.')}</p>`;
-
-  document.getElementById('gaps-csv').href =
-    `/api/gaps/csv${gaps.type ? `?type=${encodeURIComponent(gaps.type)}` : ''}`;
-  for (const b of document.querySelectorAll('[data-gap-type]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.gapType === gaps.type));
-  }
-}
-
-// This event does not bubble: it has to be caught on its way down.
-document.addEventListener(
-  'toggle',
-  (e) => {
-    const place = e.target.closest?.('[data-gap-place]');
-    if (!place?.open) return;
-    const list = place.querySelector('.list');
-    if (!list.hasChildNodes()) {
-      list.innerHTML = gaps.places[place.dataset.gapPlace][1].map(gapRow).join('');
-    }
-  },
-  true,
-);
-
-function gapRow(l) {
-  return `
-    <div class="row row-laguna">
-      <div class="gap-record">${esc(RECORD_TYPES[l.expected_record] ?? l.expected_record)}</div>
-      <div>
-        <div class="gap-person">${esc(l.person)}</div>
-        <div class="path">
-          ${l.date ? esc(l.date) : tr('no date')}
-          ${l.citations > 0 ? ` · <span class="gap-citations">${plural(l.citations, '{0} citation in Gramps', '{0} citations in Gramps')}</span>` : ''}
-        </div>
-      </div>
-      <button data-search-gap="${esc(l.person)}" title="${tr('Search the archive')}">${tr('Search')}</button>
-    </div>`;
-}
-
-// Clicking a gap searches for that person in the archive: the document may
-// be indexed but not yet linked.
-document.addEventListener('click', (e) => {
-  const search = e.target.closest('[data-search-gap]');
-  if (search) {
-    clearFilters();
-    state.query = search.dataset.searchGap;
-    document.getElementById('q').value = state.query;
-    goTo('search');
-    return;
-  }
-
-  const byType = e.target.closest('[data-gap-type]');
-  if (byType) {
-    // A second click lists them all again.
-    gaps.type = gaps.type === byType.dataset.gapType ? null : byType.dataset.gapType;
-    renderGaps();
-  }
-});
-
 async function showDuplicates() {
   main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
   const groups = await fetchJson('/api/duplicates');
@@ -2597,6 +1099,13 @@ async function showDuplicates() {
       .join('')}`;
 }
 
+document.addEventListener('click', (e) => {
+  const view = e.target.closest('[data-places-view]');
+  if (!view) return;
+  state.placesView = view.dataset.placesView;
+  goTo('places');
+});
+
 /* ---------- Visor ---------- */
 
 /**
@@ -2614,7 +1123,7 @@ const viewerHistory = [];
  */
 let currentOpening = 0;
 
-async function openDocument(id, idx, options = {}) {
+export async function openDocument(id, idx, options = {}) {
   const opening = ++currentOpening;
 
   // Opening adds one step to the history, so that Back closes the viewer;
@@ -3162,7 +1671,7 @@ document.addEventListener('change', (e) => {
 });
 
 /** Switches the record between reading it and filling it in. */
-function setEditing(on) {
+export function setEditing(on) {
   const form = document.getElementById('record-write');
   if (!form) return;
   form.hidden = !on;
@@ -4258,7 +2767,7 @@ function applyFilters() {
  * The coordinates are stored as proportions (0..1), not pixels, so they stay
  * valid even if the zoom changes or the image is regenerated.
  */
-const crops = { active: false, list: [], docId: null, carga: 0 };
+const crops = { active: false, list: [], docId: null, carga: 0, shown: true };
 
 function toggleCropMode(on) {
   const quiere = on ?? !crops.active;
@@ -4267,6 +2776,24 @@ function toggleCropMode(on) {
   const button = document.getElementById('viewer-crop');
   button?.setAttribute('aria-pressed', String(quiere));
   document.getElementById('image-frame')?.classList.toggle('recortando', quiere);
+  // Marking while the marks are hidden would draw blind.
+  if (quiere) toggleMarks(true);
+}
+
+/** Shows or hides the rectangles over the folio, which hide the writing on a crowded one. */
+function toggleMarks(show) {
+  crops.shown = show ?? !crops.shown;
+  document.getElementById('viewer-marks')?.setAttribute('aria-pressed', String(crops.shown));
+  document.getElementById('image-frame')?.classList.toggle('marks-hidden', !crops.shown);
+}
+
+/** The button only makes sense when the document has marks. */
+function syncMarksButton() {
+  const button = document.getElementById('viewer-marks');
+  if (!button) return;
+  const n = crops.list.filter((a) => a.crop_x !== null).length;
+  button.hidden = n === 0;
+  button.textContent = n ? `${tr('Marks')} (${n})` : tr('Marks');
 }
 
 /** Fetches and draws the entries already marked in the document. */
@@ -4295,6 +2822,7 @@ async function loadCrops(docId) {
 function renderCrops() {
   const capa = document.getElementById('crop-layer');
   if (!capa) return;
+  syncMarksButton();
 
   capa.innerHTML = crops.list
     .filter((a) => a.crop_x !== null)
@@ -4501,7 +3029,7 @@ const ROLES = [
 ];
 
 /** How a role is called. */
-const roleLabel = (role) => ROLES.find(([v]) => v === role)?.[1] ?? role;
+export const roleLabel = (role) => ROLES.find(([v]) => v === role)?.[1] ?? role;
 
 const CERTAINTIES = [
   ['certain', tr('Certain')],
@@ -5219,8 +3747,8 @@ function urlFor(documentId) {
     for (const [name, field] of URL_FILTERS) if (state[field]) p.set(name, state[field]);
     if (state.page > 1) p.set('page', String(state.page));
   }
-  if (state.section === 'people' && peopleView === 'linked') p.set('view', 'linked');
-  if (state.section === 'places' && placesView !== 'places') p.set('view', placesView);
+  if (state.section === 'people' && state.peopleView === 'linked') p.set('view', 'linked');
+  if (state.section === 'places' && state.placesView !== 'places') p.set('view', state.placesView);
   if (documentId) p.set('doc', String(documentId));
   const query = p.toString();
   return `#/${state.section}${query ? `?${query}` : ''}`;
@@ -5251,8 +3779,8 @@ function applyUrl() {
       state[field] = p.get(name) ?? (field === 'query' ? '' : null);
     }
     document.getElementById('q').value = state.query;
-    peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
-    placesView = p.get('view') === 'provenances' ? 'provenances' : 'places';
+    state.peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
+    state.placesView = p.get('view') === 'provenances' ? 'provenances' : 'places';
     goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
     void renderBrowser();
   }
@@ -5265,7 +3793,7 @@ function applyUrl() {
 }
 window.addEventListener('popstate', applyUrl);
 
-function goTo(section, options = {}) {
+export function goTo(section, options = {}) {
   state.section = section;
   state.page = options.page ?? 1;
   if (!options.fromUrl) pushUrl();
@@ -5281,7 +3809,7 @@ function goTo(section, options = {}) {
     classification: showClassification,
     review: showReview,
     people: showPeople,
-    places: () => showPlaces(main, placesView, () => void renderBrowser()),
+    places: () => showPlaces(main, state.placesView, () => void renderBrowser()),
     gaps: showGaps,
     duplicates: showDuplicates,
   })[section]?.().catch((e) => {
@@ -5703,7 +4231,11 @@ document.getElementById('viewer-out').addEventListener('click', () => {
 });
 document.getElementById('viewer-fit').addEventListener('click', fitToWindow);
 document.getElementById('viewer-lens').addEventListener('click', readingMode);
+document.getElementById('sel-language').innerHTML = Object.entries(LANGUAGES)
+  .map(([l, name]) => `<option value="${l}" lang="${l}" ${l === language ? 'selected' : ''}>${name}</option>`)
+  .join('');
 document.getElementById('viewer-crop').addEventListener('click', () => toggleCropMode());
+document.getElementById('viewer-marks').addEventListener('click', () => toggleMarks());
 enableCropDrawing();
 
 /* ---------- Controls of the in-document search box ---------- */

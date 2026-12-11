@@ -121,6 +121,22 @@ archive becomes a work plan for the next visit.
 and an adaptive threshold (Sauvola) that works on archive photographs where
 half the page is in shadow and no single cut serves the whole folio.
 
+**Follows your folders as they change.** It watches the archive while it runs
+and picks up what you add within seconds; a full sweep every few hours catches
+the rest. Rename a file or move it between folders and it is recognised by its
+contents, keeping everything you wrote. The folder can be changed from the home
+screen, and the catalogue is backed up every day.
+
+**Catalogues many at once.** Tick several documents in the grid, from the
+mouse or the keyboard, and set their place in the scheme, provenance, date and
+the rest in one go. Tags are your own marks, and the search combines them with
+its other filters and looks inside the text of the documents as well as their
+names.
+
+**Shows what you hold.** TIFFs open in the viewer, and a PDF of hundreds of
+pages draws only the pages near the one you are on. Marriages appear on the
+card of each spouse beside the document.
+
 **Speaks English and Spanish.** It follows your browser, or the language you
 pick on the home screen. Another one is a file beside
 [src/web/lang/es.js](src/web/lang/es.js), named in `src/web/i18n.js`.
@@ -198,8 +214,9 @@ Everything has a working default.
 | `REGESTA_DB` | `data/regesta.db` | Database file |
 | `REGESTA_THUMBNAILS` | `data/thumbnails` | Generated thumbnails |
 | `REGESTA_WATCH` | `1` | Watch the folder; `0` disables it |
-| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them |
-| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Needed on network shares |
+| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them. The supplied `docker-compose.yml` sets `10`: Docker Desktop on Windows does not pass file notifications to the container, so a document copied in shows up at the next sweep (or at once with *Check for new documents*) |
+| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Only for network shares (SMB, NFS): on a local folder it only slows indexing down. Docker Desktop on Windows does not forward notifications either, but a shorter `REGESTA_SWEEP_MIN` costs far less than polling every 30 s |
+| `REGESTA_MAX_TEXT_MB` | `300` | Largest file, in MB, whose text is read. Each one is loaded whole into memory, so a larger one is skipped rather than risk the container running out of it |
 | `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
 | `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
 | `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep, in `backups/` next to the database; `0` turns them off |

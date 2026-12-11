@@ -56,9 +56,11 @@ services:
       REGESTA_DB: /data/regesta.db
       REGESTA_THUMBNAILS: /data/thumbnails
 
-      # A full sweep of the folder every 6 hours, on top of continuous watching.
-      # It picks up whatever the file system notifications may miss.
-      REGESTA_SWEEP_MIN: "360"
+      # A full sweep of the folder every 10 minutes, on top of continuous
+      # watching. It picks up whatever the file system notifications miss,
+      # which with Docker Desktop on Windows is everything copied in from
+      # outside. The default, without this line, is every 6 hours (360).
+      REGESTA_SWEEP_MIN: "10"
 
       # If you copy documents to the server from another machine and they do
       # not show up on their own, set this to "1": it polls the disk instead

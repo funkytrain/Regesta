@@ -678,7 +678,21 @@ ejecuta `docker exec regesta npm run index-text`.
 **No aparece un documento que acabo de copiar**
 Pulsa *Buscar documentos nuevos* en Inicio. Si sigue sin aparecer, es posible que los
 avisos del sistema no lleguen a través de la red: añade `REGESTA_POLLING: "1"`
-al `docker-compose.yml` y reinicia.
+al `docker-compose.yml` y reinicia. Hazlo solo si la carpeta está en un recurso
+de red (SMB, NFS). Si está en el mismo equipo, aunque Docker Desktop la monte
+desde Windows, los avisos funcionan y esa opción solo ralentiza el indexado:
+consulta al disco por cada archivo del archivo, y en uno grande, sobre un
+montaje lento, compite con el propio indexador. El repaso completo que se hace
+cada pocas horas recoge lo que se escape.
+
+**El contenedor se detiene solo, con código de salida 137**
+El sistema se quedó sin memoria (`docker inspect` muestra `OOMKilled: true`).
+Regesta lee el texto de un archivo cargándolo entero, así que uno de varios
+cientos de MB puede agotar la memoria de un contenedor pequeño. Los archivos de
+más de 300 MB se omiten y aparecen como no legibles; el límite se cambia con
+`REGESTA_MAX_TEXT_MB`, o dale más memoria al contenedor. Añade
+`restart: unless-stopped` al `docker-compose.yml` para que arranque de nuevo
+solo.
 
 **Los duplicados y las fichas por revisar no paran de crecer**
 Las versiones anteriores indexaban las copias de la carpeta `#snapshot` de

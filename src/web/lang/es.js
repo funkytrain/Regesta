@@ -25,7 +25,6 @@ export default {
   'Browser width': 'Ancho del explorador',
   'Show the browser (E)': 'Mostrar el explorador (E)',
   'Show the browser': 'Mostrar el explorador',
-  Language: 'Idioma',
 
   /* ---------- Palabras sueltas ---------- */
 
@@ -427,7 +426,7 @@ export default {
   'List only these': 'Ver solo estos',
   '{0} with no document': '{0} sin documento',
   'Still to find': 'Por encontrar',
-  'Download as CSV': 'Descargar como CSV',
+  'Download all as CSV': 'Descargar todo como CSV',
   'Facts from the last 25 years are not listed: archives apply closure periods and those entries cannot be requested yet.':
     'No se listan los hechos de los últimos 25 años: los archivos aplican plazos de reserva y esas partidas no se pueden pedir todavía.',
   'No place given in the tree': 'Sin lugar en el árbol',
@@ -515,6 +514,10 @@ export default {
   Adjust: 'Ajustes',
   'Mark an entry within the folio (M)': 'Marcar una partida dentro del folio (M)',
   'Mark entry': 'Marcar partida',
+  Marks: 'Marcas',
+  'Language / Idioma': 'Idioma / Language',
+  'Show or hide the marked entries': 'Mostrar u ocultar las partidas marcadas',
+  'Download this place as CSV': 'Descargar este lugar como CSV',
   'Find in the document (F)': 'Buscar en el documento (F)',
   Find: 'Buscar',
   'Close (Esc)': 'Cerrar (Esc)',

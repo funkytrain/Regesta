@@ -6,6 +6,7 @@
  * `npm run index-text` does the same by hand.
  */
 
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { DB } from '../server/db.js';
@@ -21,6 +22,17 @@ const EXTRACTABLE = ['.pdf', '.docx', '.txt', '.md', '.html', '.htm'];
  * start, so it is only tried once more when asked for by hand.
  */
 const INTERRUPTED = 'interrupted';
+
+/**
+ * Largest file whose text is read, in MB. Each one is loaded whole into memory
+ * (and PDF.js makes further copies), so a 1.7 GB scanned book used up the 2 GB
+ * of a container and the system killed the whole server. A file this large is
+ * practically always a scan, with no text layer to find anyway.
+ */
+function maxReadableBytes(): number {
+  const mb = Number(process.env.REGESTA_MAX_TEXT_MB);
+  return (Number.isFinite(mb) && mb > 0 ? mb : 300) * 1024 * 1024;
+}
 
 export interface PendingText {
   id: number;
@@ -96,6 +108,10 @@ export async function readText(
   });
 
   try {
+    const { size } = await stat(join(root, d.path));
+    if (size > maxReadableBytes()) {
+      throw new Error(`too large to read its text (${Math.round(size / 1024 / 1024)} MB)`);
+    }
     const r = await extractText(join(root, d.path), d.extension);
     if (cancelled()) return 'cancelled';
     inTransaction(db, () => {
