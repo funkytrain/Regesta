@@ -93,6 +93,35 @@ describe('GrampsReader · events de familia', () => {
     reader.close();
   });
 
+  test('the card of a person shows their marriage, with both spouses', () => {
+    const reader = new GrampsReader(path);
+    const shown = (handle: string) =>
+      reader.eventsOfPerson(handle).map(
+        (e) => `${e.date} ${e.type}: ${e.participants.map((p) => `${p.name} (${p.role})`).join(', ')}`,
+      );
+    const wedding = '1717 Marriage: Alonso Lorenzo Royo (Spouse), Cathalina de Beltran (Spouse)';
+    assert.deepEqual(shown('h-alonso'), ['1690 Baptism: Alonso Lorenzo Royo (Participant)', wedding]);
+    assert.deepEqual(shown('h-cathalina'), [wedding]);
+    reader.close();
+  });
+
+  test('an event listed by the person and by the family appears once', () => {
+    const copy = join(dir, 'both.db');
+    construir(copy);
+    const bd = new DatabaseSync(copy);
+    bd.prepare('UPDATE person SET json_data = ? WHERE handle = ?').run(
+      JSON.stringify({ event_ref_list: [{ ref: 'h-boda', role: { value: 6 } }] }),
+      'h-alonso',
+    );
+    bd.close();
+
+    const reader = new GrampsReader(copy);
+    const [wedding, ...others] = reader.eventsOfPerson('h-alonso');
+    assert.deepEqual(others, []);
+    assert.deepEqual(wedding!.participants.map((p) => p.role), ['Groom', 'Spouse']);
+    reader.close();
+  });
+
   test('a family with no recorded spouses does not break the walk', () => {
     const suelta = join(dir, 'suelta.db');
     construir(suelta);

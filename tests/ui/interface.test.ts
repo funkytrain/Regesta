@@ -27,7 +27,7 @@ describe('the interface', () => {
   // Nothing may fail behind the scenes, whatever is being tested.
   afterEach(() => assert.deepEqual(app.troubles(), []));
 
-  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'gaps', 'duplicates']) {
+  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates']) {
     test(`the ${screen} screen opens`, async () => {
       await go(`#/${screen}`);
       await page.waitForFunction(() => {

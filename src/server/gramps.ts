@@ -201,6 +201,13 @@ function readBlob(value: unknown): unknown {
   }
 }
 
+interface Links {
+  /** Handles of the events of each person, by the handle of the person. */
+  events: Map<string, Set<string>>;
+  /** Who appears in each event and in what role, by the handle of the event. */
+  participants: Map<string, GrampsEvent['participants']>;
+}
+
 export class GrampsReader {
   private db: DatabaseSync | null = null;
   /** Columns present in each table, so the reader adapts to the version. */
@@ -210,6 +217,9 @@ export class GrampsReader {
    * its content only changes when the copy is refreshed, so it is cached.
    */
   private eventCache: ReturnType<GrampsReader['computeEventsWithPerson']> | null = null;
+
+  /** Who takes part in what. Cached for the same reason. */
+  private links: Links | null = null;
 
   constructor(private readonly copyPath: string) {}
 
@@ -235,6 +245,7 @@ export class GrampsReader {
       // The copy may be a different one: anything computed over the
       // previous copy no longer holds.
       this.eventCache = null;
+      this.links = null;
       return true;
     } catch {
       this.db = null;
@@ -458,29 +469,79 @@ export class GrampsReader {
    *
    * This is what is shown beside the document: if this record is a given
    * person's baptism, see what Gramps says about that baptism and who else
-   * appears in it.
+   * appears in it. The undated ones go last.
    */
   eventsOfPerson(handle: string): GrampsEvent[] {
     if (!this.open() || !this.hasTable('event')) return [];
 
-    try {
-      // The person-event relation lives in the person blob.
-      const p = this.db!.prepare('SELECT json_data FROM person WHERE handle = ?').get(handle) as
-        | { json_data: unknown }
-        | undefined;
-      const obj = readBlob(p?.json_data) as { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
-      const refs = obj?.event_ref_list ?? [];
+    const events = [...(this.linksOf().events.get(handle) ?? [])]
+      .slice(0, 60)
+      .map((h) => this.event(h))
+      .filter((e): e is GrampsEvent => e !== null);
+    const order = (e: GrampsEvent): string => (/^\d{4}/.test(e.date ?? '') ? e.date! : '9999');
+    return events.sort((x, y) => (order(x) < order(y) ? -1 : order(x) > order(y) ? 1 : 0));
+  }
 
-      const events: GrampsEvent[] = [];
-      for (const ref of refs.slice(0, 40)) {
-        if (!ref?.ref) continue;
-        const e = this.event(ref.ref);
-        if (e) events.push(e);
+  private linksOf(): Links {
+    this.links ??= this.computeLinks();
+    return this.links;
+  }
+
+  /**
+   * Who takes part in what, in both directions. The tree has no table for it:
+   * each person lists their own events, and each family those of the couple --
+   * marriages above all, which no person mentions.
+   */
+  private computeLinks(): Links {
+    const links: Links = { events: new Map(), participants: new Map() };
+    const names = new Map<string, { gramps_id: string; name: string }>();
+
+    const add = (person: string, event: string, role: string): void => {
+      const who = names.get(person);
+      if (!who) return;
+      const theirs = links.events.get(person) ?? new Set();
+      links.events.set(person, theirs);
+      if (theirs.has(event)) return;
+      theirs.add(event);
+      const people = links.participants.get(event) ?? [];
+      links.participants.set(event, people);
+      people.push({ ...who, role });
+    };
+
+    try {
+      type Refs = { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
+
+      const rows = this.db!.prepare(
+        `SELECT handle, gramps_id, json_data${this.cols('person').has('given_name') ? ', given_name, surname' : ''}
+         FROM person`,
+      ).all() as Array<{
+        handle: string; gramps_id: string; json_data: unknown; given_name?: string; surname?: string;
+      }>;
+      for (const f of rows) {
+        names.set(f.handle, {
+          gramps_id: f.gramps_id,
+          name: [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id,
+        });
+        for (const r of (readBlob(f.json_data) as Refs)?.event_ref_list ?? []) {
+          if (r?.ref) add(f.handle, r.ref, roleName(r.role));
+        }
       }
-      return events;
+
+      if (!this.hasTable('family')) return links;
+      for (const f of this.db!.prepare('SELECT json_data FROM family').all() as Array<{ json_data: unknown }>) {
+        const o = readBlob(f.json_data) as
+          | (Refs & { father_handle?: string | null; mother_handle?: string | null })
+          | null;
+        for (const r of o?.event_ref_list ?? []) {
+          for (const spouse of [o?.father_handle, o?.mother_handle]) {
+            if (r?.ref && spouse) add(spouse, r.ref, 'Spouse');
+          }
+        }
+      }
     } catch {
-      return [];
+      /* whatever could be read is used */
     }
+    return links;
   }
 
   /** An event with all its context. */
@@ -506,47 +567,12 @@ export class GrampsReader {
         // The `place` column is more direct than digging through the blob.
         place: this.placeName((f.place ?? o?.place) as string | undefined),
         description: (o?.description as string) || null,
-        participants: this.participants(handle),
+        participants: (this.linksOf().participants.get(handle) ?? []).slice(0, 25),
         notes: this.notesOf(o?.note_list as string[] | undefined),
         citations: this.citationsOf(o?.citation_list as string[] | undefined),
       };
     } catch {
       return null;
-    }
-  }
-
-  /** Who appears in an event and in what role. */
-  private participants(eventHandle: string): Array<{ gramps_id: string; name: string; role: string }> {
-    if (!this.hasTable('person')) return [];
-
-    try {
-      // There is no join table: one has to look at which people reference
-      // the event. The walk is capped so large trees are not penalised.
-      const rows = this.db!.prepare(
-        `SELECT p.gramps_id, p.json_data${this.cols('person').has('given_name') ? ', p.given_name, p.surname' : ''}
-         FROM person p WHERE p.json_data LIKE ? LIMIT 25`,
-      ).all(`%${eventHandle}%`) as Array<{
-        gramps_id: string;
-        json_data: unknown;
-        given_name?: string;
-        surname?: string;
-      }>;
-
-      const out: Array<{ gramps_id: string; name: string; role: string }> = [];
-      for (const f of rows) {
-        const o = readBlob(f.json_data) as { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
-        const ref = o?.event_ref_list?.find((r) => r?.ref === eventHandle);
-        if (!ref) continue;
-
-        out.push({
-          gramps_id: f.gramps_id,
-          name: [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id,
-          role: roleName(ref.role),
-        });
-      }
-      return out;
-    } catch {
-      return [];
     }
   }
 
