@@ -20,6 +20,7 @@ import {
   renderPeople,
   renderTags,
   toggleBranch,
+  centuryName,
 } from './browser.js';
 
 const main = document.getElementById('main');
@@ -301,12 +302,20 @@ async function renderWatching() {
         ? `last change ${since(v.lastChange)}`
         : 'no changes since start-up';
 
+  // Until it is done, searching inside the documents does not find everything.
+  const text = v.text?.reading
+    ? `Reading the text of ${formatNumber(v.text.pending)} document${v.text.pending === 1 ? '' : 's'} so that it can be searched…`
+    : v.text?.unreadable
+      ? `The text of ${formatNumber(v.text.unreadable)} document${v.text.unreadable === 1 ? '' : 's'} could not be read: damaged files, or locked with a password.`
+      : '';
+
   slot.innerHTML = `
     <p class="watching ${v.sweeping ? 'working' : ''}">
       <span class="dot"></span>
       Watching the folder - ${esc(detail)}
       <button id="btn-sweep" ${v.sweeping ? 'disabled' : ''}>Check for new documents</button>
-    </p>`;
+    </p>
+    ${text ? `<p class="gramps-pista">${text}</p>` : ''}`;
 }
 
 /* ---------- Side browser ---------- */
@@ -327,14 +336,13 @@ function selectedTags() {
   return state.tag ? String(state.tag).split(',') : [];
 }
 
-/** Which branch of the browser is selected, so it can be highlighted. */
+/** Which branch of the tree on view is selected, so it can be highlighted. */
 function currentSelection() {
-  if (state.place) return { type: 'place', id: state.place };
-  if (state.person) return { type: 'person', id: state.person };
-  if (state.unit) return { type: 'unit', id: Number(state.unit) };
-  if (state.tag) return { type: 'tag', ids: selectedTags().map(Number) };
-  if (state.type) return { type: 'record', id: state.type, century: state.century ?? null };
-  return null;
+  if (arbolActivo === 'folders') return state.unit && { type: 'unit', id: Number(state.unit) };
+  if (arbolActivo === 'places') return state.place && { type: 'place', id: state.place };
+  if (arbolActivo === 'people') return state.person && { type: 'person', id: state.person };
+  if (arbolActivo === 'tags') return state.tag && { type: 'tag', ids: selectedTags().map(Number) };
+  return state.type && { type: 'record', id: state.type, century: state.century ?? null };
 }
 
 /**
@@ -397,13 +405,14 @@ function clearFilters() {
   state.query = '';
   state.type = null;
   state.unit = null;
-  state.unitTitle = '';
   state.tag = null;
   state.century = null;
   state.format = null;
   state.person = null;
   state.place = null;
   state.review = null;
+  state.from = null;
+  state.to = null;
   state.page = 1;
   document.getElementById('q').value = '';
 }
@@ -710,57 +719,117 @@ document.addEventListener('click', async (e) => {
   await renderGrampsStatus();
 });
 
+/** Identifies the latest search: an earlier one that arrives late is dropped. */
+let currentSearch = 0;
+
 async function showSearch() {
+  const mine = ++currentSearch;
+  // Changing a filter repaints the controls too: whoever is going through
+  // them with the keyboard stays where they were.
+  const focused = document.activeElement?.closest('.list-controls') ? document.activeElement.id : null;
   main.innerHTML = '<p class="loading">Searching…</p>';
 
   // 0 in the selector means 'all': a high cap is requested instead.
   const pedidos = state.perPage === 0 ? 50000 : state.perPage;
   const p = new URLSearchParams({ page: String(state.page), perPage: String(pedidos) });
-  if (state.query) p.set('q', state.query);
-  if (state.type) p.set('type', state.type);
-  if (state.unit) p.set('unit', state.unit);
-  if (state.format) p.set('format', state.format);
-  if (state.tag) p.set('tag', state.tag);
-  if (state.century) p.set('century', state.century);
-  if (state.review) p.set('review', '1');
-  if (state.person) p.set('person', state.person);
-  if (state.place) p.set('place', state.place);
+  for (const [name, field] of URL_FILTERS) if (state[field]) p.set(name, state[field]);
 
   const r = await fetchJson(`/api/search?${p}`);
+  if (mine !== currentSearch || state.section !== 'search') return;
   state.results = r.results;
 
   const pages = Math.max(1, Math.ceil(r.total / r.perPage));
-  const desc = state.query
-    ? `<strong>${formatNumber(r.total)}</strong> documents for "${esc(state.query)}"`
-    : state.type
-      ? `<strong>${formatNumber(r.total)}</strong> documents of type ${esc(RECORD_TYPES[state.type] ?? state.type)}`
-      : state.person
-        ? `<strong>${formatNumber(r.total)}</strong> documents linked to ${esc(state.unitTitle || 'this person')}`
-        : state.place
-          ? `<strong>${formatNumber(r.total)}</strong> documents from ${esc(state.place)}`
-          : state.unitTitle
-        ? `<strong>${formatNumber(r.total)}</strong> documents ${
-            state.tag ? 'tagged' : 'in'
-          } ${esc(state.unitTitle)}`
-        : state.format
-          ? `<strong>${formatNumber(r.total)}</strong> ${esc(
-              (FORMATS.find(([v]) => v === state.format) ?? ['', ''])[1].toLowerCase(),
-            )}`
-          : `<strong>${formatNumber(r.total)}</strong> documents`;
+  const filters = activeFilters(r.names);
 
   main.innerHTML = `
     <div class="results-bar">
-      <p class="search-summary">${desc}</p>
+      <p class="search-summary"><strong>${formatNumber(r.total)}</strong> document${r.total === 1 ? '' : 's'}</p>
       <div class="list-controls">
+        ${typeFilter()}
         ${formatFilter()}
+        ${yearsFilter()}
         ${perPageSelector()}
       </div>
     </div>
-    <div class="grid">${r.results.map(card).join('') || '<p>Nothing found.</p>'}</div>
+    ${filterChips(filters)}
+    <div class="grid">${
+      r.results.map(card).join('') ||
+      `<p>Nothing found${filters.length > 1 ? ' that fits all the filters' : ''}.</p>`
+    }</div>
     ${pagination(r.page, pages)}
   `;
+  if (focused) document.getElementById(focused)?.focus();
   watchPdfThumbnails();
 }
+
+/** What the list is being filtered by, as [field, text] or [field, text, tag]. */
+function activeFilters(names) {
+  const years =
+    state.from && state.to
+      ? `${state.from}–${state.to}`
+      : state.from
+        ? `from ${state.from}`
+        : state.to
+          ? `until ${state.to}`
+          : null;
+
+  return [
+    ['query', state.query ? `“${state.query.replace(/^"|"$/g, '')}”` : null],
+    ['type', state.type && (RECORD_TYPES[state.type] ?? state.type)],
+    ['century', state.century && centuryName(state.century)],
+    ['years', years],
+    ['unit', state.unit && (names.unit ?? 'a folder that no longer exists')],
+    ['place', state.place],
+    ['person', state.person && (names.person ?? 'a person who no longer exists')],
+    ...names.tags.map((t) => ['tag', t.name ?? 'a deleted tag', t.id]),
+    ['format', state.format && (FORMATS.find(([v]) => v === state.format)?.[1] ?? state.format)],
+    ['review', state.review ? 'to review' : null],
+  ].filter(([, text]) => text);
+}
+
+/** The filters in use, each of them a button that takes it away. */
+function filterChips(filters) {
+  if (filters.length === 0) return '';
+  const chips = filters.map(
+    ([field, text, tag]) =>
+      `<button class="filter-chip" data-drop-filter="${field}"${tag ? ` data-tag="${esc(tag)}"` : ''}
+               title="Remove this filter">${esc(text)} <span aria-hidden="true">✕</span></button>`,
+  );
+  if (filters.length > 1) {
+    chips.push('<button class="filter-clear" data-drop-filter="all">Clear all</button>');
+  }
+  return `<div class="filter-chips">${chips.join('')}</div>`;
+}
+
+/**
+ * Changes some filters and lists what is left. Those already in use are kept,
+ * so that the list is narrowed down step by step; but only while looking at
+ * it: from any other screen they are out of sight, and it starts afresh.
+ */
+function filterBy(changes) {
+  if (state.section !== 'search') clearFilters();
+  Object.assign(state, changes);
+  document.getElementById('q').value = state.query;
+  goTo('search');
+  void renderBrowser();
+}
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-drop-filter]');
+  if (!chip) return;
+  const field = chip.dataset.dropFilter;
+  if (field === 'all') {
+    clearFilters();
+    filterBy({});
+  } else if (field === 'tag') {
+    const left = selectedTags().filter((id) => id !== chip.dataset.tag);
+    filterBy({ tag: left.join(',') || null });
+  } else if (field === 'years') {
+    filterBy({ from: null, to: null });
+  } else {
+    filterBy({ [field]: field === 'query' ? '' : null });
+  }
+});
 
 const FORMATS = [
   ['', 'All formats'],
@@ -770,6 +839,31 @@ const FORMATS = [
   ['html', 'Web pages'],
   ['document', 'Word'],
 ];
+
+/** Record-type filter. The side browser has it too, with how many of each. */
+function typeFilter() {
+  const options = [['', 'All record types'], ...Object.entries(RECORD_TYPES)].map(
+    ([v, tag]) =>
+      `<option value="${v}"${v === (state.type ?? '') ? ' selected' : ''}>${tag}</option>`,
+  ).join('');
+
+  return `
+    <label class="per-page">
+      <select id="sel-type" aria-label="Record type">${options}</select>
+    </label>`;
+}
+
+function yearsFilter() {
+  const field = (id, value, label) =>
+    `<input id="${id}" value="${esc(value ?? '')}" placeholder="year" aria-label="${label}"
+            inputmode="numeric" maxlength="4" autocomplete="off">`;
+  return `
+    <span class="per-page years-filter">
+      ${field('year-from', state.from, 'From the year')}
+      <span>–</span>
+      ${field('year-to', state.to, 'Until the year')}
+    </span>`;
+}
 
 /** File-format filter, separate from the record-type filter. */
 function formatFilter() {
@@ -1057,6 +1151,19 @@ const NIVELES = [
 
 const levelName = (n) => (NIVELES.find(([v]) => v === n) ?? [n, n])[1];
 
+/** The units of the scheme as options of a drop-down list, indented by depth. */
+function unitOptions(nodes, chosen) {
+  const under = (parent, depth) =>
+    nodes
+      .filter((n) => (n.parent_id ?? null) === parent)
+      .map(
+        (n) =>
+          `<option value="${n.id}"${String(n.id) === String(chosen) ? ' selected' : ''}>${'\u2003'.repeat(depth)}${esc(n.title)}</option>${under(n.id, depth + 1)}`,
+      )
+      .join('');
+  return under(null, 0);
+}
+
 /** What the scheme has open and selected, across repaints. */
 const scheme = { nodes: [], expanded: new Set(), chosen: null };
 
@@ -1077,7 +1184,9 @@ async function showClassification() {
     </div>
     <p class="search-summary">
       Seeded from your folders, but yours from here on: create the
-      fonds and series your archive really has, and hang the documents off them.
+      fonds and series your archive really has, and hang the documents off them:
+      tick them in any list, press <strong>Edit selected</strong> and choose their
+      place in the scheme.
     </p>
     <div class="scheme-two">
       <div class="scheme-tree" id="scheme-tree"></div>
@@ -1406,10 +1515,8 @@ document.addEventListener('click', async (e) => {
   const verDocs = e.target.closest('[data-view-unit-docs]');
   if (verDocs) {
     const id = Number(verDocs.dataset.viewUnitDocs);
-    const n = scheme.nodes.find((x) => x.id === id);
     clearFilters();
     state.unit = String(id);
-    state.unitTitle = n?.title ?? '';
     goTo('search');
     void renderBrowser();
     return;
@@ -1963,7 +2070,6 @@ document.addEventListener('click', (e) => {
   if (person) {
     clearFilters();
     state.person = person.dataset.openPerson;
-    state.unitTitle = person.dataset.name;
     goTo('search');
     void renderBrowser();
   }
@@ -2307,7 +2413,7 @@ async function showGaps() {
     <p class="search-summary">
       Of ${formatNumber(r.total)} documentable facts in your tree, you have a record for
       <strong>${formatNumber(r.covered)}</strong> (${pct} %).
-      <strong>${formatNumber(r.gaps.length)}</strong>${r.truncated ? ' or more' : ''} are missing.
+      <strong>${formatNumber(r.gaps.length)}</strong> are missing.
     </p>
 
     <div class="coverage-bar" role="img"
@@ -2319,7 +2425,8 @@ async function showGaps() {
       ${r.byType
         .map(
           (t) => `
-        <button class="figure" data-gap-type="${esc(t.type)}">
+        <button class="figure" data-gap-type="${esc(t.type)}" aria-pressed="false"
+                title="List only these">
           <div class="n">${formatNumber(t.n)}</div>
           <div class="et">${esc(RECORD_TYPES[t.type] ?? t.type)} with no document</div>
         </button>`,
@@ -2327,22 +2434,73 @@ async function showGaps() {
         .join('')}
     </div>
 
-    <h2 style="margin-top:2rem">Still to find</h2>
+    <div class="scheme-head" style="margin-top:2rem">
+      <h2>Still to find</h2>
+      <a id="gaps-csv" href="/api/gaps/csv" download>Download as CSV</a>
+    </div>
     <p class="search-summary" style="margin-bottom:.8rem">
       Facts from the last 25 years are not listed: archives apply
       closure periods and those entries cannot be requested yet.
     </p>
-    <div class="list" id="lista-gaps">
-      ${r.gaps.slice(0, 200).map(gapRow).join('')}
-    </div>
-    ${
-      r.gaps.length > 200
-        ? `<p class="search-summary" style="margin-top:1rem">
-             Showing the 200 most recent of ${formatNumber(r.gaps.length)}.
-           </p>`
-        : ''
-    }`;
+    <div id="lista-gaps"></div>`;
+
+  gaps.list = r.gaps;
+  gaps.type = null;
+  renderGaps();
 }
+
+/** What is missing, and the only kind of record being listed, if any. */
+const gaps = { list: [], type: null, places: [] };
+
+/**
+ * The list, by place: a visit is to one archive. Each place is filled in on
+ * being opened, because a whole tree can have thousands of rows.
+ */
+function renderGaps() {
+  const places = new Map();
+  for (const g of gaps.list) {
+    if (gaps.type && g.expected_record !== gaps.type) continue;
+    const place = g.place ?? '';
+    if (!places.has(place)) places.set(place, []);
+    places.get(place).push(g);
+  }
+  // The places with the most to look for first; what has none, at the end.
+  gaps.places = [...places].sort(
+    ([a, x], [b, y]) => Number(a === '') - Number(b === '') || y.length - x.length || a.localeCompare(b),
+  );
+
+  document.getElementById('lista-gaps').innerHTML =
+    gaps.places
+      .map(
+        ([place, rows], i) => `
+      <details class="gap-place" data-gap-place="${i}"${gaps.places.length === 1 ? ' open' : ''}>
+        <summary>${esc(place || 'No place given in the tree')}
+          <span class="count">${formatNumber(rows.length)}</span></summary>
+        <div class="list"></div>
+      </details>`,
+      )
+      .join('') || '<p>Nothing is missing.</p>';
+
+  document.getElementById('gaps-csv').href =
+    `/api/gaps/csv${gaps.type ? `?type=${encodeURIComponent(gaps.type)}` : ''}`;
+  for (const b of document.querySelectorAll('[data-gap-type]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.gapType === gaps.type));
+  }
+}
+
+// This event does not bubble: it has to be caught on its way down.
+document.addEventListener(
+  'toggle',
+  (e) => {
+    const place = e.target.closest?.('[data-gap-place]');
+    if (!place?.open) return;
+    const list = place.querySelector('.list');
+    if (!list.hasChildNodes()) {
+      list.innerHTML = gaps.places[place.dataset.gapPlace][1].map(gapRow).join('');
+    }
+  },
+  true,
+);
 
 function gapRow(l) {
   return `
@@ -2352,7 +2510,6 @@ function gapRow(l) {
         <div class="gap-person">${esc(l.person)}</div>
         <div class="path">
           ${l.date ? esc(l.date) : 'no date'}
-          ${l.place ? ` · ${esc(l.place)}` : ''}
           ${l.citations > 0 ? ` · <span class="gap-citations">${l.citations} citation(s) in Gramps</span>` : ''}
         </div>
       </div>
@@ -2374,12 +2531,9 @@ document.addEventListener('click', (e) => {
 
   const byType = e.target.closest('[data-gap-type]');
   if (byType) {
-    const lines = document.querySelectorAll('.row-laguna');
-    const buscado = RECORD_TYPES[byType.dataset.gapType] ?? byType.dataset.gapType;
-    for (const f of lines) {
-      const recordType = f.querySelector('.gap-record')?.textContent.trim();
-      f.hidden = recordType !== buscado;
-    }
+    // A second click lists them all again.
+    gaps.type = gaps.type === byType.dataset.gapType ? null : byType.dataset.gapType;
+    renderGaps();
   }
 });
 
@@ -2500,9 +2654,32 @@ async function openDocument(id, idx, options = {}) {
     docFinder.family !== 'image' &&
     docFinder.family !== 'other'
   ) {
-    const term = state.query.replace(/^"|"$/g, '');
-    openDocFinder(term);
+    const result = state.results.find((r) => r.id === d.id);
+    for (const term of [...matchedIn(result?.snippet), state.query.replaceAll('"', '')]) {
+      await openDocFinder(term);
+      if (opening !== currentOpening || docFinder.marks.length > 0) break;
+    }
   }
+}
+
+/**
+ * What the document says where it matched the search, to find it in there: it
+ * may not be what was typed, but another spelling ('Ysabel') or with words in
+ * between ('María Antonia García'). First the whole passage and, should it be
+ * split in two in the document, its first word.
+ */
+function matchedIn(snippet) {
+  const marks = [...(snippet ?? '').matchAll(/\[[^\]]*\]/g)];
+  if (marks.length === 0) return [];
+
+  // The passage is the shortest stretch with as many matches as words.
+  const words = state.query.split(/\s+/).filter((w) => w && w !== 'AND').length;
+  const n = Math.min(words, marks.length);
+  const stretches = marks
+    .slice(0, marks.length - n + 1)
+    .map((m, i) => snippet.slice(m.index, marks[i + n - 1].index + marks[i + n - 1][0].length))
+    .sort((a, b) => a.length - b.length);
+  return [...new Set([stretches[0], marks[0][0]].map((t) => t.replace(/[[\]]/g, '')))];
 }
 
 /** What is known about the document right now: described, or read from its name. */
@@ -2727,6 +2904,10 @@ function descriptionForm(d) {
         <span>Provenance</span>
         <select id="des-provenance" data-procedencia="${d.id}"></select>
       </div>
+      <label class="field">
+        <span>Place in the scheme</span>
+        <select id="des-unit" data-unit-of="${d.id}" data-unit="${d.unit_id ?? ''}"></select>
+      </label>
 
       ${area('notes', 'Notes', v.notes, 2)}
     </form>`;
@@ -2972,8 +3153,51 @@ function setEditing(on) {
   document.getElementById('record-read').hidden = on;
   document.getElementById('record-edit').textContent = on ? 'Done' : 'Edit';
   visorFicha.classList.toggle('editing', on);
-  if (on) void loadProvenances();
+  if (on) {
+    void loadProvenances();
+    void loadUnits();
+  }
 }
+
+/** Fills in the list of places of the scheme where the document can hang. */
+async function loadUnits() {
+  const sel = document.getElementById('des-unit');
+  if (!sel) return;
+  try {
+    const nodes = await fetchJson('/api/classification');
+    sel.innerHTML = `<option value="">— not in the scheme —</option>${unitOptions(nodes, sel.dataset.unit)}`;
+  } catch {
+    sel.innerHTML = '<option value="">The scheme could not be loaded</option>';
+    sel.disabled = true;
+  }
+}
+
+document.addEventListener('change', async (e) => {
+  const sel = e.target.closest('[data-unit-of]');
+  if (!sel) return;
+  const docId = Number(sel.dataset.unitOf);
+  const notice = document.getElementById('form-status');
+  try {
+    const r = await fetch('/api/classification/assign', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ documents: [docId], unit: sel.value ? Number(sel.value) : null }),
+    });
+    if (!r.ok) throw new Error('not saved');
+    sel.dataset.unit = sel.value;
+    if (notice) {
+      notice.textContent = 'Saved';
+      notice.className = 'form-status ok';
+    }
+    void refreshAfterSave(docId);
+  } catch {
+    sel.value = sel.dataset.unit;
+    if (notice) {
+      notice.textContent = 'Could not save';
+      notice.className = 'form-status error';
+    }
+  }
+});
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('#record-edit')) setEditing(!visorFicha.classList.contains('editing'));
@@ -3924,7 +4148,7 @@ const panelBuscador = document.getElementById('doc-finder');
 const campoBuscador = document.getElementById('df-term');
 const cuentaBuscador = document.getElementById('df-count');
 
-function openDocFinder(term) {
+async function openDocFinder(term) {
   // An image has no text to search.
   if (docFinder.family === 'image' || docFinder.family === 'other') return;
 
@@ -3932,7 +4156,7 @@ function openDocFinder(term) {
   if (term !== undefined) campoBuscador.value = term;
   campoBuscador.focus();
   campoBuscador.select();
-  if (campoBuscador.value) void findInDocument(campoBuscador.value);
+  if (campoBuscador.value) await findInDocument(campoBuscador.value);
 }
 
 function closeDocFinder() {
@@ -5151,7 +5375,7 @@ const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'gaps'
 const URL_FILTERS = [
   ['q', 'query'], ['type', 'type'], ['century', 'century'], ['unit', 'unit'],
   ['tag', 'tag'], ['format', 'format'], ['person', 'person'], ['place', 'place'],
-  ['label', 'unitTitle'],
+  ['from', 'from'], ['to', 'to'], ['review', 'review'],
 ];
 
 function urlFor(documentId) {
@@ -5180,6 +5404,7 @@ function applyUrl() {
   const section = SECTIONS.includes(path) ? path : 'home';
   const documentId = Number(p.get('doc')) || null;
   p.delete('doc');
+  p.delete('label'); // in addresses saved from earlier versions
   const wanted = `#/${section}${p.toString() ? `?${p}` : ''}`;
 
   // Closing the viewer with Back leaves the list as it was, scroll and all.
@@ -5187,7 +5412,7 @@ function applyUrl() {
     painted = true;
     clearFilters();
     for (const [name, field] of URL_FILTERS) {
-      state[field] = p.get(name) ?? (field === 'query' || field === 'unitTitle' ? '' : null);
+      state[field] = p.get(name) ?? (field === 'query' ? '' : null);
     }
     document.getElementById('q').value = state.query;
     peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
@@ -5301,6 +5526,9 @@ for (const tab of document.querySelectorAll('.br-tabs button')) {
   });
 }
 
+/** Whether the list on screen is already filtered by that. */
+const isChosen = (field, value) => state.section === 'search' && state[field] === value;
+
 brBody.addEventListener('click', (e) => {
   // The arrow opens and closes the branch without changing the search.
   const arrow = e.target.closest('.arrow');
@@ -5314,22 +5542,18 @@ brBody.addEventListener('click', (e) => {
 
   const folder = e.target.closest('[data-unit-exp]');
   if (folder) {
-    clearFilters();
-    state.unit = folder.dataset.unitExp;
-    state.unitTitle = folder.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    // Clicking the branch already chosen lets go of it. The same below.
+    const id = folder.dataset.unitExp;
+    filterBy({ unit: isChosen('unit', id) ? null : id });
     return;
   }
 
   const recordType = e.target.closest('[data-record-exp]');
   if (recordType) {
-    clearFilters();
-    state.type = recordType.dataset.recordExp;
-    state.century = recordType.dataset.century ?? null;
-    state.unitTitle = recordType.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    const type = recordType.dataset.recordExp;
+    const century = recordType.dataset.century ?? null;
+    const chosen = isChosen('type', type) && (state.century ?? null) === century;
+    filterBy(chosen ? { type: null, century: null } : { type, century });
     return;
   }
 
@@ -5351,10 +5575,11 @@ brBody.addEventListener('click', (e) => {
     void (async () => {
       try {
         await fetch(`/api/tags/${remove.dataset.removeTag}`, { method: 'DELETE' });
-        // If it was being filtered by it, return to the full view.
+        // If the list was being filtered by it, it no longer is.
         if (selectedTags().includes(remove.dataset.removeTag)) {
-          clearFilters();
-          goTo('search');
+          const left = selectedTags().filter((id) => id !== remove.dataset.removeTag);
+          state.tag = left.join(',') || null;
+          if (state.section === 'search') goTo('search');
         }
         await renderBrowser();
       } catch {
@@ -5366,20 +5591,15 @@ brBody.addEventListener('click', (e) => {
 
   const place = e.target.closest('[data-place-exp]');
   if (place) {
-    clearFilters();
-    state.place = place.dataset.placeExp;
-    goTo('search');
-    void renderBrowser();
+    const name = place.dataset.placeExp;
+    filterBy({ place: isChosen('place', name) ? null : name });
     return;
   }
 
   const personNode = e.target.closest('[data-person-exp]');
   if (personNode) {
-    clearFilters();
-    state.person = personNode.dataset.personExp;
-    state.unitTitle = personNode.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    const id = personNode.dataset.personExp;
+    filterBy({ person: isChosen('person', id) ? null : id });
     return;
   }
 
@@ -5388,21 +5608,12 @@ brBody.addEventListener('click', (e) => {
   const toggle = e.target.closest('[data-tag-toggle]');
   const tag = toggle ?? e.target.closest('[data-tag-exp]');
   if (tag) {
-    let ids = [tag.dataset.tagExp];
-    if (toggle) {
-      const id = toggle.dataset.tagToggle;
-      const chosen = selectedTags();
-      ids = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
-    }
-    const names = ids.map(
-      (id) => brBody.querySelector(`[data-tag-exp="${CSS.escape(id)}"]`)?.dataset.title ?? '',
-    );
-
-    clearFilters();
-    state.tag = ids.join(',') || null;
-    state.unitTitle = names.join(' + ');
-    goTo('search');
-    void renderBrowser();
+    const id = toggle ? toggle.dataset.tagToggle : tag.dataset.tagExp;
+    const chosen = state.section === 'search' ? selectedTags() : [];
+    let ids;
+    if (toggle) ids = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
+    else ids = chosen.length === 1 && chosen[0] === id ? [] : [id];
+    filterBy({ tag: ids.join(',') || null });
   }
 });
 
@@ -5609,7 +5820,16 @@ document.addEventListener('change', (e) => {
     state.perPage = Number(e.target.value);
     writePreference('regesta.perPage', state.perPage);
   } else if (e.target.id === 'sel-formato') {
-    state.format = e.target.value || null;
+    filterBy({ format: e.target.value || null });
+    return;
+  } else if (e.target.id === 'sel-type') {
+    filterBy({ type: e.target.value || null });
+    return;
+  } else if (e.target.id === 'year-from' || e.target.id === 'year-to') {
+    const year = /^\d{3,4}$/.test(e.target.value.trim()) ? e.target.value.trim() : null;
+    // Leaving a field with Tab, this comes before the next one gets the focus.
+    setTimeout(() => filterBy({ [e.target.id === 'year-from' ? 'from' : 'to']: year }));
+    return;
   } else {
     return;
   }
@@ -5996,14 +6216,18 @@ async function openBatchPanel() {
 
   let info;
   let tags;
+  let units;
+  let provenances;
   try {
-    [info, tags] = await Promise.all([
+    [info, tags, units, provenances] = await Promise.all([
       fetchJson('/api/batch/state', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ documents: ids }),
       }),
       fetchJson('/api/tags'),
+      fetchJson('/api/classification'),
+      fetchJson('/api/provenances'),
     ]);
   } catch {
     overlay.querySelector('.batch-card').innerHTML =
@@ -6033,6 +6257,15 @@ async function openBatchPanel() {
              ${mixed(f) ? 'placeholder="<multiple values>" data-mixed="1"' : ''} ${extra}>
     </label>`;
 
+  const listField = (f, label, options) => `
+    <label class="field">
+      <span>${label}</span>
+      <select data-batch-field="${f}" data-initial="${mixed(f) ? '__keep' : value(f)}">
+        ${mixed(f) ? '<option value="__keep" selected>&lt;multiple values&gt;</option>' : ''}
+        ${options}
+      </select>
+    </label>`;
+
   overlay.querySelector('.batch-card').innerHTML = `
     <div class="batch-head">
       <h2>Edit ${formatNumber(info.count)} documents</h2>
@@ -6041,20 +6274,33 @@ async function openBatchPanel() {
     <p class="gramps-none">Only what you change is written. Everything else keeps
       each document's own values.</p>
 
-    <label class="field">
-      <span>Record type</span>
-      <select data-batch-field="record_type" data-initial="${mixed('record_type') ? '__keep' : value('record_type')}">
-        ${mixed('record_type') ? '<option value="__keep" selected>&lt;multiple values&gt;</option>' : ''}
-        ${SELECTABLE_RECORD_TYPES.map(
-          ([v, t]) =>
-            `<option value="${v}"${!mixed('record_type') && v === value('record_type') ? ' selected' : ''}>${t}</option>`,
-        ).join('')}
-      </select>
-    </label>
+    ${listField(
+      'record_type',
+      'Record type',
+      SELECTABLE_RECORD_TYPES.map(
+        ([v, t]) =>
+          `<option value="${v}"${!mixed('record_type') && v === value('record_type') ? ' selected' : ''}>${t}</option>`,
+      ).join(''),
+    )}
     ${textField('place', 'Place', 'list="batch-places"')}
     <datalist id="batch-places"></datalist>
     ${textField('date', 'Date')}
     ${textField('end_date', 'End date')}
+    ${listField(
+      'unit_id',
+      'Place in the scheme',
+      `<option value="">— not in the scheme —</option>${unitOptions(units, mixed('unit_id') ? null : value('unit_id'))}`,
+    )}
+    ${listField(
+      'provenance_id',
+      'Provenance',
+      `<option value="">— not given —</option>${provenances
+        .map(
+          (p) =>
+            `<option value="${p.id}"${!mixed('provenance_id') && String(p.id) === String(value('provenance_id')) ? ' selected' : ''}>${esc(p.name)}</option>`,
+        )
+        .join('')}<option value="__new">+ New provenance…</option>`,
+    )}
 
     <div class="field">
       <span>Tags</span>
@@ -6103,10 +6349,34 @@ document.addEventListener('input', (e) => {
     }
   }, 150);
 });
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const field = e.target.closest?.('#batch-panel select[data-batch-field]');
+  if (field?.value === '__new') await createBatchProvenance(field);
   if (field) field.dataset.dirty = field.value === field.dataset.initial ? '' : '1';
 });
+
+/** Creates a provenance from the panel and leaves it chosen. */
+async function createBatchProvenance(field) {
+  field.value = field.dataset.initial;
+  const name = prompt(
+    'Name of the provenance\n\nFor example: "Diocesan Archive, visit July 2024"',
+  )?.trim();
+  if (!name) return;
+  try {
+    const { id } = await fetchJson('/api/provenances', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    field.querySelector('[value="__new"]').before(new Option(name, String(id)));
+    field.value = String(id);
+  } catch {
+    const status = document.getElementById('batch-status');
+    if (!status) return;
+    status.textContent = 'Could not create the provenance.';
+    status.className = 'form-status error';
+  }
+}
 
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-batch-close]') || e.target.id === 'batch-panel') {
@@ -6186,7 +6456,20 @@ document.addEventListener('click', async (e) => {
       }).then((r) => {
         if (!r.ok) throw new Error('not saved');
       });
-    if (Object.keys(fields).length) await post('/api/batch/describe', { documents: ids, fields });
+    // Where each one is kept is not part of its description.
+    const { unit_id: unit, provenance_id: provenance, ...described } = fields;
+    if (Object.keys(described).length) {
+      await post('/api/batch/describe', { documents: ids, fields: described });
+    }
+    if (unit !== undefined) {
+      await post('/api/classification/assign', { documents: ids, unit: unit && Number(unit) });
+    }
+    if (provenance !== undefined) {
+      await post('/api/provenances/assign', {
+        documents: ids,
+        provenance: provenance && Number(provenance),
+      });
+    }
     for (const [tag, apply] of tagChanges) await post('/api/tag', { documents: ids, tag, apply });
   } catch {
     e.target.disabled = false;

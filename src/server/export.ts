@@ -398,3 +398,42 @@ export function safeFileName(path: string): string {
     .replace(/[<>:"|?* -]/g, '_')
     .slice(0, 180);
 }
+
+/**
+ * What is missing, as a list to take to the archives: by place, and within
+ * each one by kind of record and from oldest to newest, which is how the
+ * registers are on the shelf.
+ */
+export function gapsCsv(
+  gaps: Array<{
+    expected_record: string;
+    person: string;
+    person_id: string;
+    type: string;
+    date: string | null;
+    year: number | null;
+    place: string | null;
+    event_id: string;
+    citations: number;
+  }>,
+): string {
+  const sorted = [...gaps].sort(
+    (a, b) =>
+      Number(!a.place) - Number(!b.place) || // the ones with no place go last
+      (a.place ?? '').localeCompare(b.place ?? '') ||
+      a.expected_record.localeCompare(b.expected_record) ||
+      (a.year ?? 0) - (b.year ?? 0) ||
+      a.person.localeCompare(b.person),
+  );
+
+  return toCsv(
+    [
+      'Place', 'Record to find', 'Year', 'Date', 'Person', 'Gramps id',
+      'Fact in the tree', 'Event id', 'Citations in Gramps',
+    ],
+    sorted.map((g) => [
+      g.place, g.expected_record, g.year, g.date, g.person, g.person_id, g.type, g.event_id,
+      g.citations,
+    ]),
+  );
+}

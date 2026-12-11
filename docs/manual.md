@@ -59,24 +59,32 @@ This is also where you set the indexed folder and connect Gramps.
 
 ## Searching
 
-The search box at the top looks in two places at once: the file names and the
-text inside the documents.
+The search box at the top looks in two places at once: what is known about each
+document — its file name, its record and what you wrote about its entries,
+transcriptions included — and the text inside it. It always starts afresh, over
+the whole archive.
 
 ### What you can type
 
 - **A name.** `Isabel Perez` finds documents whose name contains it, and also
   the spelling variants your profile knows about — searching `Isabel` finds
   the `Ysabel` ones.
-- **A phrase in quotes.** `"escribano de Ayora"` is searched literally, and
-  only inside the document text. Useful for notarial records, where the name
-  you want may never appear in the file name.
+- **Several words.** All of them have to be there, in any order and with others
+  in between: `María García` also finds `María Antonia García`. Inside a
+  document they have to be close to each other, because a whole register holds
+  every name somewhere.
+- **A phrase in quotes.** `"escribano de Ayora"` is searched literally, word
+  for word.
 - **A year.** `1750` finds what is dated that year.
 
 ### The filters
 
-Under the search box: record type, format, date range, and whether the record
-still needs reviewing. They combine, and they survive while you move around,
+Above the list: record type, format and years, from one to another. They combine
+with each other, with what you typed and with what you click in the side browser,
 so you can narrow down step by step.
+
+Each filter in use is shown under the count. Click one to take it away, or
+**Clear all** to see everything again.
 
 ### The preview
 
@@ -96,8 +104,10 @@ Four ways through the same material:
 - **Places** — the parishes and towns written in the records.
 - **Tags** — your own marks.
 
-Clicking a branch filters the list. The counts are cumulative: a folder also
-counts what is in its subfolders.
+Clicking a branch filters the list, and clicking it again lets go of it. While
+you are looking at a list, branches from different tabs add up: a folder, one of
+its record types, a tag. The counts are cumulative: a folder also counts what is
+in its subfolders.
 
 ### Handling it
 
@@ -207,6 +217,10 @@ folders, but it is yours from there on — create the fonds and series your
 archive really has, describe them with the ISAD(G) fields, move them around,
 and hang documents off them.
 
+To hang documents off a unit, tick them in any list, press **Edit selected** and
+choose their **Place in the scheme**. For a single one, it is also at the bottom
+of its record.
+
 Deleting a unit never deletes documents: whatever hung off it moves up a
 level.
 
@@ -233,8 +247,9 @@ renamed.
 
 Where the document came from: source archive, its own reference code, the
 date you consulted it, and whether it is your own photograph, a download or
-an official copy. It can be assigned in bulk to a whole folder, because a
-folder usually comes from a single visit.
+an official copy. To assign it to a whole folder at once, because a folder
+usually comes from a single visit: click the folder, **Select this page** after
+ticking one, and **Edit selected**.
 
 ---
 
@@ -274,7 +289,9 @@ lists the events with no record behind them.
 Facts from the last 25 years are left out: archives apply closure periods and
 those entries cannot be requested yet.
 
-It is your work plan for the next archive visit.
+The list goes by place, because a visit is to one archive: open a place to see
+what to look for there, and click a kind of record to list only that kind.
+**Download as CSV** saves the same list as a spreadsheet to take with you.
 
 ---
 
@@ -335,8 +352,13 @@ If they do not, the file system notifications are not reaching the container
 across the network. Set `REGESTA_POLLING` to `1` and it will poll the
 disk instead.
 
-Text inside new PDFs, Word files and web pages is picked up too. To re-extract
-everything: `npm run index-text`.
+The text inside PDFs, Word files and web pages is read in the background. With a
+large archive, the first time takes a while: the home screen says how many are
+left, and until then searching inside them does not find everything.
+
+A file whose text could not be read is not tried again until it changes. To try
+those again, `npm run index-text`; in Docker,
+`docker exec regesta npm run index-text`.
 
 ---
 
@@ -414,10 +436,14 @@ starts, the work survives.
 
 ## If something goes wrong
 
-**Text extraction stops without a summary** (exit code 137) — The container ran
-out of memory on a very large PDF. Raise `mem_limit` in `docker-compose.yml`
-(to `4g`, for instance), start the container again and repeat the extraction:
-it carries on with what is left.
+**The container restarts while reading the text of the documents** (exit code
+137) — It ran out of memory on a very large PDF. On starting again, Regesta skips
+that PDF and carries on with the rest. To read it too, raise `mem_limit` in
+`docker-compose.yml` (to `4g`, for instance), start the container again and run
+`docker exec regesta npm run index-text`.
+
+**The search finds nothing inside a document.** Its text may not have been read
+yet: the home screen says so. Or it may be a scan, with no text in it.
 
 **A document I just copied does not appear.** Folder watching may not be
 getting notifications across a network share. Set `REGESTA_POLLING` to

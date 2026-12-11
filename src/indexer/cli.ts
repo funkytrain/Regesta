@@ -12,8 +12,9 @@ import { index, findDuplicates } from './indexer.js';
 const { values } = parseArgs({
   options: {
     root: { type: 'string' },
-    db: { type: 'string', default: 'data/regesta.db' },
-    thumbnails: { type: 'string', default: 'data/thumbnails' },
+    // The same files as the server, which in the container are not in data/.
+    db: { type: 'string', default: process.env.REGESTA_DB ?? 'data/regesta.db' },
+    thumbnails: { type: 'string', default: process.env.REGESTA_THUMBNAILS ?? 'data/thumbnails' },
     'no-thumbnails': { type: 'boolean', default: false },
   },
 });

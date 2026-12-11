@@ -65,8 +65,9 @@ changed later.
 
 **What is missing.** Turns the tree into a work plan: the baptisms, marriages
 and burials recorded in Gramps for which you hold no document yet, with a
-button to search for each one. Facts from the last 25 years are left out,
-because archives apply closure periods.
+button to search for each one, grouped by place and downloadable as CSV to take
+with you. Facts from the last 25 years are left out, because archives apply
+closure periods.
 
 ![Facts in the tree that have no document backing them up](docs/screenshots/missing.png)
 
@@ -132,9 +133,8 @@ npm run detect-profile -- --root "/path/to/your/archive"
 # Index. Nothing is moved, renamed or deleted.
 npm run index -- --root "/path/to/your/archive"
 
-# Extract the text inside PDFs, Word files and web pages, so it becomes searchable
-npm run index-text
-
+# The text inside PDFs, Word files and web pages is read in the background
+# from here on, so that it can be searched.
 npm run dev      # http://localhost:8080
 ```
 

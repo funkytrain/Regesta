@@ -16,6 +16,7 @@ import {
   classificationCsv,
   linksCsv,
   placesCsv,
+  gapsCsv,
   documentText,
   describedIds,
   safeFileName,
@@ -26,8 +27,10 @@ import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
 import { indexDocument } from './search-index.js';
+import { textQuery } from './search-query.js';
 import type { Backups } from './backup.js';
 import { EVENT } from './gramps.js';
+import type { GrampsReader } from './gramps.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 import { extractFromHtml } from '../indexer/extract-text.js';
 import { MatchIndex, suggestedRole } from './matching.js';
@@ -45,12 +48,13 @@ export interface ApiContext {
       lastChange: string | null;
       lastSweep: string | null;
       sweeping: boolean;
+      text?: { reading: boolean; pending: number; unreadable: number };
     };
     sweep: () => Promise<void>;
     changeRoot?: (next: string) => Promise<void>;
   } | null;
   /** Reader for the Gramps tree. Read-only, and over a copy. */
-  gramps?: import('./gramps.js').GrampsReader | null;
+  gramps?: GrampsReader | null;
   /** Automatic backups; null when they are turned off. */
   backups?: Pick<Backups, 'status'> | null;
 }
@@ -294,49 +298,36 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const condiciones: string[] = ['d.present = 1'];
     const values: Array<string | number> = [];
 
+    const text = q?.trim() ? textQuery(q) : null;
     if (q?.trim()) {
-      // The search covers both the term and its match key, so that typing
-      // 'Isabel' finds the documents that say 'Ysabel'.
-      const term = q.trim();
-      const key = matchKey(term);
-      const query = [term, key]
-        .filter((t, i, a) => t && a.indexOf(t) === i)
-        .map((t) => `"${t.replace(/"/g, '')}"*`)
-        .join(' OR ');
-
-      // Two places are searched: the file name and the text inside the
-      // document. A surname may appear only in the body of a notarial
-      // record, never in the name.
-      //
-      // A quoted phrase is searched literally and only in the contents,
-      // which is what one expects from using quotes.
-      const isPhrase = /^".+"$/.test(term);
-      if (isPhrase) {
-        const literal = term.slice(1, -1).replace(/"/g, '');
-        condiciones.push(
-          `d.id IN (SELECT document_id FROM document_search WHERE document_search MATCH ?)`,
-        );
-        values.push(`"${literal}"`);
-      } else {
+      // Two places are searched: the file name, along with what was written
+      // about the document, and the text inside it. A surname may appear only
+      // in the body of a notarial record, never in the name.
+      if (text) {
         condiciones.push(
           `(d.id IN (SELECT ref_id FROM search WHERE kind = 'document' AND search MATCH ?)
             OR d.id IN (SELECT document_id FROM document_search WHERE document_search MATCH ?))`,
         );
-        values.push(query, query);
+        values.push(text.described, text.contents);
+      } else {
+        condiciones.push('0'); // nothing but punctuation
       }
     }
     if (type) {
       condiciones.push(`${typeSql()} = ?`);
       values.push(type);
     }
-    if (from) {
+    const [firstYear, lastYear] = [Number.parseInt(from ?? '', 10), Number.parseInt(to ?? '', 10)];
+    if (firstYear) {
       condiciones.push(`${yearSql()} >= ?`);
-      values.push(Number.parseInt(from, 10));
+      values.push(firstYear);
     }
-    if (to) {
+    if (lastYear) {
       condiciones.push(`${yearSql()} <= ?`);
-      values.push(Number.parseInt(to, 10));
+      values.push(lastYear);
     }
+    // A year outside what is plausible is a reference code: it is in no period.
+    if (firstYear || lastYear) condiciones.push(plausibleYearSql());
     if (unit) {
       // What hangs off the subfolders is included: clicking a branch of the
       // tree is expected to show everything below it, not just that level.
@@ -414,23 +405,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     // appears is fetched too: without seeing it, a content hit does not say
     // why it is there.
     const fragmentos = new Map<number, string>();
-    if (q?.trim()) {
-      const term = q.trim();
-      const isPhrase = /^".+"$/.test(term);
-      const ftsQuery = isPhrase
-        ? `"${term.slice(1, -1).replace(/"/g, '')}"`
-        : [term, matchKey(term)]
-            .filter((t, i, a) => t && a.indexOf(t) === i)
-            .map((t) => `"${t.replace(/"/g, '')}"*`)
-            .join(' OR ');
-
+    if (text) {
       try {
         const found = db
           .prepare(
             `SELECT document_id, snippet(document_search, 0, '[', ']', '...', 18) AS snippet
              FROM document_search WHERE document_search MATCH ? LIMIT 400`,
           )
-          .all(ftsQuery) as Array<{ document_id: number; snippet: string }>;
+          .all(text.contents) as Array<{ document_id: number; snippet: string }>;
         for (const f of found) fragmentos.set(f.document_id, f.snippet);
       } catch {
         // A query FTS5 cannot parse must not bring the search down.
@@ -499,7 +481,20 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       tags: etiquetasPorDoc.get(row.id) ?? [],
     }));
 
-    return { total, page, perPage, results };
+    // What the filters that arrive as an identifier are called, to say so on
+    // screen.
+    const nameOf = (sql: string, id: string | undefined): string | null =>
+      id ? ((db.prepare(sql).get(Number.parseInt(id, 10)) as { name: string } | undefined)?.name ?? null) : null;
+    const names = {
+      unit: nameOf('SELECT title AS name FROM unit WHERE id = ?', unit),
+      person: nameOf('SELECT name FROM person WHERE id = ?', person),
+      tags: (tag?.split(',') ?? []).map((id) => ({
+        id,
+        name: nameOf('SELECT name FROM tag WHERE id = ?', id),
+      })),
+    };
+
+    return { total, page, perPage, names, results };
   });
 
   /** Full record of a document. */
@@ -748,16 +743,17 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const marks = ids.map(() => '?').join(',');
     const rows = db
       .prepare(
-        `SELECT d.id, ${typeSql()} AS record_type, des.place, des.date, des.end_date, des.creator
+        `SELECT d.id, ${typeSql()} AS record_type, des.place, des.date, des.end_date, des.creator,
+                d.unit_id, des.provenance_id
          FROM document d
          LEFT JOIN suggestion p ON p.document_id = d.id
          LEFT JOIN description des ON des.document_id = d.id
          WHERE d.id IN (${marks})`,
       )
-      .all(...ids) as Array<Record<string, string | null>>;
+      .all(...ids) as Array<Record<string, string | number | null>>;
 
-    const fields: Record<string, { same: boolean; value: string | null }> = {};
-    for (const f of BATCH_FIELDS) {
+    const fields: Record<string, { same: boolean; value: string | number | null }> = {};
+    for (const f of [...BATCH_FIELDS, 'unit_id', 'provenance_id']) {
       const values = new Set(rows.map((r) => r[f] ?? null));
       fields[f] = { same: values.size <= 1, value: values.size === 1 ? [...values][0] ?? null : null };
     }
@@ -1092,6 +1088,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       if (!Array.isArray(ids) || ids.length === 0) {
         return reply.code(400).send({ error: 'Missing documents' });
       }
+      const provenance = request.body.provenance ?? null;
+      if (provenance !== null && !db.prepare('SELECT 1 FROM provenance WHERE id = ?').get(provenance)) {
+        return reply.code(400).send({ error: 'No such provenance' });
+      }
 
       inTransaction(db, () => {
         const create = db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)');
@@ -1100,7 +1100,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         );
         for (const id of ids) {
           create.run(id);
-          apply.run(request.body.provenance ?? null, id);
+          apply.run(provenance, id);
         }
       });
 
@@ -1303,146 +1303,160 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
    * An event counts as covered when there is a document linked to that
    * person whose record type and year fit the event.
    */
-  app.get<{ Querystring: { type?: string; from?: string; to?: string } }>(
-    '/api/gaps',
-    async (request, reply) => {
-      if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps is not connected' });
+  type GapsQuery = { type?: string; from?: string; to?: string };
+  type Gap = ReturnType<GrampsReader['eventsWithPerson']>[number] & { expected_record: string };
 
-      const eventos = ctx.gramps.eventsWithPerson();
-      if (eventos.length === 0) {
-        return { total: 0, covered: 0, gaps: [], byType: [] };
-      }
+  const findGaps = (gramps: GrampsReader, query: GapsQuery): { covered: number; gaps: Gap[] } => {
+    const eventos = gramps.eventsWithPerson();
+    if (eventos.length === 0) return { covered: 0, gaps: [] };
 
-      // Documents already linked, grouped by person.
-      const linked = db
-        .prepare(
-          `SELECT pe.gramps_id AS person,
-                  ${typeSql()} AS record,
-                  ${yearSql()} AS year
-           FROM document_person dp
-           JOIN person pe ON pe.id = dp.person_id AND pe.gramps_id IS NOT NULL
-           JOIN document d ON d.id = dp.document_id AND d.present = 1
-           LEFT JOIN suggestion p ON p.document_id = d.id
-           LEFT JOIN description des ON des.document_id = d.id`,
-        )
-        .all() as Array<{ person: string; record: string | null; year: number | null }>;
+    // Documents already linked, grouped by person.
+    const linked = db
+      .prepare(
+        `SELECT pe.gramps_id AS person,
+                ${typeSql()} AS record,
+                ${yearSql()} AS year
+         FROM document_person dp
+         JOIN person pe ON pe.id = dp.person_id AND pe.gramps_id IS NOT NULL
+         JOIN document d ON d.id = dp.document_id AND d.present = 1
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id`,
+      )
+      .all() as Array<{ person: string; record: string | null; year: number | null }>;
 
-      const porPersona = new Map<string, Array<{ record: string | null; year: number | null }>>();
-      const note = (person: string, record: string | null, year: number | null): void => {
-        if (!porPersona.has(person)) porPersona.set(person, []);
-        porPersona.get(person)!.push({ record, year });
-      };
-      for (const e of linked) note(e.person, e.record, e.year);
+    const porPersona = new Map<string, Array<{ record: string | null; year: number | null }>>();
+    const note = (person: string, record: string | null, year: number | null): void => {
+      if (!porPersona.has(person)) porPersona.set(person, []);
+      porPersona.get(person)!.push({ record, year });
+    };
+    for (const e of linked) note(e.person, e.record, e.year);
 
-      // Today's link: whoever appears as the subject of a record. A godparent
-      // or a witness does not cover their own event, only someone else's.
-      const links = db
-        .prepare(
-          `SELECT pe.gramps_id AS person,
-                  COALESCE(NULLIF(a.record_type, 'unknown'), ${typeSql()}) AS record,
-                  COALESCE(CAST(substr(a.date, 1, 4) AS INTEGER), ${yearSql()}) AS year
-           FROM link v
-           JOIN person pe ON pe.id = v.person_id AND pe.gramps_id IS NOT NULL
-           JOIN entry a ON a.id = v.entry_id
-           JOIN document d ON d.id = a.document_id AND d.present = 1
-           LEFT JOIN suggestion p ON p.document_id = d.id
-           LEFT JOIN description des ON des.document_id = d.id
-           WHERE v.role IN ('subject', 'deceased', 'spouse', 'other')`,
-        )
-        .all() as Array<{ person: string; record: string | null; year: number | null }>;
-      for (const v of links) note(v.person, v.record, v.year);
+    // Today's link: whoever appears as the subject of a record. A godparent
+    // or a witness does not cover their own event, only someone else's.
+    const links = db
+      .prepare(
+        `SELECT pe.gramps_id AS person,
+                COALESCE(NULLIF(a.record_type, 'unknown'), ${typeSql()}) AS record,
+                COALESCE(CAST(substr(a.date, 1, 4) AS INTEGER), ${yearSql()}) AS year
+         FROM link v
+         JOIN person pe ON pe.id = v.person_id AND pe.gramps_id IS NOT NULL
+         JOIN entry a ON a.id = v.entry_id
+         JOIN document d ON d.id = a.document_id AND d.present = 1
+         LEFT JOIN suggestion p ON p.document_id = d.id
+         LEFT JOIN description des ON des.document_id = d.id
+         WHERE v.role IN ('subject', 'deceased', 'spouse', 'other')`,
+      )
+      .all() as Array<{ person: string; record: string | null; year: number | null }>;
+    for (const v of links) note(v.person, v.record, v.year);
 
-      // What is not yet linked but identified beyond doubt by name and date
-      // is also paper that is held: there is no point sending anyone to look
-      // elsewhere for what is already in the archive waiting for the link to
-      // be confirmed.
-      const idx = indiceSugerencias();
-      if (idx) {
-        // A marriage whose record links only one spouse still has to count
-        // for the other one.
-        for (const s of matchPending(db, idx, { withRecordLinks: true })) {
-          if (!isFullyCertain(s)) continue;
-          for (const p of s.people) {
-            const c = p.candidates[0];
-            if (c) note(c.gramps_id, s.record_type, s.year);
-          }
+    // What is not yet linked but identified beyond doubt by name and date
+    // is also paper that is held: there is no point sending anyone to look
+    // elsewhere for what is already in the archive waiting for the link to
+    // be confirmed.
+    const idx = indiceSugerencias();
+    if (idx) {
+      // A marriage whose record links only one spouse still has to count
+      // for the other one.
+      for (const s of matchPending(db, idx, { withRecordLinks: true })) {
+        if (!isFullyCertain(s)) continue;
+        for (const p of s.people) {
+          const c = p.candidates[0];
+          if (c) note(c.gramps_id, s.record_type, s.year);
         }
       }
+    }
 
-      // Which Regesta record type corresponds to each Gramps event type.
-      const EQUIVALENT: Record<number, string> = {
-        [EVENT.BIRTH]: 'baptism', // a birth is documented by the baptism entry
-        [EVENT.DEATH]: 'burial',
-        [EVENT.BAPTISM]: 'baptism',
-        [EVENT.MARRIAGE]: 'marriage',
-        [EVENT.CONFIRMATION]: 'confirmation',
-        [EVENT.BURIAL]: 'burial',
-      };
+    // Which Regesta record type corresponds to each Gramps event type.
+    const EQUIVALENT: Record<number, string> = {
+      [EVENT.BIRTH]: 'baptism', // a birth is documented by the baptism entry
+      [EVENT.DEATH]: 'burial',
+      [EVENT.BAPTISM]: 'baptism',
+      [EVENT.MARRIAGE]: 'marriage',
+      [EVENT.CONFIRMATION]: 'confirmation',
+      [EVENT.BURIAL]: 'burial',
+    };
 
-      const { type, from, to } = request.query;
-      const anyoDesde = from ? Number.parseInt(from, 10) : null;
-      const anyoHasta = to ? Number.parseInt(to, 10) : null;
+    const { type, from, to } = query;
+    const anyoDesde = from ? Number.parseInt(from, 10) : null;
+    const anyoHasta = to ? Number.parseInt(to, 10) : null;
 
-      const gaps = [];
-      const yaVistos = new Set<string>();
-      let covered = 0;
+    const gaps: Gap[] = [];
+    const yaVistos = new Set<string>();
+    let covered = 0;
 
-      // Recent records cannot be consulted: parish and civil archives apply
-      // closure periods, and asking for an entry from ten years ago leads
-      // nowhere. What cannot be looked for is left out.
-      const LIMITE_CONSULTABLE = new Date().getFullYear() - 25;
+    // Recent records cannot be consulted: parish and civil archives apply
+    // closure periods, and asking for an entry from ten years ago leads
+    // nowhere. What cannot be looked for is left out.
+    const LIMITE_CONSULTABLE = new Date().getFullYear() - 25;
 
-      for (const ev of eventos) {
-        const esperado = EQUIVALENT[ev.type_code];
-        // Only facts documented by a record are counted: a residence or an
-        // occupation has no entry to look for.
-        if (!esperado) continue;
-        if (ev.year !== null && ev.year > LIMITE_CONSULTABLE) continue;
+    for (const ev of eventos) {
+      const esperado = EQUIVALENT[ev.type_code];
+      // Only facts documented by a record are counted: a residence or an
+      // occupation has no entry to look for.
+      if (!esperado) continue;
+      if (ev.year !== null && ev.year > LIMITE_CONSULTABLE) continue;
 
-        const suyos = porPersona.get(ev.person_id) ?? [];
-        // One year of tolerance is allowed: a baptism is usually days after
-        // the birth, and register dates do not always agree with the tree.
-        const cubierto = suyos.some(
-          (d) =>
-            (d.record === esperado || (esperado === 'baptism' && d.record === 'birth')) &&
-            (ev.year === null || d.year === null || Math.abs(d.year - ev.year) <= 1),
-        );
+      const suyos = porPersona.get(ev.person_id) ?? [];
+      // One year of tolerance is allowed: a baptism is usually days after
+      // the birth, and register dates do not always agree with the tree.
+      const cubierto = suyos.some(
+        (d) =>
+          (d.record === esperado || (esperado === 'baptism' && d.record === 'birth')) &&
+          (ev.year === null || d.year === null || Math.abs(d.year - ev.year) <= 1),
+      );
 
-        if (cubierto) {
-          covered++;
-          continue;
-        }
-
-        if (type && esperado !== type) continue;
-        if (anyoDesde !== null && (ev.year ?? 0) < anyoDesde) continue;
-        if (anyoHasta !== null && (ev.year ?? 9999) > anyoHasta) continue;
-
-        // The same fact can arrive by several routes -- spouses sharing a
-        // marriage, or two references to the same death -- and repeating it
-        // in the list gives a false impression of how much is missing.
-        const clave = `${ev.person_id}|${esperado}|${ev.year ?? ''}`;
-        if (yaVistos.has(clave)) continue;
-        yaVistos.add(clave);
-
-        gaps.push({ ...ev, expected_record: esperado });
+      if (cubierto) {
+        covered++;
+        continue;
       }
 
-      // Most recent first: what is closer in time is usually the most
-      // accessible in the archives and the first worth closing.
-      gaps.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+      if (type && esperado !== type) continue;
+      if (anyoDesde !== null && (ev.year ?? 0) < anyoDesde) continue;
+      if (anyoHasta !== null && (ev.year ?? 9999) > anyoHasta) continue;
 
-      const byType = new Map<string, number>();
-      for (const l of gaps) byType.set(l.expected_record, (byType.get(l.expected_record) ?? 0) + 1);
+      // The same fact can arrive by several routes -- spouses sharing a
+      // marriage, or two references to the same death -- and repeating it
+      // in the list gives a false impression of how much is missing.
+      const clave = `${ev.person_id}|${esperado}|${ev.year ?? ''}`;
+      if (yaVistos.has(clave)) continue;
+      yaVistos.add(clave);
 
-      return {
-        total: covered + gaps.length,
-        covered,
-        gaps: gaps.slice(0, 500),
-        truncated: gaps.length > 500,
-        byType: [...byType.entries()].map(([t, n]) => ({ type: t, n })).sort((a, b) => b.n - a.n),
-      };
-    },
-  );
+      gaps.push({ ...ev, expected_record: esperado });
+    }
+
+    // Most recent first: what is closer in time is usually the most
+    // accessible in the archives and the first worth closing.
+    gaps.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+
+    return { covered, gaps };
+  };
+
+  app.get<{ Querystring: GapsQuery }>('/api/gaps', async (request, reply) => {
+    if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps is not connected' });
+    const { covered, gaps } = findGaps(ctx.gramps, request.query);
+
+    const byType = new Map<string, number>();
+    for (const l of gaps) byType.set(l.expected_record, (byType.get(l.expected_record) ?? 0) + 1);
+
+    return {
+      total: covered + gaps.length,
+      covered,
+      gaps,
+      byType: [...byType.entries()].map(([t, n]) => ({ type: t, n })).sort((a, b) => b.n - a.n),
+    };
+  });
+
+  /** The same list, to take to the archive. */
+  app.get<{ Querystring: GapsQuery }>('/api/gaps/csv', async (request, reply) => {
+    if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps is not connected' });
+    const { gaps } = findGaps(ctx.gramps, request.query);
+
+    const date = new Date().toISOString().slice(0, 10);
+    return reply
+      .type('text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="regesta-missing-${date}.csv"`)
+      .send(gapsCsv(gaps));
+  });
 
   /* ---------- Crops: the specific entry within the folio ---------- */
 
@@ -1516,6 +1530,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         r?.page ?? null,
       );
 
+    indexDocument(db, docId);
     return db.prepare('SELECT * FROM entry WHERE id = ?').get(Number(res.lastInsertRowid));
   });
 
@@ -1547,17 +1562,23 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         id,
       );
 
-      return db
+      const entry = db
         .prepare(
           `SELECT a.*, l.name AS place_name FROM entry a
            LEFT JOIN place l ON l.id = a.place_id WHERE a.id = ?`,
         )
-        .get(id);
+        .get(id) as { document_id: number } | undefined;
+      // What is transcribed by hand is exactly what one wants to find.
+      if (entry) indexDocument(db, entry.document_id);
+      return entry;
     },
   );
 
   app.delete<{ Params: { id: string } }>('/api/entry/:id', async (request) => {
-    db.prepare('DELETE FROM entry WHERE id = ?').run(Number.parseInt(request.params.id, 10));
+    const entry = db
+      .prepare('DELETE FROM entry WHERE id = ? RETURNING document_id')
+      .get(Number.parseInt(request.params.id, 10)) as { document_id: number } | undefined;
+    if (entry) indexDocument(db, entry.document_id);
     return { deleted: true };
   });
 
@@ -1881,6 +1902,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
   /* ---------- Lugares normalizados ---------- */
 
+  /** A place changed its name: so did what the entries made there can be found by. */
+  const indexDocumentsFrom = (place: number): void => {
+    const documents = db
+      .prepare('SELECT DISTINCT document_id AS id FROM entry WHERE place_id = ?')
+      .all(place) as Array<{ id: number }>;
+    for (const { id } of documents) indexDocument(db, id);
+  };
+
   /**
    * Places already recorded, to suggest them while typing.
    *
@@ -1954,6 +1983,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
             matchKey(String(body.name)),
             id,
           );
+          indexDocumentsFrom(id);
         }
       });
 
@@ -1995,6 +2025,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
            SELECT ?, spelling FROM place_variant WHERE place_id = ?`,
         ).run(into, from);
         db.prepare('DELETE FROM place WHERE id = ?').run(from);
+        indexDocumentsFrom(into);
         return n;
       });
 
