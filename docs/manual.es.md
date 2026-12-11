@@ -364,7 +364,8 @@ Verás el documento a la izquierda y la ficha propuesta a la derecha:
 | **V** | Ver el documento completo |
 
 La cola va **de lo más fiable a lo más dudoso**, así que confirmarás muchas
-seguidas antes de llegar a las que exigen pensar.
+seguidas antes de llegar a las que exigen pensar. Las que saltes vuelven a salir
+cuando llegues al final de la cola y empieces otra vez.
 
 > **Atajo:** el botón **«Aceptar todas las fiables de golpe»** valida de una vez
 > todas las bien leídas. Podrás corregir cualquiera después.
@@ -488,12 +489,29 @@ Todo tu trabajo está en la carpeta de datos del contenedor
 (`/volume1/docker/regesta/datos` o donde la hayas puesto):
 
 - `regesta.db` — **tu catalogación entera**. Es lo importante
+- `backups/` — copias automáticas de `regesta.db`, una por día
 - `exportacion/` — la copia legible (ver abajo)
 - `miniaturas/` — se pueden regenerar, no es crítico
 - `gramps-copia.db` — copia de tu árbol, se puede rehacer
 
-**Copia `regesta.db` de vez en cuando.** Tus documentos originales ya están a
-salvo en el NAS; lo que no se puede reconstruir es la descripción.
+Tus documentos originales ya están a salvo en el NAS; lo que no se puede
+reconstruir es la descripción. Por eso Regesta guarda cada día una copia
+completa de la base de datos en `backups/` y conserva las siete últimas. La
+pantalla de inicio dice cuándo se hizo la última, y `REGESTA_BACKUPS` cambia
+cuántas se guardan.
+
+Esas copias están en el mismo disco que el original, así que **copia también la
+carpeta de datos a otro sitio**. Si prefieres un solo fichero, llévate el último
+de `backups/` y no `regesta.db`: con Regesta en marcha, parte de tu trabajo
+reciente está en otros ficheros junto a él.
+
+### Volver a una copia
+
+1. Para el contenedor.
+2. En la carpeta de datos, mueve a otro sitio `regesta.db`, `regesta.db-wal` y
+   `regesta.db-shm`. Puede que los dos últimos no estén.
+3. Copia la que quieras de `backups/` y llámala `regesta.db`.
+4. Arranca el contenedor.
 
 ### Copia legible
 

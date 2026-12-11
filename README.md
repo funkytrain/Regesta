@@ -195,6 +195,7 @@ Everything has a working default.
 | `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Needed on network shares |
 | `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
 | `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
+| `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep, in `backups/` next to the database; `0` turns them off |
 | `REGESTA_LOG` | `info` | Log level |
 
 ## How it is built

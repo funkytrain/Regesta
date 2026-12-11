@@ -121,6 +121,16 @@ async function fetchJson(url, options) {
   return r.json();
 }
 
+/**
+ * Whether a key press is meant for something else than a one-key shortcut: a
+ * browser command (Ctrl+C), a field, or a button that Enter is about to press.
+ */
+function keyIsTaken(e) {
+  if (e.ctrlKey || e.altKey || e.metaKey) return true;
+  if (e.target.matches?.('input, textarea, select')) return true;
+  return e.key === 'Enter' && Boolean(e.target.closest?.('button, a, summary, [role="button"]'));
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
@@ -530,6 +540,15 @@ async function renderExport() {
     ? `Last export: ${new Date(r.last).toLocaleString()}`
     : 'You have not exported anything yet';
 
+  const b = r.backup;
+  const backups = b
+    ? `<p class="gramps-pista">
+        Automatic backups, the last ${formatNumber(b.keep)} days, in ${esc(b.dir)} ·
+        ${b.last ? `latest: ${new Date(b.last).toLocaleString()}` : 'none yet'}
+      </p>
+      ${b.error ? `<p class="gramps-error">The last automatic backup failed: ${esc(b.error)}</p>` : ''}`
+    : '<p class="gramps-pista">Automatic backups are turned off.</p>';
+
   slot.innerHTML = `
     <div class="gramps-panel">
       <p class="gramps-title">
@@ -559,6 +578,7 @@ async function renderExport() {
           .join(' · ')}
       </p>
       <p class="gramps-error" id="export-state"></p>
+      ${backups}
     </div>`;
 }
 
@@ -1489,14 +1509,18 @@ document.addEventListener('change', async (e) => {
 // the record leaves the queue on return or stays pending.
 // `decided` are the records accepted or dismissed in this session, oldest to
 // newest: the last one is the one «Undo» reverts.
+// `after` is the last record fetched, where the next batch starts, and `busy`
+// whether a decision is on its way to the server: pressing Enter twice must
+// not decide twice.
 const review = {
-  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, corregido: false, decided: [],
+  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, decided: [], after: null, busy: false,
 };
 
 /** Puts the last decided record back in the queue. */
 async function undoLastReview() {
   const d = review.decided[review.decided.length - 1];
-  if (!d) return;
+  if (!d || review.busy) return;
+  review.busy = true;
   try {
     const r = await fetch('/api/review/undo', {
       method: 'POST',
@@ -1506,6 +1530,8 @@ async function undoLastReview() {
     if (!r.ok) return;
   } catch {
     return;
+  } finally {
+    review.busy = false;
   }
   review.decided.pop();
   review.cola.splice(review.idx, 0, d);
@@ -1526,30 +1552,43 @@ async function showReview() {
   main.innerHTML = '<p class="loading">Loading…</p>';
   review.done = 0;
   review.corrigiendo = null;
-  review.corregido = false;
-  await fetchQueue(true);
+  review.after = null;
+  await fetchQueue();
   renderReview();
 }
 
-async function fetchQueue(reset = false) {
-  const r = await fetchJson(`/api/review/queue?limit=25${reset ? '' : ''}`);
+/** Fetches the next batch. What was skipped is behind, and does not come back. */
+async function fetchQueue() {
+  const r = await fetchJson(
+    `/api/review/queue?limit=25${review.after === null ? '' : `&after=${review.after}`}`,
+  );
   review.cola = r.results;
   review.idx = 0;
   review.total = r.total;
+  if (r.results.length > 0) review.after = r.results[r.results.length - 1].id;
+}
+
+/** Moves on to the next record, fetching another batch if this one is over. */
+async function nextReview() {
+  review.idx++;
+  if (review.idx >= review.cola.length && review.total > 0) await fetchQueue();
+  renderReview();
 }
 
 function renderReview() {
+  // An answer that arrives late must not paint over another screen.
+  if (state.section !== 'review') return;
   const d = review.cola[review.idx];
 
   if (!d) {
     main.innerHTML = `
       <div class="review-end">
-        <h1>${review.total === 0 ? 'Nothing left to review' : 'Batch finished'}</h1>
+        <h1>${review.total === 0 ? 'Nothing left to review' : 'End of the queue'}</h1>
         <p class="search-summary">
           ${review.done > 0 ? `You have reviewed ${formatNumber(review.done)} records. ` : ''}
-          ${review.total > 0 ? `${formatNumber(review.total)} left to review.` : ''}
+          ${review.total > 0 ? `${formatNumber(review.total)} still to review.` : ''}
         </p>
-        ${review.total > 0 ? '<button id="rev-seguir">Fetch the next batch</button>' : ''}
+        ${review.total > 0 ? '<button id="rev-seguir">Start again from the first</button>' : ''}
         <p>${undoButton()} ${recentLink}</p>
       </div>`;
     return;
@@ -1614,7 +1653,7 @@ function renderReview() {
 
 async function decideReview(action) {
   const d = review.cola[review.idx];
-  if (!d) return;
+  if (!d || review.busy) return;
 
   if (action === 'correct') {
     // Correcting means describing: the viewer opens with the form already
@@ -1627,9 +1666,10 @@ async function decideReview(action) {
     return;
   }
 
-  if (action !== 'skip') {
-    const path = action === 'accept' ? '/api/review/accept' : '/api/review/dismiss';
-    try {
+  review.busy = true;
+  try {
+    if (action !== 'skip') {
+      const path = action === 'accept' ? '/api/review/accept' : '/api/review/dismiss';
       const r = await fetch(path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1639,17 +1679,15 @@ async function decideReview(action) {
       review.done++;
       review.total = Math.max(0, review.total - 1);
       review.decided.push(d);
-    } catch {
-      return; // offline: do not advance, so the decision is not lost
     }
+    await nextReview();
+  } catch {
+    // Offline. If the decision did not get through the record stays, so it is
+    // not lost; if only the next batch failed, the end of this one is shown.
+    renderReview();
+  } finally {
+    review.busy = false;
   }
-
-  review.idx++;
-  if (review.idx >= review.cola.length) {
-    // The next batch is fetched automatically if there is work left.
-    if (review.total > 0) await fetchQueue();
-  }
-  renderReview();
 }
 
 document.addEventListener('click', (e) => {
@@ -1807,7 +1845,10 @@ async function acceptReliableBatch() {
 // Review shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
   if (state.section !== 'review' || !viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
+  if (keyIsTaken(e) || e.repeat) return;
+  // Nor over the list of what was reviewed recently, or while it loads: the
+  // key would decide on a record that is not on screen.
+  if (!main.querySelector('.review, .review-end')) return;
 
   switch (e.key) {
     case 'Enter':
@@ -1850,7 +1891,11 @@ document.addEventListener('keydown', (e) => {
  * between two namesakes is always the date, so each candidate is shown with
  * the year of the fact that supports it.
  */
-const matches = { queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map() };
+// `after` and `busy` work as in the review.
+const matches = {
+  queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map(),
+  after: null, busy: false,
+};
 
 /** Which half of People is on screen: pending matches or those already linked. */
 let peopleView = 'queue';
@@ -1927,21 +1972,30 @@ document.addEventListener('click', (e) => {
 async function showMatches() {
   main.innerHTML = '<p class="loading">Matching against the tree…</p>';
   matches.done = 0;
-  matches.idx = 0;
-  matches.chosen.clear();
+  matches.after = null;
 
   try {
-    const r = await fetchJson('/api/matches/queue?limit=25');
-    matches.queue = r.results ?? [];
-    matches.total = r.total ?? matches.queue.length;
-    matches.certain_count = r.certain_count ?? 0;
-    matches.reviewed = r.reviewed ?? 0;
+    await fetchMatches();
   } catch (e) {
     main.innerHTML = `${peopleSwitch()}<div class="review-end"><h1>Cannot match</h1>
       <p class="search-summary">${esc(e.message)}. Connect the Gramps tree from Home.</p></div>`;
     return;
   }
   renderMatch();
+}
+
+/** Fetches the next batch. What was left for later is behind, and does not come back. */
+async function fetchMatches() {
+  const r = await fetchJson(
+    `/api/matches/queue?limit=25${matches.after === null ? '' : `&after=${matches.after}`}`,
+  );
+  matches.queue = r.results ?? [];
+  matches.idx = 0;
+  matches.chosen.clear();
+  matches.total = r.total ?? matches.queue.length;
+  matches.certain_count = r.certain_count ?? 0;
+  matches.reviewed = r.reviewed ?? 0;
+  if (matches.queue.length > 0) matches.after = matches.queue[matches.queue.length - 1].document;
 }
 
 function renderMatch() {
@@ -1955,7 +2009,7 @@ function paintMatch() {
   const s = matches.queue[matches.idx];
 
   if (!s) {
-    const remaining = matches.total > matches.queue.length;
+    const remaining = matches.total > 0;
 
     // Only reviewed records are offered here. With none reviewed, "nothing
     // left" would read as if the work were done when it has not started.
@@ -1981,14 +2035,14 @@ function paintMatch() {
 
     main.innerHTML = `
       <div class="review-end">
-        <h1>${remaining ? 'Batch finished' : 'Nothing left to identify'}</h1>
+        <h1>${remaining ? 'End of the queue' : 'Nothing left to identify'}</h1>
         <p class="search-summary">
           ${matches.done > 0 ? `You have identified ${formatNumber(matches.done)} people. ` : ''}
           ${remaining
-            ? `${formatNumber(matches.total - matches.queue.length)} left to match.`
+            ? `${formatNumber(matches.total)} still to identify.`
             : 'As you review more records, the ones the tree can identify will appear here.'}
         </p>
-        ${remaining ? '<button id="sug-next">Fetch the next batch</button>' : ''}
+        ${remaining ? '<button id="sug-next">Start again from the first</button>' : ''}
       </div>`;
     return;
   }
@@ -2080,7 +2134,7 @@ function personBlock(p, idx) {
 /** Saves the chosen links and moves on to the next document. */
 async function decideMatch(action) {
   const s = matches.queue[matches.idx];
-  if (!s) return;
+  if (!s || matches.busy) return;
 
   if (action === 'link') {
     const links = [];
@@ -2099,6 +2153,7 @@ async function decideMatch(action) {
     });
 
     if (links.length > 0) {
+      matches.busy = true;
       try {
         const r = await fetch('/api/matches/accept', {
           method: 'POST',
@@ -2107,14 +2162,27 @@ async function decideMatch(action) {
         });
         if (!r.ok) throw new Error('not saved');
         matches.done += links.length;
+        matches.total = Math.max(0, matches.total - 1);
       } catch {
         return; // offline: do not advance, so the decision is not lost
+      } finally {
+        matches.busy = false;
       }
     }
   }
 
   matches.chosen.clear();
   matches.idx++;
+  if (matches.idx >= matches.queue.length && matches.total > 0) {
+    matches.busy = true;
+    try {
+      await fetchMatches();
+    } catch {
+      /* offline: the end of this batch is shown */
+    } finally {
+      matches.busy = false;
+    }
+  }
   renderMatch();
 }
 
@@ -2172,7 +2240,8 @@ document.addEventListener('click', (e) => {
 // Matching shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
   if (state.section !== 'people' || peopleView !== 'queue' || !viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
+  if (keyIsTaken(e) || e.repeat) return;
+  if (!main.querySelector('.review')) return; // the record is not on screen
 
   switch (e.key) {
     case 'Enter':
@@ -4038,28 +4107,25 @@ function closeViewer(options = {}) {
 }
 
 /**
- * Resumes the queue after correcting a record in the viewer.
- *
- * The server is asked again rather than inferring it from what was typed: the
- * document may have been described in an earlier session, in which case there
- * is no change to detect but the record is settled all the same.
+ * Resumes the queue after correcting a record in the viewer: it stays where
+ * it was, or moves on if what was written settled the record. Which of the
+ * two is for the server to say.
  */
 async function backFromCorrecting() {
   const documento = review.corrigiendo;
   review.corrigiendo = null;
-  review.corregido = false;
   if (documento === null) return;
 
-  await fetchQueue(true);
-  // The batch has been rebuilt: if the record is gone, it was settled.
-  const sigue = review.cola.findIndex((d) => d.id === documento);
-  if (sigue >= 0) {
-    review.idx = sigue;
-  } else {
+  try {
+    const d = await fetchJson(`/api/document/${documento}`);
+    if (d.suggestion_status === 'pending') return;
+    if (review.cola[review.idx]?.id !== documento) return;
     review.done++;
-    review.idx = 0;
+    review.total = Math.max(0, review.total - 1);
+    await nextReview();
+  } catch {
+    renderReview();
   }
-  renderReview();
 }
 
 function applyZoom() {
@@ -5686,7 +5752,8 @@ function onViewerKey(e) {
   // Escape is the exception: while describing an entry the focus is almost
   // always in a field, and without this there would be no way to close with
   // the keyboard.
-  if (e.target.matches('textarea, input:not([type="range"])') && e.key !== 'Escape') return;
+  // A drop-down list counts as one: it uses the arrows and letters itself.
+  if (e.target.matches('textarea, select, input:not([type="range"])') && e.key !== 'Escape') return;
 
   // Ctrl+F searches inside the document, not the browser page.
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -5696,6 +5763,8 @@ function onViewerKey(e) {
     }
     return;
   }
+  // Any other combination is the browser's: reload, go back, zoom the page.
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
 
   switch (e.key) {
     case 'Escape':
@@ -5817,8 +5886,7 @@ enableSheetHandle();
 
 // 'E' collapses and expands the browser, except while typing.
 document.addEventListener('keydown', (e) => {
-  if (!viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
+  if (!viewer.hidden || keyIsTaken(e)) return;
   if (e.key === 'e' || e.key === 'E') toggleBrowser();
 });
 

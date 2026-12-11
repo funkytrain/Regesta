@@ -257,7 +257,8 @@ reviewing is mostly confirming: the document and its record side by side, and
 one key decides.
 
 `Enter` accepts, `C` opens it for correction, `N` says it is not a record at
-all, `→` skips it.
+all, `→` skips it. What you skip comes back when you reach the end of the queue
+and start again.
 
 **Accept all the reliable ones at once** takes every record read with high
 confidence. The doubtful ones still come through one at a time.
@@ -344,8 +345,22 @@ everything: `npm run index-text`.
 What is irreplaceable is your cataloguing work — the documents themselves are
 still where they always were.
 
-Back up the data folder (`data/` by default). It holds the database and the
-thumbnails, and that is everything.
+Every day Regesta saves a complete copy of its database in `backups/`, inside
+the data folder (`data/` by default), and keeps the last seven. The home screen
+says when the latest one was made. `REGESTA_BACKUPS` changes how many are kept.
+
+Those copies are on the same disk as the original, so **copy the data folder
+somewhere else too**. If you want a single file, take the latest one in
+`backups/` and not `regesta.db`: while Regesta is running, part of your recent
+work is in other files beside it.
+
+### Going back to a backup
+
+1. Stop Regesta.
+2. In the data folder, move `regesta.db`, `regesta.db-wal` and `regesta.db-shm`
+   somewhere else. The last two may not be there.
+3. Copy the backup you want out of `backups/` and name it `regesta.db`.
+4. Start Regesta.
 
 ### A readable copy
 
