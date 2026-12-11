@@ -56,6 +56,10 @@ indexed.
 
 This is also where you set the indexed folder and connect Gramps.
 
+The interface speaks English or Spanish: the one your browser asks for, or the
+one you pick under **Language**, above the latest documents. What is exported
+and what the command line says is always in English.
+
 ---
 
 ## Searching
@@ -298,7 +302,8 @@ those entries cannot be requested yet.
 
 The list goes by place, because a visit is to one archive: open a place to see
 what to look for there, and click a kind of record to list only that kind.
-**Download as CSV** saves the same list as a spreadsheet to take with you.
+**Download all as CSV** saves the same list as a spreadsheet to take with you;
+open a place and **Download this place as CSV** saves only that one.
 
 ---
 
@@ -384,6 +389,13 @@ thumbnail and their suggested record, within seconds.
 If they do not, the file system notifications are not reaching the container
 across the network. Set `REGESTA_POLLING` to `1` and it will poll the
 disk instead.
+
+Polling is a last resort, and it is only needed for a folder reached over a
+network share (SMB, NFS). Do not use it for a folder on the same machine, even
+one that Docker Desktop mounts from Windows: there the notifications work, and
+the sweep that runs every few hours catches anything that slips by. Polling
+asks the disk about every file in the archive, so on a large archive over a
+slow mount it competes with the indexer itself.
 
 Files can be renamed and moved between folders freely: Regesta recognises them
 by their contents and keeps everything you wrote. If a record read from the file
@@ -492,7 +504,16 @@ yet: the home screen says so. Or it may be a scan, with no text in it.
 **A document I just copied does not appear.** Folder watching may not be
 getting notifications across a network share. Set `REGESTA_POLLING` to
 `1` and restart, or press **Check for new documents** on the home screen to
-force a sweep.
+force a sweep. Only do so for a network share: on a folder mounted from the
+same machine it only slows indexing down.
+
+**The container stops by itself, with exit code 137.** The system ran out of
+memory (`docker inspect` shows `OOMKilled: true`). Regesta reads the text of a
+file by loading it whole, so a file of several hundred MB can exhaust the
+memory of a small container. Files over 300 MB are skipped and listed as
+unreadable; change the limit with `REGESTA_MAX_TEXT_MB`, or give the container
+more memory. Add `restart: unless-stopped` to `docker-compose.yml` so that it
+starts again by itself.
 
 **Duplicates and suggestions to review keep piling up.** Older versions
 indexed the copies inside Synology's `#snapshot` folder, one more set with every

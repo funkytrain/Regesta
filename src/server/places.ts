@@ -300,7 +300,7 @@ export function registerPlaces(app: FastifyInstance, db: DB): void {
     if (!to) return reply.code(400).send({ error: 'The place needs a name' });
 
     if (placeKey(to) !== placeKey(place.name) && find(to)) {
-      return reply.code(409).send({ error: `There is already a place called "${to}".`, exists: true });
+      return reply.code(409).send({ error: 'There is already a place with that name', exists: true });
     }
 
     inTransaction(db, () => {
@@ -333,7 +333,7 @@ export function registerPlaces(app: FastifyInstance, db: DB): void {
     const places = asked.map(find);
     const used = places.find((p) => p && p.uses > 0);
     if (used) {
-      return reply.code(409).send({ error: `"${used.name}" is in use. Merge it into another instead.` });
+      return reply.code(409).send({ error: 'That place is in use. Merge it into another instead.', detail: used.name });
     }
 
     const keys = new Set(places.flatMap((p) => (p ? [placeKey(p.name)] : [])));
@@ -435,9 +435,7 @@ export function registerPlaces(app: FastifyInstance, db: DB): void {
       n: number;
     };
     if (uses.n > 0) {
-      return reply
-        .code(409)
-        .send({ error: `That place is used by ${uses.n} entr(y/ies). Merge it into another instead of deleting it.` });
+      return reply.code(409).send({ error: 'That place is in use. Merge it into another instead.' });
     }
     db.prepare('DELETE FROM place WHERE id = ?').run(id);
     return { deleted: true };

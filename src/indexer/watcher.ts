@@ -104,6 +104,11 @@ export class Watcher {
       // is more expensive but reliable. Enabled only when needed.
       usePolling: process.env.REGESTA_POLLING === '1',
       interval: 30_000,
+      // chokidar polls binary files (images, PDFs...) at its own, much shorter
+      // interval, 300 ms by default. With thousands of files that is tens of
+      // thousands of stat calls a second, which starves the thread pool the
+      // indexer also reads and hashes files with.
+      binaryInterval: 30_000,
     });
 
     this.watcher
@@ -235,6 +240,9 @@ export class Watcher {
       if (cancelled()) return;
       this.state.lastSweep = new Date().toISOString();
       if (r.added || r.updated || r.missing) {
+        // Otherwise the interface keeps saying "no changes" about files the
+        // sweep itself has just picked up.
+        this.state.lastChange = this.state.lastSweep;
         this.log(`sweep: ${r.added} added, ${r.updated} updated, ${r.missing} missing`);
       }
     } catch (e) {

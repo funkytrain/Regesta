@@ -33,6 +33,9 @@
     <button data-go="gaps">What is missing</button>
     <button data-go="duplicates">Duplicates</button>
   </nav>
+
+  <select id="sel-language" class="lang-pick" title="Language / Idioma"
+          aria-label="Language / Idioma"></select>
 </header>
 
 <div class="body" id="body">
@@ -85,6 +88,8 @@
       <button class="image-only" id="viewer-panel" title="Image adjustments (A)" aria-expanded="false">Adjust</button>
       <button class="image-only" id="viewer-crop" title="Mark an entry within the folio (M)"
               aria-pressed="false">Mark entry</button>
+      <button class="image-only" id="viewer-marks" title="Show or hide the marked entries"
+              aria-pressed="true" hidden>Marks</button>
       <button class="text-only" id="viewer-find" title="Find in the document (F)">Find</button>
       <button id="viewer-close" title="Close (Esc)" aria-label="Close">✕</button>
     </div>

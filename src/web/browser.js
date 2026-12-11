@@ -15,20 +15,21 @@
  *                    working.
  */
 
-import { esc, formatNumber } from './common.js';
+import { esc } from './common.js';
+import { formatNumber, plural, tr } from './i18n.js';
 
 const CENTURIES = {
-  1500: '16th century',
-  1600: '17th century',
-  1700: '18th century',
-  1800: '19th century',
-  1900: '20th century',
-  2000: '21st century',
+  1500: tr('16th century'),
+  1600: tr('17th century'),
+  1700: tr('18th century'),
+  1800: tr('19th century'),
+  1900: tr('20th century'),
+  2000: tr('21st century'),
 };
 
 /** '18th century', for the hundred it starts in; 'none' for those with no date. */
 export const centuryName = (century) =>
-  century === 'none' ? 'no readable date' : (CENTURIES[century] ?? String(century));
+  century === 'none' ? tr('no readable date') : (CENTURIES[century] ?? String(century));
 
 /** Expanded branches, so they do not collapse on repaint. */
 const expanded = new Set();
@@ -58,7 +59,7 @@ export function renderFolders(nodes, selection) {
             <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
                     data-unit-exp="${n.id}" data-key="c${n.id}" ${hasChildren ? `aria-expanded="${open}"` : ''}
                     data-title="${esc(n.title)}"
-                    title="${esc(n.title)} - ${formatNumber(n.documents)} documents">
+                    title="${esc(n.title)} - ${plural(n.documents, '{0} document', '{0} documents')}">
               <span class="arrow ${hasChildren ? '' : 'hollow'}">▶</span>
               <span class="lbl">${esc(n.title)}</span>
               <span class="count">${formatNumber(n.documents)}</span>
@@ -76,30 +77,30 @@ export function renderFolders(nodes, selection) {
   };
 
   const html = branch(0, 0);
-  return html || '<p class="br-empty">No folders indexed yet.</p>';
+  return html || `<p class="br-empty">${tr('No folders indexed yet.')}</p>`;
 }
 
 /* ---------- Tree by record type and century ---------- */
 
 const RECORD_TYPE_NAMES = {
-  birth: 'Births',
-  baptism: 'Baptisms',
-  marriage: 'Marriages',
-  burial: 'Burials',
-  marriage_licence: 'Marriage licences',
-  confirmation: 'Confirmations',
-  nuptial_blessing: 'Nuptial blessings',
-  index: 'Indexes',
-  record: 'Records',
-  census: 'Censuses and rolls',
-  notarial: 'Notarial records',
-  lawsuit: 'Lawsuits',
-  other: 'Other',
-  unknown: 'Unclassified',
+  birth: tr('Births'),
+  baptism: tr('Baptisms'),
+  marriage: tr('Marriages'),
+  burial: tr('Burials'),
+  marriage_licence: tr('Marriage licences'),
+  confirmation: tr('Confirmations'),
+  nuptial_blessing: tr('Nuptial blessings'),
+  index: tr('Indexes'),
+  record: tr('Records'),
+  census: tr('Censuses and rolls'),
+  notarial: tr('Notarial records'),
+  lawsuit: tr('Lawsuits'),
+  other: tr('Other'),
+  unknown: tr('Unclassified'),
 };
 
 export function renderRecordTypes(types, selection) {
-  if (!types.length) return '<p class="br-empty">No record types recognised yet.</p>';
+  if (!types.length) return `<p class="br-empty">${tr('No record types recognised yet.')}</p>`;
 
   return types
     .map((t) => {
@@ -131,9 +132,9 @@ export function renderRecordTypes(types, selection) {
                 ? 'active'
                 : ''
             }" data-record-exp="${esc(t.type)}" data-century="none"
-                     data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} with no date">
+                     data-title="${tr('{0} with no date', esc(RECORD_TYPE_NAMES[t.type] ?? t.type))}">
                <span class="arrow hollow">▶</span>
-               <span class="lbl" style="font-style:italic">no readable date</span>
+               <span class="lbl" style="font-style:italic">${tr('no readable date')}</span>
                <span class="count">${formatNumber(withoutCentury.n)}</span>
              </button>`
           : '',
@@ -144,7 +145,7 @@ export function renderRecordTypes(types, selection) {
           <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
                   data-record-exp="${esc(t.type)}" data-key="${key}" aria-expanded="${open}"
                   data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)}"
-                  title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} - ${formatNumber(t.total)} documents">
+                  title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} - ${plural(t.total, '{0} document', '{0} documents')}">
             <span class="arrow">▶</span>
             <span class="lbl">${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)}</span>
             <span class="count">${formatNumber(t.total)}</span>
@@ -159,7 +160,7 @@ export function renderRecordTypes(types, selection) {
 
 export function renderPlaces(places, selection) {
   if (!places.length) {
-    return '<p class="br-empty">No places yet. They come from the Place field of the records.</p>';
+    return `<p class="br-empty">${tr('No places yet. They come from the Place field of the records.')}</p>`;
   }
 
   return places
@@ -167,33 +168,33 @@ export function renderPlaces(places, selection) {
       (p) => `
         <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''}"
                 data-place-exp="${esc(p.name)}"
-                title="${esc(p.name)} - ${formatNumber(p.documents)} documents">
+                title="${esc(p.name)} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
           <span class="lbl">${esc(p.name)}</span>
           <span class="count">${formatNumber(p.documents)}</span>
         </button>`,
     )
     .join('')
-    .concat('<button class="br-manage" data-go="places">Tidy up the places…</button>');
+    .concat(`<button class="br-manage" data-go="places">${tr('Tidy up the places…')}</button>`);
 }
 
 /* ---------- People (linked) ---------- */
 
 export function renderPeople(people, selection) {
   if (!people.length) {
-    return '<p class="br-empty">Nobody linked yet. Link a document to a person from its record.</p>';
+    return `<p class="br-empty">${tr('Nobody linked yet. Link a document to a person from its record.')}</p>`;
   }
 
   return `
-    <input class="br-filter" id="br-people-filter" placeholder="Filter by name…"
-           autocomplete="off" aria-label="Filter people by name">
+    <input class="br-filter" id="br-people-filter" placeholder="${tr('Filter by name…')}"
+           autocomplete="off" aria-label="${tr('Filter people by name')}">
     ${people
       .map(
         (p) => `
         <button class="node-exp ${
           selection?.type === 'person' && String(selection.id) === String(p.id) ? 'active' : ''
         }" data-person-exp="${p.id}" data-title="${esc(p.name)}"
-                title="${esc(p.name)}${p.gramps_id ? ` (${esc(p.gramps_id)})` : ''} - ${formatNumber(p.documents)} documents">
+                title="${esc(p.name)}${p.gramps_id ? ` (${esc(p.gramps_id)})` : ''} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
           <span class="lbl">${esc(p.name)}</span>
           <span class="count">${formatNumber(p.documents)}</span>
@@ -213,8 +214,8 @@ export function renderTags(tags, selection) {
             <div class="tag-row">
               <input type="checkbox" class="tag-check" data-tag-toggle="${t.id}"
                      ${active ? 'checked' : ''}
-                     title="Combine with the other ticked tags"
-                     aria-label="Also filter by ${esc(t.name)}">
+                     title="${tr('Combine with the other ticked tags')}"
+                     aria-label="${tr('Also filter by {0}', esc(t.name))}">
               <button class="node-exp ${active ? 'active' : ''}"
                       data-tag-exp="${t.id}" data-title="${esc(t.name)}"
                       title="${esc(t.name)}">
@@ -224,20 +225,20 @@ export function renderTags(tags, selection) {
               </button>
               <button class="remove-tag" data-remove-tag="${t.id}"
                       data-name="${esc(t.name)}" data-count="${t.documents}"
-                      title="Delete the tag &quot;${esc(t.name)}&quot;"
-                      aria-label="Delete the tag ${esc(t.name)}">✕</button>
+                      title="${tr('Delete the tag &quot;{0}&quot;', esc(t.name))}"
+                      aria-label="${tr('Delete the tag {0}', esc(t.name))}">✕</button>
             </div>`;
         })
         .join('')
     : `<p class="br-empty">
-         No tags yet. They are for marking what you are working through:
-         "reviewed", "request a copy at the archive", "maternal line"…
+         ${tr(`No tags yet. They are for marking what you are working through:
+         "reviewed", "request a copy at the archive", "maternal line"…`)}
        </p>`;
 
   return `
     <form class="br-new" id="form-tag">
-      <input id="new-tag" placeholder="New tag…" maxlength="60" autocomplete="off">
-      <button type="submit" aria-label="Create the tag">+</button>
+      <input id="new-tag" placeholder="${tr('New tag…')}" maxlength="60" autocomplete="off">
+      <button type="submit" aria-label="${tr('Create the tag')}">+</button>
     </form>
     ${list}`;
 }
