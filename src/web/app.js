@@ -4458,6 +4458,22 @@ document.getElementById('viewer-canvas').addEventListener(
   { passive: false },
 );
 
+// Ctrl + wheel over a PDF zooms the PDF, not the whole browser. A trackpad
+// pinch also arrives as Ctrl + wheel, in a burst: one step per short pause.
+let lastPdfWheel = 0;
+document.getElementById('viewer-pdf').addEventListener(
+  'wheel',
+  (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - lastPdfWheel < 120) return;
+    lastPdfWheel = now;
+    zoomPdf(e.deltaY < 0 ? 'in' : 'out');
+  },
+  { passive: false },
+);
+
 /**
  * Refreshes the watching state while the home screen is in view.
  * It is only queried when there is something to look at: polling while the
@@ -4697,12 +4713,14 @@ async function openBatchPanel() {
     <div class="field">
       <span>${tr('Tags')}</span>
       <div class="record-lbl-lista" id="batch-tags">
-        ${
-          tags.length
-            ? tags.map((t) => batchTagButton(t)).join('')
-            : `<p class="gramps-none">${tr('Create tags in the browser to mark documents.')}</p>`
-        }
+        ${tags.map((t) => batchTagButton(t)).join('')}
+        <button type="button" class="tag-button tag-new" id="batch-tag-open-new" title="${tr('Create a tag')}" aria-label="${tr('Create a tag')}">+</button>
       </div>
+      <form class="record-lbl-nueva" id="batch-tag-form" hidden>
+        <input id="batch-tag-name" placeholder="${tr('Tag name')}" maxlength="60"
+               autocomplete="off" aria-label="${tr('Name of the new tag')}">
+        <button type="submit">${tr('Create and select')}</button>
+      </form>
       <p class="gramps-none">${tr('Highlighted: all selected. Dashed: only some. Click to add to all or remove from all.')}</p>
     </div>
 
@@ -4721,6 +4739,62 @@ function batchTagButton(t) {
             ${esc(t.name)}${st === 'some' ? ` (${batchPanelState.info.tags.find((x) => x.id === t.id)?.n ?? 0}/${batchPanelState.info.count})` : ''}
           </button>`;
 }
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#batch-tag-open-new')) return;
+  e.preventDefault();
+  const form = document.getElementById('batch-tag-form');
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.getElementById('batch-tag-name').focus();
+});
+
+/**
+ * Creates a tag from the batch panel and marks it for all the selected
+ * documents. Like the other tags, it is only written when Apply is pressed.
+ */
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'batch-tag-form' || !batchPanelState) return;
+  e.preventDefault();
+
+  const field = document.getElementById('batch-tag-name');
+  const name = field.value.trim();
+  if (!name) return;
+
+  try {
+    let tagId;
+    const r = await fetch('/api/tags', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (r.ok) {
+      ({ id: tagId } = await r.json());
+    } else if (r.status === 409) {
+      const todas = await fetchJson('/api/tags');
+      tagId = todas.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id;
+      if (!tagId) throw new Error(tr('tag not found'));
+    } else {
+      throw new Error(tr('it could not be created'));
+    }
+
+    const known = batchPanelState.tags.get(tagId);
+    if (known) known.now = 'all';
+    else batchPanelState.tags.set(tagId, { initial: 'none', now: 'all' });
+
+    const html = batchTagButton({ id: tagId, name });
+    const existing = document.querySelector(`#batch-tags [data-batch-tag="${tagId}"]`);
+    if (existing) existing.outerHTML = html;
+    else document.getElementById('batch-tag-open-new').insertAdjacentHTML('beforebegin', html);
+
+    field.value = '';
+    document.getElementById('batch-tag-form').hidden = true;
+    catalogueChanged = true;
+  } catch {
+    field.setCustomValidity(tr('The tag could not be created'));
+    field.reportValidity();
+    setTimeout(() => field.setCustomValidity(''), 2500);
+  }
+});
 
 let batchPlaceTimer = null;
 document.addEventListener('input', (e) => {
