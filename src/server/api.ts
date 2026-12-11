@@ -7,7 +7,7 @@
 
 import { createReadStream } from 'node:fs';
 import { stat, readFile, mkdir, readdir, writeFile } from 'node:fs/promises';
-import { join, resolve, normalize, sep, dirname } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import {
   documentsCsv,
   entriesCsv,
@@ -27,6 +27,8 @@ import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
 import { indexDocument } from './search-index.js';
+import { insideOf } from './paths.js';
+import { sanitizeHtml } from './sanitize.js';
 import { textQuery } from './search-query.js';
 import type { Backups } from './backup.js';
 import { EVENT } from './gramps.js';
@@ -60,19 +62,6 @@ export interface ApiContext {
 }
 
 /**
- * Checks that a path requested by the browser falls inside the permitted
- * folder. Without this, a request containing '..' could read any file on the
- * server: the application is for personal use, but it is exposed on the local
- * network.
- */
-function insideOf(base: string, candidate: string): string | null {
-  const rootAbs = resolve(base);
-  const target = resolve(rootAbs, normalize(candidate));
-  if (target !== rootAbs && !target.startsWith(rootAbs + sep)) return null;
-  return target;
-}
-
-/**
  * Documents in each folder, counted in a single pass. As a subquery per folder
  * it took seconds over an archive of a few thousand files.
  */
@@ -88,6 +77,23 @@ const PERSON_DOCUMENTS = `
 
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
+
+  /** Where the file of a document is, or why it cannot be served. */
+  const originalOf = (
+    id: number,
+  ): { path: string; hash: string } | { code: number; error: string } => {
+    const doc = db.prepare('SELECT path, hash FROM document WHERE id = ?').get(id) as
+      | { path: string; hash: string }
+      | undefined;
+    if (!doc) return { code: 404, error: 'No such document' };
+
+    const root = readSetting(db, 'document_root');
+    if (!root) return { code: 500, error: 'No indexed folder configured' };
+
+    const path = insideOf(root, doc.path);
+    if (!path) return { code: 400, error: 'Path not allowed' };
+    return { path, hash: doc.hash };
+  };
 
   /** Summary for the home screen. */
   app.get('/api/summary', async () => {
@@ -498,6 +504,13 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 
   /** Full record of a document. */
+  /** How many pages a TIFF holds: some are whole books in a single file. */
+  const imagePages = async (id: number): Promise<number> => {
+    const found = originalOf(id);
+    if (!('path' in found) || !isTiff(found.path)) return 1;
+    return (await sharp(found.path).metadata().catch(() => null))?.pages ?? 1;
+  };
+
   app.get<{ Params: { id: string } }>('/api/document/:id', async (request, reply) => {
     const id = Number.parseInt(request.params.id, 10);
     const doc = db
@@ -557,6 +570,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       ),
       path_to_root,
       duplicates: twins,
+      image_pages: await imagePages(id),
       tags,
       linked: linkedPeople(db, id),
       recorded: db
@@ -2667,6 +2681,37 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 
   /**
+   * A TIFF as something browsers can show, which is what archives hand out and
+   * no browser but Safari opens. The original is in /file/.
+   */
+  app.get<{ Params: { id: string } }>('/image/:id', async (request, reply) => {
+    const found = originalOf(Number.parseInt(request.params.id, 10));
+    if ('error' in found) return reply.code(found.code).send({ error: found.error });
+    if (!isTiff(found.path)) {
+      return reply.code(415).send({ error: 'Only TIFF images need converting' });
+    }
+
+    // Converting takes seconds on a NAS: the browser keeps it, but asks
+    // whether it has changed.
+    const etag = `"${found.hash}"`;
+    reply.header('etag', etag).header('cache-control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+
+    try {
+      const image = sharp(found.path).rotate().toColourspace('srgb');
+      // Pure black and white, as microfilm is scanned: JPEG blurs its edges
+      // and takes more room.
+      const { bitsPerSample } = await image.metadata();
+      return bitsPerSample === 1
+        ? reply.type('image/png').send(await image.png().toBuffer())
+        : reply.type('image/jpeg').send(await image.jpeg({ quality: 90 }).toBuffer());
+    } catch {
+      reply.removeHeader('etag');
+      return reply.code(422).send({ error: 'The image could not be read' });
+    }
+  });
+
+  /**
    * The original document. Served from the user's folder, always read-only
    * and always checking that the path does not escape the indexed root.
    */
@@ -2730,6 +2775,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 }
 
+const isTiff = (path: string): boolean => /\.tiff?$/i.test(path);
+
 /**
  * Replaces the stored reading warnings of a row with those still open, and
  * drops the `described_*` columns fetched only to work that out.
@@ -2757,44 +2804,6 @@ function truncate(text: string, max = 320): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean;
-}
-
-/**
- * Keeps only the structural tags of interest from the converted HTML.
- *
- * The result is inserted into the page, and a .docx is a file that may come
- * from anywhere: although Mammoth does not emit scripts, it is unwise to rely
- * on that. A short list of tags is allowed and no attributes at all, except
- * the source of embedded images.
- */
-function sanitizeHtml(html: string): string {
-  const ALLOWED = new Set([
-    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 'sub', 'sup',
-    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-    'ul', 'ol', 'li',
-    'table', 'thead', 'tbody', 'tr', 'td', 'th',
-    'blockquote', 'hr', 'img',
-  ]);
-
-  return (
-    html
-      // Out with any executable or style block, along with its contents.
-      .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
-      // And any tag not on the list.
-      .replace(/<\/?([a-zA-Z0-9]+)((?:\s[^>]*)?)\/?>/g, (tag, name: string, atributos: string) => {
-        const n = name.toLowerCase();
-        if (!ALLOWED.has(n)) return '';
-        if (tag.startsWith('</')) return `</${n}>`;
-
-        // Only images keep an attribute, and only if it is inline data:
-        // never an external address, which would leak the request.
-        if (n === 'img') {
-          const src = /\ssrc\s*=\s*"(data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+)"/i.exec(atributos);
-          return src ? `<img src="${src[1]}" alt="">` : '';
-        }
-        return `<${n}>`;
-      })
-  );
 }
 
 /**

@@ -105,24 +105,19 @@ export function clearMarks(container) {
 /* ---------- PDF: boxes over the canvas ---------- */
 
 /**
- * Searches for the term on an already rendered page and places a box over
- * each occurrence.
+ * Searches the text of a page and places a box over each occurrence.
  *
  * PDF.js delivers the text fragments with their position in the PDF
- * coordinate system; they have to be carried over to the canvas one using the
- * same viewport the page was rendered with.
+ * coordinate system; they have to be carried over to the one of the page. The
+ * boxes are placed in proportion to the page, so that they stay in their
+ * place whatever size it is shown at.
  */
-export async function markOnPage(pdf, pageNumber, sheet, term, cssScale) {
-  for (const old of sheet.querySelectorAll('.pdf-mark')) old.remove();
-  if (!term) return [];
-
-  const needle = normalise(term);
+export function markOnPage(content, viewport, sheet, term) {
+  const needle = normalise(term ?? '');
   if (!needle) return [];
 
-  const page = await pdf.getPage(pageNumber);
-  const content = await page.getTextContent();
-  const viewport = page.getViewport({ scale: cssScale });
-
+  const across = (n) => `${(n / viewport.width) * 100}%`;
+  const down = (n) => `${(n / viewport.height) * 100}%`;
   const marks = [];
 
   for (const chunk of content.items) {
@@ -131,36 +126,28 @@ export async function markOnPage(pdf, pageNumber, sheet, term, cssScale) {
     if (!flat.includes(needle)) continue;
 
     // The fragment matrix composed with the viewport one: it carries the PDF
-    // coordinates over to those of the rendered page.
+    // coordinates over to those of the page. In it, m[4] and m[5] are the
+    // corner of the fragment and hypot(m[2], m[3]) its line height.
     const m = compose(viewport.transform, chunk.transform);
-
-    // In the composed matrix, m[4] and m[5] are the corner of the fragment
-    // and hypot(m[2], m[3]) its line height.
     const left = m[4];
     const bottom = m[5];
     const height = Math.hypot(m[2], m[3]);
+    const perCharacter = chunk.width / Math.max(1, chunk.str.length);
 
-    // The width comes in PDF units: it needs the same scale as the rest of
-    // the page.
-    const totalWidth = chunk.width * cssScale;
-    const perCharacter = totalWidth / Math.max(1, chunk.str.length);
-
-    let from = 0;
-    let pos = flat.indexOf(needle, from);
+    let pos = flat.indexOf(needle);
     while (pos !== -1) {
       const mark = document.createElement('div');
       mark.className = 'pdf-mark';
-      mark.style.left = `${left + pos * perCharacter}px`;
-      // The PDF vertical origin sits at the baseline; the canvas one at the
-      // top, so the line height has to be subtracted.
-      mark.style.top = `${bottom - height}px`;
-      mark.style.width = `${needle.length * perCharacter}px`;
-      mark.style.height = `${height}px`;
+      mark.style.left = across(left + pos * perCharacter);
+      // The PDF vertical origin sits at the baseline; the one of the page at
+      // the top, so the line height has to be subtracted.
+      mark.style.top = down(bottom - height);
+      mark.style.width = across(needle.length * perCharacter);
+      mark.style.height = down(height);
       sheet.appendChild(mark);
       marks.push(mark);
 
-      from = pos + needle.length;
-      pos = flat.indexOf(needle, from);
+      pos = flat.indexOf(needle, pos + needle.length);
     }
   }
 
@@ -177,21 +164,4 @@ function compose(m1, m2) {
     m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
     m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
   ];
-}
-
-/**
- * Works out which pages of a PDF the term appears on, without rendering them.
- * This is what allows jumping straight to the first, even if it is page 20.
- */
-export async function pagesWithTerm(pdf, term) {
-  const needle = normalise(term);
-  if (!needle) return [];
-
-  const pages = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const content = await (await pdf.getPage(n)).getTextContent();
-    const text = normalise(content.items.map((i) => ('str' in i ? i.str : '')).join(' '));
-    if (text.includes(needle)) pages.push(n);
-  }
-  return pages;
 }

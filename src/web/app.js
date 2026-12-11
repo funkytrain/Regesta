@@ -6,12 +6,8 @@
  */
 
 import { binarizeImage } from './threshold.js';
-import {
-  markInNodes,
-  clearMarks,
-  markOnPage,
-  pagesWithTerm,
-} from './find-in-document.js';
+import { markInNodes, clearMarks } from './find-in-document.js';
+import { PdfViewer, loadPdfJs, pdfSource } from './pdf-viewer.js';
 import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
 import { saveLater, saveNow } from './autosave.js';
 import {
@@ -2752,6 +2748,12 @@ function filePanel(d) {
              <strong>${d.duplicates.length}</strong> identical copy/copies in other folders.</p>`
         : ''
     }
+    ${
+      d.image_pages > 1
+        ? `<p class="gramps-pista">This file holds ${d.image_pages} pages and only the first is
+             shown. Open the original to see the rest.</p>`
+        : ''
+    }
     <p style="margin-top:1.2rem">
       <a class="original-link" href="/file/${d.id}" target="_blank" rel="noopener">Open the original in a new tab</a>
     </p>
@@ -3777,6 +3779,7 @@ async function showByFormat(d) {
     family === 'text' || family === 'word' || family === 'pdf' || family === 'html',
   );
 
+  if (family !== 'pdf') pdfViewer.close();
   // Image adjustments do not apply outside the image viewer.
   if (family !== 'image') togglePanel(false);
 
@@ -3805,7 +3808,16 @@ function showImage(d) {
   closeEntry();
   void loadCrops(d.id);
 
-  fuenteOriginal = `/file/${d.id}`;
+  // No browser shows a TIFF: the server turns it into something it does.
+  fuenteOriginal = /^\.tiff?$/i.test(d.extension ?? '') ? `/image/${d.id}` : `/file/${d.id}`;
+  const mine = currentLoad;
+  visorImg.onerror = () => {
+    // Emptying the image on closing is not a failure.
+    if (mine !== currentLoad) return;
+    document.getElementById('viewer-canvas').hidden = true;
+    document.getElementById('viewer-other').hidden = false;
+    showOther(d);
+  };
   visorImg.src = fuenteOriginal;
   visorImg.alt = d.person ?? d.name;
   // An archive scan is around 2000 px wide: at 100 % it would overflow the
@@ -3822,33 +3834,27 @@ function showImage(d) {
 /** Identifier of the load in progress, to discard the ones abandoned. */
 let currentLoad = 0;
 
-/**
- * State of the PDF viewer. A null `scale` means 'fitted to width', which is
- * how it opens; a number is a zoom level chosen by the user.
- */
-const pdfEstado = { documento: null, escala: null, paginasHechas: 0, observador: null };
+const pdfViewer = new PdfViewer(
+  document.getElementById('viewer-pdf'),
+  document.getElementById('pdf-sheets'),
+);
 
 async function showPdf(d) {
   const sheets = document.getElementById('pdf-sheets');
   const counter = document.getElementById('pdf-pages');
   const mine = ++currentLoad;
 
+  pdfViewer.close();
   sheets.innerHTML = '<p class="pdf-loading">Opening the document…</p>';
   counter.hidden = true;
-  pdfEstado.documento = null;
-  pdfEstado.escala = null;
-  pdfEstado.observador?.disconnect();
 
   try {
-    const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument(pdfSource(d.id)).promise;
-    if (mine !== currentLoad) return; // another document was opened meanwhile
+    if (!(await pdfViewer.open(d.id))) return; // another was opened meanwhile
+    if (mine !== currentLoad) return pdfViewer.close();
 
-    pdfEstado.documento = pdf;
-    counter.textContent = `${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}`;
+    counter.textContent = `${pdfViewer.pageCount} page${pdfViewer.pageCount === 1 ? '' : 's'}`;
     counter.hidden = false;
-
-    await renderPdf(mine);
+    refreshPdfZoom();
   } catch {
     if (mine !== currentLoad) return;
     sheets.innerHTML = `<p class="pdf-loading">The PDF could not be opened.
@@ -3856,137 +3862,14 @@ async function showPdf(d) {
   }
 }
 
-/** Renders the first pages and prepares the rest for when they come near. */
-async function renderPdf(mine) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  const sheets = document.getElementById('pdf-sheets');
-  sheets.innerHTML = '';
-  pdfEstado.observador?.disconnect();
-
-  // The first are rendered and the rest as scrolling approaches them: a
-  // forty-folio file would take too long all at once.
-  const primeras = Math.min(pdf.numPages, 3);
-  for (let n = 1; n <= primeras; n++) {
-    if (mine !== currentLoad) return;
-    sheets.appendChild(await drawPage(pdf, n));
-  }
-  pdfEstado.paginasHechas = primeras;
-
-  if (pdf.numPages > primeras) prepareRestOfPdf(pdf, primeras, mine, sheets);
+function zoomPdf(action) {
+  pdfViewer.zoom(action);
   refreshPdfZoom();
 }
 
-/** Scale at which it is drawn: the chosen one, or the one that fits the width. */
-function pdfScale(base) {
-  if (pdfEstado.escala !== null) return pdfEstado.escala;
-
-  // The panel may still be unmeasured when the first page is rendered, and a
-  // width of zero would produce tiny pages. In that case it is estimated from
-  // the window, discounting the side record panel.
-  const medido = document.getElementById('viewer-pdf').clientWidth;
-  const wide = medido > 100 ? medido : Math.max(320, window.innerWidth - 380);
-
-  const disponible = Math.min(900, wide - 48);
-  return Math.max(0.2, disponible / base.width);
-}
-
-/** Renders a PDF page onto a canvas at screen resolution. */
-async function drawPage(pdf, formatNumber) {
-  const page = await pdf.getPage(formatNumber);
-  const base = page.getViewport({ scale: 1 });
-
-  // The scale is multiplied by the screen density so the text does not come
-  // out blurry on high-resolution monitors.
-  const escala = pdfScale(base);
-  const densidad = Math.min(2, window.devicePixelRatio || 1);
-  const vista = page.getViewport({ scale: escala * densidad });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = vista.width;
-  canvas.height = vista.height;
-  canvas.style.width = `${vista.width / densidad}px`;
-
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vista }).promise;
-
-  const hoja = document.createElement('div');
-  hoja.className = 'pdf-sheet';
-  hoja.appendChild(canvas);
-  if (pdf.numPages > 1) {
-    const tag = document.createElement('span');
-    tag.className = 'pdf-number';
-    tag.textContent = `${formatNumber} / ${pdf.numPages}`;
-    hoja.appendChild(tag);
-  }
-  return hoja;
-}
-
-/** Changes the magnification and redraws what is on screen. */
-async function zoomPdf(action) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  if (action === 'wide') {
-    pdfEstado.escala = null;
-  } else {
-    // On touching the zoom for the first time, the current on-screen scale
-    // is the starting point, not 1: otherwise the first press would jump.
-    if (pdfEstado.escala === null) {
-      const base = (await pdf.getPage(1)).getViewport({ scale: 1 });
-      pdfEstado.escala = pdfScale(base);
-    }
-    const factor = action === 'mas' ? 1.25 : 1 / 1.25;
-    pdfEstado.escala = Math.max(0.2, Math.min(5, pdfEstado.escala * factor));
-  }
-
-  await renderPdf(currentLoad);
-  document.getElementById('viewer-pdf').scrollTop = 0;
-
-  // Search marks are positioned in pixels over the pages: redrawing at
-  // another scale means recalculating them.
-  if (docFinder.term && docFinder.family === 'pdf') {
-    const guardado = docFinder.current;
-    await findInDocument(docFinder.term);
-    if (guardado >= 0 && docFinder.marks.length > 0) goToMatch(guardado);
-  }
-}
-
 function refreshPdfZoom() {
-  const salida = document.getElementById('pdf-zoom');
-  salida.textContent =
-    pdfEstado.escala === null ? 'Fitted' : `${Math.round(pdfEstado.escala * 100)} %`;
-}
-
-/** Renders the remaining pages as the user scrolls towards them. */
-function prepareRestOfPdf(pdf, done, mine, sheets) {
-  let siguiente = done + 1;
-  let ocupado = false;
-
-  const centinela = document.createElement('div');
-  centinela.style.height = '1px';
-  sheets.appendChild(centinela);
-
-  const observador = new IntersectionObserver(async (entradas) => {
-    if (!entradas[0].isIntersecting || ocupado) return;
-    if (mine !== currentLoad) return observador.disconnect();
-
-    ocupado = true;
-    const hasta = Math.min(pdf.numPages, siguiente + 2);
-    for (; siguiente <= hasta; siguiente++) {
-      if (mine !== currentLoad) return observador.disconnect();
-      sheets.insertBefore(await drawPage(pdf, siguiente), centinela);
-    }
-    pdfEstado.paginasHechas = siguiente - 1;
-    ocupado = false;
-
-    if (siguiente > pdf.numPages) {
-      observador.disconnect();
-      centinela.remove();
-    }
-  });
-  observador.observe(centinela);
-  pdfEstado.observador = observador;
+  document.getElementById('pdf-zoom').textContent =
+    pdfViewer.scale === null ? 'Fitted' : `${Math.round(pdfViewer.scale * 100)} %`;
 }
 
 /**
@@ -4019,27 +3902,6 @@ async function showWord(d) {
     body.innerHTML = `<p>The document could not be converted.
       <a href="/file/${d.id}" target="_blank" rel="noopener">Open the original</a></p>`;
   }
-}
-
-/**
- * Only the pieces a page needs are asked for: left to itself PDF.js goes on to
- * download the whole file, which for a scanned book is hundreds of megabytes.
- */
-const pdfSource = (id) => ({
-  url: `/file/${id}`,
-  disableAutoFetch: true,
-  disableStream: true,
-  rangeChunkSize: 512 * 1024,
-});
-
-/** PDF.js is loaded only the first time it is needed. */
-let pdfjsCargado = null;
-function loadPdfJs() {
-  pdfjsCargado ??= import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
-    m.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
-    return m;
-  });
-  return pdfjsCargado;
 }
 
 async function showText(d) {
@@ -4134,6 +3996,7 @@ async function openDocFinder(term) {
 
 function closeDocFinder() {
   panelBuscador.hidden = true;
+  currentFind++;
   clearHighlights();
   docFinder.term = '';
   docFinder.marks = [];
@@ -4152,14 +4015,18 @@ function clearHighlights() {
   for (const brand of document.querySelectorAll('.pdf-mark')) brand.remove();
 }
 
+/** Identifies the latest search: the ones before it are abandoned. */
+let currentFind = 0;
+
 /** Searches for the term and scrolls the view to the first match. */
 async function findInDocument(term) {
+  const mine = ++currentFind;
+  clearHighlights();
   docFinder.term = term;
   docFinder.marks = [];
   docFinder.current = -1;
 
   if (!term.trim()) {
-    clearHighlights();
     cuentaBuscador.textContent = '';
     cuentaBuscador.classList.remove('no-results');
     return;
@@ -4173,69 +4040,24 @@ async function findInDocument(term) {
     const body = htmlBody();
     if (body) docFinder.marks = markInNodes(body, term);
   } else if (docFinder.family === 'pdf') {
-    await findInPdf(term);
+    // The first match is shown as soon as it turns up: going through a whole
+    // book takes a while.
+    cuentaBuscador.classList.remove('no-results');
+    cuentaBuscador.textContent = 'searching…';
+    await pdfViewer.find(
+      term,
+      (marks) => {
+        docFinder.marks.push(...marks);
+        if (docFinder.current < 0) goToMatch(0);
+        updateCount();
+      },
+      () => mine !== currentFind,
+    );
+    if (mine !== currentFind) return;
   }
 
   updateCount();
-  if (docFinder.marks.length > 0) goToMatch(0);
-}
-
-/**
- * Searches a PDF. The pages containing the term are rendered first, because
- * the match may be on page twenty and waiting for scrolling to reach it would
- * be no use at all.
- */
-async function findInPdf(term) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  cuentaBuscador.textContent = 'searching…';
-  const pages = await pagesWithTerm(pdf, term);
-  if (docFinder.term !== term) return; // the user kept typing
-
-  if (pages.length === 0) {
-    clearHighlights();
-    return;
-  }
-
-  // Every page holding a match is guaranteed to be rendered.
-  await ensurePages(pages);
-  if (docFinder.term !== term) return;
-
-  const sheets = [...document.querySelectorAll('.pdf-sheet')];
-
-  for (const n of pages) {
-    const hoja = sheets[n - 1];
-    if (!hoja) continue;
-
-    // The scale that matters is the one the page REALLY occupies on screen,
-    // not the one it was rendered at: the container's maximum width may have
-    // shrunk it, and a mark computed from the other ends up misplaced.
-    const canvas = hoja.querySelector('canvas');
-    if (!canvas) continue;
-    const base = (await pdf.getPage(n)).getViewport({ scale: 1 });
-    const escalaReal = canvas.getBoundingClientRect().width / base.width;
-
-    const marks = await markOnPage(pdf, n, hoja, term, escalaReal);
-    docFinder.marks.push(...marks);
-  }
-}
-
-/** Renders whatever pages are missing to cover the ones requested. */
-async function ensurePages(numbers) {
-  const pdf = pdfEstado.documento;
-  const maxima = Math.max(...numbers);
-  if (pdfEstado.paginasHechas >= maxima) return;
-
-  const sheets = document.getElementById('pdf-sheets');
-  const centinela = sheets.querySelector('div[style*="height: 1px"]');
-
-  for (let n = pdfEstado.paginasHechas + 1; n <= maxima; n++) {
-    const hoja = await drawPage(pdf, n);
-    if (centinela) sheets.insertBefore(hoja, centinela);
-    else sheets.appendChild(hoja);
-  }
-  pdfEstado.paginasHechas = maxima;
+  if (docFinder.current < 0 && docFinder.marks.length > 0) goToMatch(0);
 }
 
 function updateCount() {
@@ -4264,7 +4086,9 @@ function goToMatch(idx) {
   // browser has not yet recalculated where each one sits, so scrolling right
   // now would move nothing.
   requestAnimationFrame(() => {
-    marks[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Gliding past a hundred pages would draw them all on the way.
+    const isFar = Math.abs(marks[i].getBoundingClientRect().top) > 3 * window.innerHeight;
+    marks[i].scrollIntoView({ block: 'center', inline: 'nearest', behavior: isFar ? 'auto' : 'smooth' });
   });
   updateCount();
 }
@@ -4293,7 +4117,7 @@ function closeViewer(options = {}) {
   closeDocFinder();
   closeEntry();
   toggleCropMode(false);
-  document.getElementById('pdf-sheets').innerHTML = '';
+  pdfViewer.close();
   document.getElementById('text-body').textContent = '';
   document.getElementById('word-body').innerHTML = '';
   document.getElementById('html-frame').removeAttribute('src');
@@ -5690,7 +5514,7 @@ function enableSheetHandle() {
     if (handle.hasPointerCapture?.(e.pointerId)) handle.releasePointerCapture(e.pointerId);
     // The canvas has changed size: the document refits into the space left.
     if (viewerEl.classList.contains('es-imagen')) fitToWindow();
-    else if (viewerEl.classList.contains('es-pdf') && pdfEstado.escala === null) void zoomPdf('wide');
+    else if (viewerEl.classList.contains('es-pdf') && pdfViewer.scale === null) zoomPdf('fit');
   };
   handle.addEventListener('pointerup', release);
   handle.addEventListener('pointercancel', release);
@@ -5844,9 +5668,9 @@ campoBuscador.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('pdf-in').addEventListener('click', () => zoomPdf('mas'));
-document.getElementById('pdf-out').addEventListener('click', () => zoomPdf('menos'));
-document.getElementById('pdf-width').addEventListener('click', () => zoomPdf('wide'));
+document.getElementById('pdf-in').addEventListener('click', () => zoomPdf('in'));
+document.getElementById('pdf-out').addEventListener('click', () => zoomPdf('out'));
+document.getElementById('pdf-width').addEventListener('click', () => zoomPdf('fit'));
 
 /* ---------- Panel de adjustments ---------- */
 
@@ -5971,21 +5795,21 @@ function onViewerKey(e) {
     // screen.
     case '+':
     case '=':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('mas');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('in');
       else {
         state.zoom = Math.min(8, state.zoom * 1.25);
         applyZoom();
       }
       break;
     case '-':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('menos');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('out');
       else {
         state.zoom = Math.max(0.05, state.zoom / 1.25);
         applyZoom();
       }
       break;
     case '0':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('wide');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('fit');
       else fitToWindow();
       break;
     case 'l':

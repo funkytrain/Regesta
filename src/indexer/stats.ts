@@ -7,6 +7,7 @@
  * without opening the interface.
  */
 
+import '../env.js';
 import { resolve } from 'node:path';
 import { openDb } from '../server/db.js';
 

@@ -6,6 +6,7 @@
  * machine on the local network.
  */
 
+import '../env.js';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
@@ -13,6 +14,7 @@ import fastifyStatic from '@fastify/static';
 import { openDb, readSetting, writeSetting } from './db.js';
 import { registerApi } from './api.js';
 import { registerHostCheck } from './hosts.js';
+import { registerSecurityHeaders } from './headers.js';
 import { Backups, copiesToKeep } from './backup.js';
 import { Watcher } from '../indexer/watcher.js';
 import { purgeSkippedFolders } from '../indexer/indexer.js';
@@ -41,6 +43,7 @@ const app = Fastify({
 });
 
 registerHostCheck(app);
+registerSecurityHeaders(app);
 
 // Clears out what folder watching let in from Synology snapshots before that
 // was fixed. After the first run it finds nothing and costs nothing.

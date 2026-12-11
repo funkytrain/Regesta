@@ -212,12 +212,13 @@ src/indexer/   walks the folder, reads file names, extracts text
 src/server/    API, Gramps reader, export
 src/web/       interface
 profiles/      archive vocabularies
-tests/         168 tests, written against real file names
+tests/         written against real file names; tests/ui drives a real browser
 ```
 
 ```bash
-npm test          # 168 tests
+npm test
 npm run typecheck
+npm run test:ui   # needs "npx playwright install chromium" the first time
 npm run stats     # what the index holds, from the terminal
 ```
 

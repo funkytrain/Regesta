@@ -1,0 +1,146 @@
+import { test, describe, before, after, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright';
+import { startApp, type App } from './app.ts';
+
+let app: App;
+let page: Page;
+
+before(async () => {
+  app = await startApp();
+  page = app.page;
+});
+after(() => app?.close());
+
+/** Opens an address from scratch, as if it had been typed. */
+const go = async (hash: string) => {
+  await page.goto('about:blank');
+  await page.goto(app.url + hash);
+};
+const openDocument = async (name: string) => {
+  await go('#/search');
+  await page.click(`.doc:has-text("${name}")`);
+  await page.waitForSelector('#record-read');
+};
+
+describe('the interface', () => {
+  // Nothing may fail behind the scenes, whatever is being tested.
+  afterEach(() => assert.deepEqual(app.troubles(), []));
+
+  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'gaps', 'duplicates']) {
+    test(`the ${screen} screen opens`, async () => {
+      await go(`#/${screen}`);
+      await page.waitForFunction(() => {
+        const text = document.getElementById('main')!.textContent!.trim();
+        return text !== '' && !/^(Loading|Searching)/.test(text);
+      });
+      assert.doesNotMatch(await page.textContent('#main') ?? '', /Could not load/);
+    });
+  }
+
+  test('its fonts come with it', async () => {
+    await go('#/home');
+    await page.evaluate(() => document.fonts.ready);
+    const loaded = await page.evaluate(() =>
+      [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', '')));
+    assert.ok(loaded.includes('Inter') && loaded.includes('Spectral'), loaded.join());
+  });
+
+  test('filters narrow the list down, and come off one by one', async () => {
+    await go('#/search');
+    const count = async (n: number) => {
+      await page.waitForFunction(
+        (n) => document.querySelector('.search-summary strong')?.textContent === String(n), n);
+    };
+    await count(10);
+    await page.selectOption('#sel-type', 'baptism');
+    await count(3);
+    await page.click('[data-unit-exp]:has-text("Parroquia")');
+    await count(2);
+    await page.fill('#year-from', '1760');
+    await page.press('#year-from', 'Enter');
+    await count(1);
+    await page.reload();
+    await count(1);
+    await page.click('[data-drop-filter="unit"]');
+    await count(2);
+    await page.click('[data-drop-filter="all"]');
+    await count(10);
+  });
+
+  test('what is typed survives closing the page at once', async () => {
+    await openDocument('ANA GIL');
+    await page.click('#record-edit');
+    await page.fill('[data-field="notes"]', 'typed and closed');
+    await page.reload();
+    await page.waitForSelector('#record-read:has-text("typed and closed")');
+  });
+
+  test('several documents are edited at once', async () => {
+    await go('#/search?unit=1');
+    await page.waitForSelector('.doc');
+    const unit = app.db.prepare('SELECT unit_id FROM document WHERE path LIKE ?').get('Varios%') as { unit_id: number };
+    for (const i of [0, 1]) await page.click(`.doc >> nth=${i} >> .doc-select`);
+    await page.click('[data-batch="edit"]');
+    await page.selectOption('[data-batch-field="unit_id"]', String(unit.unit_id));
+    page.once('dialog', (d) => void d.accept());
+    await page.click('#batch-apply');
+    await page.waitForSelector('#batch-panel', { state: 'detached' });
+    const n = app.db.prepare('SELECT COUNT(*) AS n FROM document WHERE unit_id = ?').get(unit.unit_id);
+    assert.deepEqual({ ...n }, { n: 6 });
+  });
+
+  describe('the viewer', () => {
+    for (const name of ['ANA GIL', 'plano.tif']) {
+      test(`shows ${name}`, async () => {
+        await openDocument(name);
+        await page.waitForFunction(() =>
+          (document.getElementById('viewer-img') as HTMLImageElement).naturalWidth === 300);
+        assert.equal(await page.isVisible('#viewer-canvas'), true);
+      });
+    }
+
+    test('shows a text', async () => {
+      await openDocument('carta.txt');
+      await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
+    });
+
+    test('shows a saved web page', async () => {
+      await openDocument('pagina.html');
+      await page.frameLocator('#html-frame').locator('h1').waitFor();
+    });
+
+    test('opens a long PDF where what was searched for is', async () => {
+      await go('#/search?q=testamento');
+      await page.click('.doc:has-text("libro.pdf")');
+      await page.waitForSelector('.pdf-mark.active');
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      assert.match(await sheet.textContent() ?? '', /180 \/ 200/);
+      await sheet.locator('canvas').waitFor();
+      const mark = (await page.locator('.pdf-mark.active').boundingBox())!;
+      assert.ok(mark.y > 50 && mark.y < 850, `the match is on screen: ${mark.y}`);
+
+      // What made the browser run out of memory: all the pages before it.
+      const drawn = await page.locator('.pdf-sheet canvas').count();
+      assert.ok(drawn <= 8, `${drawn} pages drawn`);
+    });
+
+    test('enlarges a PDF without losing the place', async () => {
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      const before = (await sheet.boundingBox())!;
+      for (let i = 0; i < 4; i++) await page.click('#pdf-in');
+      const after = (await sheet.boundingBox())!;
+      assert.ok(after.width > before.width * 1.5, `${before.width} -> ${after.width}`);
+      assert.ok(after.y < 900 && after.y + after.height > 0, 'it is still on screen');
+      await page.click('#pdf-width');
+      await page.waitForFunction(() => document.querySelectorAll('.pdf-sheet canvas').length <= 8);
+    });
+
+    test('lets go of a PDF on closing it', async () => {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#viewer', { state: 'hidden' });
+      assert.equal(await page.locator('.pdf-sheet').count(), 0);
+    });
+  });
+});
