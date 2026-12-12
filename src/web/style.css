@@ -285,6 +285,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .br-title:first-child { margin-top: .2rem; }
 
 .node-exp[hidden] { display: none; }
+/* Under filters, what has nothing left: still there, but clearly a dead end. */
+.node-exp.zero { opacity: .45; }
+.node-exp.zero.active { opacity: 1; }
 .br-filter-row { position: relative; margin-bottom: .4rem; }
 .br-filter {
   width: 100%; box-sizing: border-box; font: inherit; font-size: .8rem;

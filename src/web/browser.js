@@ -34,6 +34,16 @@ export const centuryName = (century) =>
 /** Expanded branches, so they do not collapse on repaint. */
 const expanded = new Set();
 
+/**
+ * Whether the lists are being counted under filters. Then an item with nothing
+ * left is dimmed: it can still be chosen, but it is clear it leads nowhere.
+ */
+let faceted = false;
+export const setFaceted = (on) => {
+  faceted = on;
+};
+const dim = (n) => (faceted && n === 0 ? 'zero' : '');
+
 /* ---------- Folder tree ---------- */
 
 export function renderFolders(nodes, selection) {
@@ -56,7 +66,7 @@ export function renderFolders(nodes, selection) {
 
         return `
           <div>
-            <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
+            <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''} ${dim(n.documents)}"
                     data-unit-exp="${n.id}" data-key="c${n.id}" ${hasChildren ? `aria-expanded="${open}"` : ''}
                     data-title="${esc(n.title)}"
                     title="${esc(n.title)} - ${plural(n.documents, '{0} document', '{0} documents')}">
@@ -118,7 +128,7 @@ export function renderRecordTypes(types, selection) {
           const act =
             selection?.type === 'record' && selection.id === t.type && selection.century === String(c.century);
           return `
-            <button class="node-exp ${act ? 'active' : ''}"
+            <button class="node-exp ${act ? 'active' : ''} ${dim(c.n)}"
                     data-record-exp="${esc(t.type)}" data-century="${c.century}"
                     data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} - ${esc(CENTURIES[c.century] ?? c.century)}">
               <span class="arrow hollow">▶</span>
@@ -131,7 +141,7 @@ export function renderRecordTypes(types, selection) {
               selection?.type === 'record' && selection.id === t.type && selection.century === 'none'
                 ? 'active'
                 : ''
-            }" data-record-exp="${esc(t.type)}" data-century="none"
+            } ${dim(withoutCentury.n)}" data-record-exp="${esc(t.type)}" data-century="none"
                      data-title="${tr('{0} with no date', esc(RECORD_TYPE_NAMES[t.type] ?? t.type))}">
                <span class="arrow hollow">▶</span>
                <span class="lbl" style="font-style:italic">${tr('no readable date')}</span>
@@ -142,7 +152,7 @@ export function renderRecordTypes(types, selection) {
 
       return `
         <div>
-          <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''}"
+          <button class="node-exp ${active ? 'active' : ''} ${open ? 'open' : ''} ${dim(t.total)}"
                   data-record-exp="${esc(t.type)}" data-key="${key}" aria-expanded="${open}"
                   data-title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)}"
                   title="${esc(RECORD_TYPE_NAMES[t.type] ?? t.type)} - ${plural(t.total, '{0} document', '{0} documents')}">
@@ -207,7 +217,7 @@ export function renderPlaces(places, selection) {
   return filter + places
     .map(
       (p) => `
-        <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''}"
+        <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''} ${dim(p.documents)}"
                 ${fits('br-places-filter', p.name) ? '' : 'hidden'} data-place-exp="${esc(p.name)}"
                 title="${esc(p.name)} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
@@ -233,7 +243,7 @@ export function renderPeople(people, selection) {
         (p) => `
         <button class="node-exp ${
           selection?.type === 'person' && String(selection.id) === String(p.id) ? 'active' : ''
-        }" ${fits('br-people-filter', p.name) ? '' : 'hidden'} data-person-exp="${p.id}" data-title="${esc(p.name)}"
+        } ${dim(p.documents)}" ${fits('br-people-filter', p.name) ? '' : 'hidden'} data-person-exp="${p.id}" data-title="${esc(p.name)}"
                 title="${esc(p.name)}${p.gramps_id ? ` (${esc(p.gramps_id)})` : ''} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
           <span class="lbl">${esc(p.name)}</span>
@@ -256,7 +266,7 @@ export function renderTags(tags, selection) {
                      ${active ? 'checked' : ''}
                      title="${tr('Combine with the other ticked tags')}"
                      aria-label="${tr('Also filter by {0}', esc(t.name))}">
-              <button class="node-exp ${active ? 'active' : ''}"
+              <button class="node-exp ${active ? 'active' : ''} ${dim(t.documents)}"
                       data-tag-exp="${t.id}" data-title="${esc(t.name)}"
                       title="${esc(t.name)}">
                 <span class="tag-dot" ${t.color ? `style="background:${esc(t.color)}"` : ''}></span>
