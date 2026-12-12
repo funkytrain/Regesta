@@ -3,7 +3,7 @@
 import { formatNumber, plural, tr } from './i18n.js';
 import { esc, fetchJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer } from './state.js';
-import { clearFilters, goTo, openDocument, renderBrowser, roleLabel } from './app.js';
+import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel } from './app.js';
 
 /**
  * Identifies in Gramps whoever gives each document its name.
@@ -15,7 +15,7 @@ import { clearFilters, goTo, openDocument, renderBrowser, roleLabel } from './ap
  */
 // `after` and `busy` work as in the review.
 const matches = {
-  queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map(),
+  queue: [], idx: 0, skipped: [], done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map(),
   after: null, busy: false,
 };
 
@@ -104,6 +104,8 @@ async function showMatches() {
   main.innerHTML = `<p class="loading">${tr('Matching against the tree…')}</p>`;
   matches.done = 0;
   matches.after = null;
+  // Starting again from the first brings back everything skipped anyway.
+  matches.skipped = [];
 
   try {
     await fetchMatches();
@@ -183,7 +185,7 @@ function paintMatch() {
 
   const img = s.thumbnail
     ? `<img src="/thumb/${esc(s.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((s.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
+    : `<div class="no-img" ${(s.extension ?? '').toLowerCase() === '.pdf' ? 'data-mini-pdf' : ''}><span class="no-img-ext">${esc((s.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
 
   main.innerHTML = `
     <div class="review">
@@ -216,10 +218,24 @@ function paintMatch() {
           </div>
           <p class="rev-help">
             ${tr('What you link can be changed later, from the entry.')}
+            <br><kbd>←</kbd> ${tr('back to the last skipped /')} <kbd>→</kbd> ${tr('skip without deciding')}
+            ${s.people.length > 1 ? '<br>' + tr('Anyone you leave unticked stays pending: the document will come back for them.') : ''}
           </p>
         </div>
       </div>
     </div>`;
+  previewPdfs(
+    matches.queue.slice(matches.idx, matches.idx + 3).map((q) => ({
+      id: q.document,
+      extension: q.extension,
+      get thumbnail() {
+        return q.thumbnail;
+      },
+      set thumbnail(v) {
+        q.thumbnail = v;
+      },
+    })),
+  );
 }
 
 /** A spouse or the subject, with their candidates from the tree. */
@@ -235,18 +251,19 @@ function personBlock(p, idx) {
   if (!matches.chosen.has(key)) {
     // An uncertain candidate comes unticked: if it did not, pressing Enter
     // would be enough to accept an identification the matching itself does
-    // not support.
+    // not support. Only the first one comes ticked; the rest are for whoever
+    // knows the document names more than one (twins, namesakes).
     const first = p.candidates[0];
-    matches.chosen.set(key, first.certainty === 'uncertain' ? '' : first.gramps_id);
+    matches.chosen.set(key, new Set(first.certainty === 'uncertain' ? [] : [first.gramps_id]));
   }
   const chosen = matches.chosen.get(key);
 
   const options = p.candidates
     .map(
       (c) => `
-      <label class="sug-option ${c.gramps_id === chosen ? 'elegida' : ''}">
-        <input type="radio" name="sug-${idx}" value="${esc(c.gramps_id)}"
-               data-person="${idx}" ${c.gramps_id === chosen ? 'checked' : ''}>
+      <label class="sug-option ${chosen.has(c.gramps_id) ? 'elegida' : ''}">
+        <input type="checkbox" name="sug-${idx}" value="${esc(c.gramps_id)}"
+               data-person="${idx}" ${chosen.has(c.gramps_id) ? 'checked' : ''}>
         <span class="sug-name">${esc(c.name)}</span>
         <span class="tag cert-${esc(c.certainty)}">${esc(tr(c.certainty))}</span>
         <span class="sug-reason">${tr('{0} of {1}', esc(tr(c.event_type)), c.year)} · ${esc(explain(c.why))}</span>
@@ -257,11 +274,6 @@ function personBlock(p, idx) {
   return `<div class="sug-person">
     <p class="sug-read">${esc(p.name)}</p>
     <div class="sug-options">${options}</div>
-    <label class="sug-none">
-      <input type="radio" name="sug-${idx}" value="" data-person="${idx}"
-             ${chosen === '' ? 'checked' : ''}>
-      ${tr('None of these')}
-    </label>
   </div>`;
 }
 
@@ -273,18 +285,24 @@ async function decideMatch(action) {
   if (action === 'link') {
     const links = [];
     s.people.forEach((p, i) => {
-      const grampsId = matches.chosen.get(String(i));
-      if (!grampsId) return;
-      const c = p.candidates.find((x) => x.gramps_id === grampsId);
-      if (!c) return;
-      links.push({
-        document: s.document,
-        gramps_id: c.gramps_id,
-        name: c.name,
-        role: s.role,
-        certainty: c.certainty,
-      });
+      const chosen = matches.chosen.get(String(i));
+      for (const c of p.candidates) {
+        if (!chosen?.has(c.gramps_id) || links.some((l) => l.gramps_id === c.gramps_id)) continue;
+        links.push({
+          document: s.document,
+          gramps_id: c.gramps_id,
+          name: c.name,
+          role: s.role,
+          certainty: c.certainty,
+        });
+      }
     });
+    // The document leaves the queue only when everyone the tree could
+    // identify in it has been linked. If someone was left out it stays, and
+    // comes back for them.
+    const settled = s.people.every(
+      (p, i) => p.candidates.length === 0 || (matches.chosen.get(String(i))?.size ?? 0) > 0,
+    );
 
     if (links.length > 0) {
       matches.busy = true;
@@ -296,7 +314,7 @@ async function decideMatch(action) {
         });
         if (!r.ok) throw new Error(tr('not saved'));
         matches.done += links.length;
-        matches.total = Math.max(0, matches.total - 1);
+        if (settled) matches.total = Math.max(0, matches.total - 1);
       } catch {
         return; // offline: do not advance, so the decision is not lost
       } finally {
@@ -305,6 +323,7 @@ async function decideMatch(action) {
     }
   }
 
+  if (action === 'skip') matches.skipped.push(s);
   matches.chosen.clear();
   matches.idx++;
   if (matches.idx >= matches.queue.length && matches.total > 0) {
@@ -351,13 +370,24 @@ async function acceptCertainMatches() {
   await showMatches();
 }
 
+/** Brings back the last document skipped, as the review does. */
+function backMatch() {
+  if (matches.busy) return;
+  const s = matches.skipped.pop();
+  if (!s) return;
+  matches.queue.splice(matches.idx, 0, s);
+  matches.chosen.clear();
+  renderMatch();
+}
+
 document.addEventListener('change', (e) => {
   const option = e.target.closest('[data-person]');
   if (!option) return;
-  matches.chosen.set(option.dataset.person, option.value);
-  for (const l of document.querySelectorAll(`[name="sug-${option.dataset.person}"]`)) {
-    l.closest('.sug-option')?.classList.toggle('elegida', l.checked);
-  }
+  const chosen = matches.chosen.get(option.dataset.person) ?? new Set();
+  if (option.checked) chosen.add(option.value);
+  else chosen.delete(option.value);
+  matches.chosen.set(option.dataset.person, chosen);
+  option.closest('.sug-option')?.classList.toggle('elegida', option.checked);
 });
 
 document.addEventListener('click', (e) => {
@@ -375,8 +405,11 @@ document.addEventListener('click', (e) => {
 // Matching shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
   if (state.section !== 'people' || state.peopleView !== 'queue' || !viewer.hidden) return;
-  if (keyIsTaken(e) || e.repeat) return;
-  if (!main.querySelector('.review')) return; // the record is not on screen
+  // A candidate's box that was just ticked keeps the focus, and Enter on it
+  // would otherwise be taken as "typing in a field" and not link anything.
+  const onOption = e.target.matches?.('.sug-option input');
+  if ((keyIsTaken(e) && !(onOption && !e.ctrlKey && !e.altKey && !e.metaKey)) || e.repeat) return;
+  if (!main.querySelector('.review, .review-end')) return; // no record on screen nor an end of queue
 
   switch (e.key) {
     case 'Enter':
@@ -384,6 +417,9 @@ document.addEventListener('keydown', (e) => {
       break;
     case 'ArrowRight':
       void decideMatch('skip');
+      break;
+    case 'ArrowLeft':
+      backMatch();
       break;
     case 'v':
     case 'V': {

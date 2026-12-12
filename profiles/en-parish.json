@@ -15,18 +15,42 @@
   "yearRange": { "min": 1538, "max": "current" },
 
   "recordTypes": {
-    "baptism": { "match": ["BAPTISM", "BAPTISMS", "CHRISTENING"] },
+    "baptism": { "match": ["BAPTISM", "BAPTISMS", "CHRISTENING", "BAPTISM CERTIFICATE"] },
     "birth": { "match": ["BIRTH", "BIRTHS", "BIRTH CERTIFICATE"] },
-    "marriage": { "match": ["MARRIAGE", "MARRIAGES"] },
+    "marriage": { "match": ["MARRIAGE", "MARRIAGES", "WEDDING", "MARRIAGE CERTIFICATE"] },
     "marriage_licence": { "match": ["MARRIAGE LICENCE", "MARRIAGE LICENSE", "BANNS", "ALLEGATION"] },
-    "burial": { "match": ["BURIAL", "BURIALS", "DEATH", "DEATHS"] },
+    "burial": {
+      "match": ["BURIAL", "BURIALS", "DEATH", "DEATHS", "DEATH CERTIFICATE", "FUNERAL", "INTERMENT"]
+    },
     "confirmation": { "match": ["CONFIRMATION", "CONFIRMATIONS"] },
-    "census": { "match": ["CENSUS"] },
+    "census": {
+      "match": ["CENSUS", "CENSUSES", "CENSUS RETURN", "CENSUS RETURNS", "ENUMERATION"]
+    },
     "index": { "match": ["INDEX", "INDEXES", "INDICES"] },
     "record": { "match": ["ENTRY", "RECORD", "REGISTER"] }
   },
 
   "joiners": ["AND", "TO", "WITH"],
+
+  "typePrefixes": [
+    "APPLICATION FOR CERTIFICATE OF",
+    "APPLICATION FOR",
+    "REQUEST FOR CERTIFICATE OF",
+    "REQUEST FOR",
+    "CERTIFIED COPY OF",
+    "CERTIFICATE OF",
+    "CERTIFICATE",
+    "CERT",
+    "COPY OF",
+    "COPY",
+    "EXTRACT OF",
+    "TRANSCRIPTION OF",
+    "TRANSCRIPT OF",
+    "TRANSCRIPTION",
+    "TRANSCRIPT"
+  ],
+
+  "typeConnectors": ["OF", "FOR"],
 
   "userMarks": ["POSSIBLE", "CHECK", "REVIEW", "DOUBTFUL", "UNSURE"],
 
@@ -38,7 +62,13 @@
     "^\\d{1,4}\\.(jpe?g|png|tiff?)$",
     "^(IMG|DSC|DSCN|P)[-_]?\\d+",
     "^WhatsApp\\s+Image",
-    "^Scan\\s*\\d+$"
+    "^Scan\\s*\\d+$",
+    "^chrome_",
+    "^ReadMe\\b",
+    "^NOTES?\\.",
+    "^\\d{8,}",
+    "AutoClusters",
+    "MyTrueAncestry"
   ],
 
   "roles": [

@@ -231,3 +231,64 @@ describe('parseName - spans of years', () => {
     assert.ok(r.warnings.includes('no_year'));
   });
 });
+
+describe('parseName - words around the record type', () => {
+  test('CENSO and PADRON are a census', () => {
+    assert.equal(parseName('CENSO LINARES 1881 ANDRES ZAMBRANA MOLINA.jpg').recordType, 'census');
+    assert.equal(parseName('PADRON ALICANTE 1841.txt').recordType, 'census');
+    assert.equal(parseName('Padrón Sosas 1693.pdf').recordType, 'census');
+  });
+
+  test('NACIMIENTO is a birth and the person is only the person', () => {
+    const r = parseName('NACIMIENTO LUIS PEREZ LOPEZ 1871.jpg');
+    assert.equal(r.recordType, 'birth');
+    assert.equal(r.name, 'LUIS PEREZ LOPEZ');
+    assert.equal(r.year, 1871);
+  });
+
+  test('a certificate or an act in front of the type is set aside', () => {
+    for (const [file, type] of [
+      ['CERTIFICADO DEFUNCION GASPAR RAMOS LLORENS.jpg', 'burial'],
+      ['CERTIFICADO LITERAL NACIMIENTO BELARMINA CUESTA RIESCO.jpg', 'birth'],
+      ['ACTA DE NACIMIENTO DE ARSENIO CUESTA RODRIGUEZ.pdf', 'birth'],
+    ] as const) {
+      const r = parseName(file);
+      assert.equal(r.recordType, type, file);
+      assert.ok(!/CERTIFICADO|ACTA|^DE\b/.test(r.name ?? ''), `${file} -> ${r.name}`);
+    }
+    assert.equal(
+      parseName('ACTA DE NACIMIENTO DE ARSENIO CUESTA RODRIGUEZ.pdf').name,
+      'ARSENIO CUESTA RODRIGUEZ',
+    );
+  });
+
+  test('a prefix with no type after it leaves the name as it was', () => {
+    const r = parseName('CERTIFICADO MEDICO JUAN PEREZ 1900.jpg');
+    assert.equal(r.recordType, 'unknown');
+    assert.ok(r.name?.startsWith('CERTIFICADO'));
+  });
+
+  test("a surname 'DE LA ...' after the type is not taken for a connector", () => {
+    assert.equal(parseName('NACIMIENTO DE LA FLOR MARIA 1800.jpg').name, 'DE LA FLOR MARIA');
+  });
+
+  test('a span with a two-digit end reads both years', () => {
+    const r = parseName('CENSO LINARES 1880-81 ANDRES ZAMBRANA MOLINA.jpg');
+    assert.equal(r.year, 1880);
+    assert.equal(r.endYear, 1881);
+    assert.ok(!/-81/.test(r.name ?? ''));
+  });
+
+  test('archive signatures and downloads are not records', () => {
+    for (const f of ['AHPJA_39474_0001.jpg', 'chrome_2qK3oUTPBk.png', 'ReadMe.pdf', 'Dialnet-Presas-2296139.pdf']) {
+      assert.equal(looksLikeCertificate(f), false, f);
+    }
+    assert.equal(looksLikeCertificate('NACIMIENTO LUIS PEREZ LOPEZ 1871.jpg'), true);
+  });
+});
+
+test('parseName - a page number with no year is a page, not part of the name', () => {
+  const r = parseName('NACIMIENTO FLORENTINA RIESCO RODRIGUEZ 1.jpg');
+  assert.equal(r.name, 'FLORENTINA RIESCO RODRIGUEZ');
+  assert.equal(r.page, 1);
+});
