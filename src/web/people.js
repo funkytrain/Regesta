@@ -219,7 +219,7 @@ function paintMatch() {
           <p class="rev-help">
             ${tr('What you link can be changed later, from the entry.')}
             <br><kbd>←</kbd> ${tr('back to the last skipped /')} <kbd>→</kbd> ${tr('skip without deciding')}
-            ${s.people.length > 1 ? tr('Anyone you leave unticked stays pending: the document will come back for them.') : ''}
+            ${s.people.length > 1 ? '<br>' + tr('Anyone you leave unticked stays pending: the document will come back for them.') : ''}
           </p>
         </div>
       </div>
@@ -405,7 +405,10 @@ document.addEventListener('click', (e) => {
 // Matching shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
   if (state.section !== 'people' || state.peopleView !== 'queue' || !viewer.hidden) return;
-  if (keyIsTaken(e) || e.repeat) return;
+  // A candidate's box that was just ticked keeps the focus, and Enter on it
+  // would otherwise be taken as "typing in a field" and not link anything.
+  const onOption = e.target.matches?.('.sug-option input');
+  if ((keyIsTaken(e) && !(onOption && !e.ctrlKey && !e.altKey && !e.metaKey)) || e.repeat) return;
   if (!main.querySelector('.review, .review-end')) return; // no record on screen nor an end of queue
 
   switch (e.key) {
