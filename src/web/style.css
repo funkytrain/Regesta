@@ -285,11 +285,19 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .br-title:first-child { margin-top: .2rem; }
 
 .node-exp[hidden] { display: none; }
+.br-filter-row { position: relative; margin-bottom: .4rem; }
 .br-filter {
   width: 100%; box-sizing: border-box; font: inherit; font-size: .8rem;
-  padding: .3rem .5rem; margin-bottom: .4rem;
+  padding: .3rem 1.6rem .3rem .5rem;
   border: 1px solid var(--line); border-radius: var(--radius);
 }
+.br-filter-clear {
+  position: absolute; right: .15rem; top: 50%; transform: translateY(-50%);
+  border: 0; background: none; padding: .1rem .4rem; font-size: 1rem; line-height: 1;
+  color: var(--ink-faint); cursor: pointer;
+}
+.br-filter-clear:hover { color: var(--ink); }
+.br-filter-clear[hidden] { display: none; }
 .br-empty { font-size: .8rem; color: var(--ink-faint); padding: .6rem .4rem; line-height: 1.5; }
 
 /* Etiquetas */

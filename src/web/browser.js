@@ -156,6 +156,45 @@ export function renderRecordTypes(types, selection) {
     .join('');
 }
 
+/* ---------- Filter boxes of People and Places ---------- */
+
+/**
+ * What was typed in each filter box. It lives here and not in the box itself
+ * because choosing an item repaints the whole list: the text has to survive
+ * that, or whoever searches a surname would have to type it again for every
+ * person they look at.
+ */
+const typed = { 'br-people-filter': '', 'br-places-filter': '' };
+
+const fits = (id, name) => {
+  const wanted = typed[id].trim().toLowerCase();
+  return !wanted || name.toLowerCase().includes(wanted);
+};
+
+const filterBox = (id, label) => `
+  <div class="br-filter-row">
+    <input class="br-filter" id="${id}" placeholder="${tr('Filter by name…')}"
+           value="${esc(typed[id])}" autocomplete="off" aria-label="${label}">
+    <button class="br-filter-clear" data-clear-filter="${id}" ${typed[id] ? '' : 'hidden'}
+            title="${tr('Clear the filter')}" aria-label="${tr('Clear the filter')}">×</button>
+  </div>`;
+
+/** Whether an id is one of the filter boxes. */
+export const isBrowserFilter = (id) => id in typed;
+
+/** Sets what a filter box holds and shows only what fits it. */
+export function setBrowserFilter(id, text) {
+  typed[id] = text;
+  const items = id === 'br-people-filter' ? '[data-person-exp]' : '[data-place-exp]';
+  for (const b of document.querySelectorAll(`#br-body ${items}`)) {
+    b.hidden = !fits(id, b.querySelector('.lbl')?.textContent ?? b.textContent);
+  }
+  const box = document.getElementById(id);
+  if (box && box.value !== text) box.value = text;
+  const clear = document.querySelector(`[data-clear-filter="${id}"]`);
+  if (clear) clear.hidden = !text;
+}
+
 /* ---------- Places ---------- */
 
 export function renderPlaces(places, selection) {
@@ -163,14 +202,13 @@ export function renderPlaces(places, selection) {
     return `<p class="br-empty">${tr('No places yet. They come from the Place field of the records.')}</p>`;
   }
 
-  const filter = `<input class="br-filter" id="br-places-filter" placeholder="${tr('Filter by name…')}"
-           autocomplete="off" aria-label="${tr('Filter places by name')}">`;
+  const filter = filterBox('br-places-filter', tr('Filter places by name'));
 
   return filter + places
     .map(
       (p) => `
         <button class="node-exp ${selection?.type === 'place' && selection.id === p.name ? 'active' : ''}"
-                data-place-exp="${esc(p.name)}"
+                ${fits('br-places-filter', p.name) ? '' : 'hidden'} data-place-exp="${esc(p.name)}"
                 title="${esc(p.name)} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
           <span class="lbl">${esc(p.name)}</span>
@@ -189,14 +227,13 @@ export function renderPeople(people, selection) {
   }
 
   return `
-    <input class="br-filter" id="br-people-filter" placeholder="${tr('Filter by name…')}"
-           autocomplete="off" aria-label="${tr('Filter people by name')}">
+    ${filterBox('br-people-filter', tr('Filter people by name'))}
     ${people
       .map(
         (p) => `
         <button class="node-exp ${
           selection?.type === 'person' && String(selection.id) === String(p.id) ? 'active' : ''
-        }" data-person-exp="${p.id}" data-title="${esc(p.name)}"
+        }" ${fits('br-people-filter', p.name) ? '' : 'hidden'} data-person-exp="${p.id}" data-title="${esc(p.name)}"
                 title="${esc(p.name)}${p.gramps_id ? ` (${esc(p.gramps_id)})` : ''} - ${plural(p.documents, '{0} document', '{0} documents')}">
           <span class="arrow hollow">▶</span>
           <span class="lbl">${esc(p.name)}</span>

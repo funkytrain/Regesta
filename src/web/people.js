@@ -3,6 +3,7 @@
 import { formatNumber, plural, tr } from './i18n.js';
 import { esc, fetchJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer } from './state.js';
+import { isBrowserFilter, setBrowserFilter } from './browser.js';
 import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel } from './app.js';
 
 /**
@@ -61,18 +62,17 @@ async function showLinkedPeople() {
 
 // Filter boxes of the People and Places tabs in the side browser. The counts
 // are not searched, only the names.
-const BROWSER_FILTERS = {
-  'br-people-filter': '[data-person-exp]',
-  'br-places-filter': '[data-place-exp]',
-};
+// The text is kept when an item is chosen and the list repaints; it goes only
+// when the box is emptied or cleared.
 document.addEventListener('input', (e) => {
-  const items = BROWSER_FILTERS[e.target.id];
-  if (!items) return;
-  const wanted = e.target.value.trim().toLowerCase();
-  for (const b of document.querySelectorAll(`#br-body ${items}`)) {
-    const name = b.querySelector('.lbl')?.textContent ?? b.textContent;
-    b.hidden = !name.toLowerCase().includes(wanted);
-  }
+  if (isBrowserFilter(e.target.id)) setBrowserFilter(e.target.id, e.target.value);
+});
+
+document.addEventListener('click', (e) => {
+  const clear = e.target.closest('[data-clear-filter]');
+  if (!clear) return;
+  setBrowserFilter(clear.dataset.clearFilter, '');
+  document.getElementById(clear.dataset.clearFilter)?.focus();
 });
 
 document.addEventListener('input', (e) => {

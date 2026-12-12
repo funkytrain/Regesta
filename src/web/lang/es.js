@@ -255,6 +255,7 @@ export default {
     'Todavía no hay nadie. Enlaza un documento con una persona desde su ficha.',
   'Filter by name…': 'Filtrar por nombre…',
   'Filter by name': 'Filtrar por nombre',
+  'Clear the filter': 'Borrar el filtro',
   'Filter people by name': 'Filtrar las personas por nombre',
   'Filter places by name': 'Filtrar los lugares por nombre',
   'Combine with the other ticked tags': 'Combinar con las otras etiquetas marcadas',
