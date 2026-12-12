@@ -282,6 +282,20 @@ The indexer reads each file name and proposes a record. Most are right, so
 reviewing is mostly confirming: the document and its record side by side, and
 one key decides.
 
+In a census, what follows the record type is the **place**, not a person:
+`CENSUS BRISTOL 1841 - WARD 9` proposes the place *BRISTOL - WARD 9*. A name
+after the year (`CENSUS LINARES 1881 ANDREW SMITH`) is still proposed as a
+person. A long title is offered neither as a place nor as people, and is left
+for you to review by hand.
+
+What is not a name stays out of the people: notes in brackets (`(OLD COPY)`),
+forms of address (`MR`, `MRS`), words describing the document (`SIGNATURE`)
+and the page (`PAGE 6`). Nor are people offered for the titles of books and
+articles (`Catalogue of the Archive…`) or for your own text notes of no record
+type (`CONVERSATION WITH MARY BROWN.txt`). A file from which no type, name or
+place is read (`My village.jpg`, a camera number, a note with only a date)
+does not enter the queue. You can describe it by hand whenever you like.
+
 `Enter` accepts, `C` opens it for correction, `N` says it is not a record at
 all, `→` skips it. What you skip comes back when you reach the end of the queue
 and start again.

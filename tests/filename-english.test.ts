@@ -42,7 +42,8 @@ describe('parseName with the English profile', () => {
   test('a prefix with no type after it leaves the name as it was', () => {
     const r = parseName('CERTIFICATE MEDICAL JOHN SMITH 1900.jpg');
     assert.equal(r.recordType, 'unknown');
-    assert.ok(r.name?.startsWith('CERTIFICATE'));
+    // CERTIFICATE describes the document, so it is not part of the name.
+    assert.equal(r.name, 'MEDICAL JOHN SMITH');
   });
 
   test('a span with a two-digit end and a page with no year read the same', () => {

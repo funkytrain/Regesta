@@ -202,7 +202,8 @@ describe('matchKey - spellings of the 16th to 19th centuries', () => {
 
 describe('parseName - spans of years', () => {
   const spans: ReadonlyArray<readonly [string, number, number, string]> = [
-    ["Defuncions Sant Climent d'Amer 1851-1898 (Llibre 3r).pdf", 1851, 1898, "Defuncions Sant Climent d'Amer (Llibre 3r)"],
+    // The bracket is a note about the file, not part of the name.
+    ["Defuncions Sant Climent d'Amer 1851-1898 (Llibre 3r).pdf", 1851, 1898, "Defuncions Sant Climent d'Amer"],
     ['Baptismes Canet (1577-1727).pdf', 1577, 1727, 'Baptismes Canet'],
     ['Baptismes Canet 1577–1727.pdf', 1577, 1727, 'Baptismes Canet'],
     ['Baptismes Canet 1577 - 1727.pdf', 1577, 1727, 'Baptismes Canet'],
@@ -265,7 +266,8 @@ describe('parseName - words around the record type', () => {
   test('a prefix with no type after it leaves the name as it was', () => {
     const r = parseName('CERTIFICADO MEDICO JUAN PEREZ 1900.jpg');
     assert.equal(r.recordType, 'unknown');
-    assert.ok(r.name?.startsWith('CERTIFICADO'));
+    // CERTIFICADO describes the document, so it is not part of the name.
+    assert.equal(r.name, 'MEDICO JUAN PEREZ');
   });
 
   test("a surname 'DE LA ...' after the type is not taken for a connector", () => {

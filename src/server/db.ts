@@ -61,6 +61,7 @@ function migrate(db: DB): void {
     ['suggestion', 'copied', 'TEXT'],
     ['document_text', 'error', 'TEXT'],
     ['unit', 'folder', 'TEXT'],
+    ['suggestion', 'place', 'TEXT'],
   ];
 
   for (const [table, column, type] of newColumns) {

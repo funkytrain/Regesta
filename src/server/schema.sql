@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS suggestion (
   name          TEXT,                      -- full name exactly as it was read
   -- Second person in records that join two (marriages, licences).
   name_2        TEXT,
+  -- Place, in record types that name one instead of a person ('CENSO ALICANTE').
+  place         TEXT,
   year          INTEGER,
   end_year      INTEGER,                   -- last year when the name holds a span ('1851-1898')
   page          INTEGER,                   -- the trailing ' 1', ' 2' of the name

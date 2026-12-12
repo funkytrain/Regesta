@@ -385,6 +385,23 @@ Pestaña **Revisar**. Al indexar, Regesta lee el nombre de cada fichero y
 propone una ficha. La mayoría son correctas, así que revisarlas es sobre todo
 confirmar.
 
+En un censo o padrón, lo que sigue al tipo es el **lugar**, no una persona:
+`CENSO ALICANTE 1824 - CUARTEL 9º` propone el lugar *ALICANTE - CUARTEL 9º*.
+Si tras el año viene un nombre (`CENSO LINARES 1881 ANDRES ZAMBRANA MOLINA`),
+ese sí se propone como persona. Un título largo
+(`PADRON GENERAL DE BIENES DE ALICANTE, CON RELACIÓN DE…`) no se ofrece ni como
+lugar ni como personas, y queda para revisar a mano.
+
+Lo que no es un nombre se deja fuera de las personas: las notas entre
+paréntesis (`(ANTIGUA)`), los tratamientos (`D.`, `DOÑA`), las palabras que
+describen el documento (`FIRMA`, `SOBRESEIMIENTO EXPEDIENTE`) y la página
+(`PAG 6`). Tampoco se proponen personas en los títulos de libros y artículos
+(`Catálogo del Archivo…`, `GUIA ARCHIVO…`) ni en tus propias notas de texto sin
+tipo (`CONVERSACION CON MAURO RISANI.txt`). Un fichero del que no se lee ni
+tipo, ni nombre, ni lugar (`Mi pueblo.jpg`, una foto con un número de cámara,
+una nota con solo una fecha), no entra en la cola. Lo describes a mano cuando
+quieras.
+
 Verás el documento a la izquierda y la ficha propuesta a la derecha:
 
 | Tecla | Acción |

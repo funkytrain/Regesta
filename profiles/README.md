@@ -91,6 +91,44 @@ beginning with the joiner does not break the reading.
 Do not put nobiliary particles here (`DE`, `VAN`, `DELLA`). They sit between
 two names just as often and would cut a single person in half.
 
+### `honorifics`, `documentWords`, `titleWords`, `pageWords`, `streetWords`, `placeWords`
+
+Words in a file name that are not a person. All of them are optional.
+
+- `honorifics`: forms of address in front of a name, `D.`, `DOÑA`, `MR`.
+  `DEFUNCIÓN DE D. FRANCISCO MIRALLES` reads FRANCISCO MIRALLES.
+- `documentWords`: words that describe the document, `FIRMA`, `EXPEDIENTE`,
+  `SIGNATURE`. They come off the ends of a name read from a file whose
+  record type is not recognised: `FIRMA MANUEL RIESCO` reads MANUEL RIESCO.
+  Keep it to words nobody is called: a surname here gets cut off a real name.
+  After one of them, a number at the end is a page:
+  `TESTAMENTO MARIA MOREL SANCHEZ 3` is page 3.
+- `titleWords`: words of publications and of your own notes, `CATÁLOGO`,
+  `GUIA`, `NOTA`, `VISITA`, `BOOK`, `NOTES`. A file of no recognised type with
+  one anywhere in its name is about no one.
+- `pageWords`: words announcing a page at the end, `PAG`, `PAGE`.
+  `... 1923 PAG 6` is page 6.
+- `streetWords`: words starting an address, `CALLE`, `STREET`. In a census the
+  address, number included, goes with the place and not with the people or
+  the page.
+- `placeWords`: words that only name places, `OBISPADO`, `PARISH`. In a census,
+  three words or more before the year are read as a family and its town
+  (`CENSO MARIA PRADAS ALCAIDE LINARES 1893`: the last word is the town).
+  A place word, or a short particle (`SAN VICENTE DEL RASPEIG`), keeps the
+  whole as one place.
+
+Some rules need no profile, because they are the same in any language. Words
+in brackets are a note, not part of the name. A record type named after a
+generic one (`PARTIDA BAUTISMO`, `ENTRY BAPTISM`) gives the type, and so does
+one at the end after a comma (`ANA PEREZ, TRANSCRIPCIÓN ACTA DE NACIMIENTO`).
+A file of no recognised type needs two words of three letters or more to be a
+name, and a title written as a sentence (`Libro de honor de los navarros`) is
+not one. Text files of no recognised type (`.txt`, `.docx`...) are your own
+notes and name nobody. Names made up by programs (`4301ca27-45c3-...`) and
+titles downloaded from the web (`el-marques-de-rafal-y-...`) are not records.
+A file from which no type, name or place is read, a year at most, stays out of
+the review queue.
+
 ### `userMarks`
 
 Prefixes you put on a file to flag it yourself: `POSSIBLE`, `CHECK`. They are

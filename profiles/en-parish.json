@@ -47,10 +47,38 @@
     "TRANSCRIPTION OF",
     "TRANSCRIPT OF",
     "TRANSCRIPTION",
-    "TRANSCRIPT"
+    "TRANSCRIPT",
+    "TRANSLATION OF",
+    "TRANSLATION",
+    "THE"
   ],
 
   "typeConnectors": ["OF", "FOR"],
+
+  "honorifics": ["MR.", "MR", "MRS.", "MRS", "MISS", "MS.", "MS", "DR.", "DR", "REV.", "REV"],
+
+  "documentWords": [
+    "DISMISSAL", "FILE", "APPLICATION", "CERTIFICATE", "SIGNATURE", "SIGNATURES",
+    "LETTER", "LETTERS", "PHOTO", "PHOTOS", "PHOTOGRAPH", "PORTRAIT", "DEED",
+    "OBITUARY", "HEADSTONE", "PASSPORT", "HANDWRITTEN", "TYPED",
+    "DEFENDANT", "DRAFT CARD", "DRAFT REGISTRATION"
+  ],
+
+  "streetWords": ["STREET", "ROAD", "LANE", "SQUARE", "AVENUE", "TERRACE"],
+
+  "pageWords": ["PAGE", "PG.", "PG"],
+
+  "placeWords": [
+    "PARISH", "DIOCESE", "COUNTY", "DISTRICT", "WARD", "TOWNSHIP", "BOROUGH",
+    "HUNDRED", "VILLAGE", "TOWN", "CITY"
+  ],
+
+  "titleWords": [
+    "BOOK", "BOOKS", "CATALOGUE", "CATALOG", "INVENTORY", "GUIDE", "THESIS",
+    "BULLETIN", "GAZETTE", "DICTIONARY", "MANUAL", "BIBLIOGRAPHY", "ARCHIVE",
+    "ARCHIVES", "HISTORY", "STUDY", "ARTICLE", "JOURNAL", "CONTACT",
+    "CONVERSATION", "RESEARCH", "NOTE", "NOTES", "SUMMARY", "VISIT", "SEARCH"
+  ],
 
   "userMarks": ["POSSIBLE", "CHECK", "REVIEW", "DOUBTFUL", "UNSURE"],
 

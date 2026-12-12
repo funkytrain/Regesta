@@ -23,7 +23,7 @@
  * from a date, and weighing how reliable the reading is.
  */
 
-import { compiled, profile, type RecordType } from './profile.js';
+import { compiled, profile, PLACE_TYPES, type RecordType } from './profile.js';
 
 export type { RecordType };
 
@@ -33,6 +33,11 @@ export interface ParsedName {
   name: string | null;
   /** Second person, in records joining two (marriages, licences). */
   secondName: string | null;
+  /**
+   * Place the record covers, in record types that name a place rather than a
+   * person ('CENSO ALICANTE 1841'). Null in every other type.
+   */
+  place: string | null;
   year: number | null;
   /** Last year of a span in the name ('1851-1898'); `year` is then the first. */
   endYear: number | null;
@@ -102,6 +107,26 @@ export function inSkippedFolder(relativePath: string): boolean {
 export const SKIPPED_FOLDER_NAMES: readonly string[] = [...SKIPPED_FOLDERS];
 
 /**
+ * A name downloaded from the web: lowercase words joined by hyphens,
+ * 'el-marques-de-rafal-y-el-levantamiento-de-orihuela-1910.pdf'. The title of
+ * an article or a book, never a certificate. It is the same in any language.
+ */
+const WEB_SLUG = /^[\p{Ll}\d]+(?:-[\p{Ll}\d]+){5,}(?:\.[A-Za-z0-9]{1,5})?$/u;
+
+/**
+ * A name a program made up: '4301ca27-45c3-454b-b664-9ac7d5a4a02f.JPG'. Left
+ * to be read, its '4518' becomes a year.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+
+/**
+ * Files the user writes rather than collects: notes, letters to archives,
+ * research plans. 'CONVERSACION CON MAURO RISANI.txt' is about a person, but
+ * it is not a record of one. With no record type, they name nobody.
+ */
+const NOTE_FILE = /\.(?:txt|md|rtf|doc|docx|odt|pages)$/i;
+
+/**
  * Whether the name looks like a certificate at all.
  *
  * Screenshots, camera files and offprints would otherwise fill the archive
@@ -109,6 +134,8 @@ export const SKIPPED_FOLDER_NAMES: readonly string[] = [...SKIPPED_FOLDERS];
  * an empty record beats a false one. The patterns come from the profile.
  */
 export function looksLikeCertificate(fileName: string): boolean {
+  const name = fileName.normalize('NFC').trim();
+  if (WEB_SLUG.test(name) || UUID.test(name)) return false;
   return !compiled().notRecords.some((p) => p.test(fileName));
 }
 
@@ -124,6 +151,29 @@ export function parseName(fileName: string): ParsedName {
   // 1. Strip the extension. Accents are recomposed first: some file systems
   //    store 'Ó' as two characters, which no spelling in a profile matches.
   let rest = fileName.normalize('NFC').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
+
+  // The '(1)' a browser or the file system adds to a second copy is not part
+  // of the name: 'CENSO Ibi 1871(1)' would otherwise put 'Ibi (1)' in it.
+  rest = rest.replace(/\s*\(\d{1,2}\)$/, '').trim();
+
+  // An underscore separates words just as a space does: 'CENSO alicante_1646'.
+  // Left in, it glues the year to the word before and hides it.
+  rest = rest.replace(/_+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+  // Words in brackets are a note about the file, not part of the name:
+  // 'ANDRES ZAMBRANA MARTOS (ANTIGUA)'. They are set aside, and looked at
+  // again only for a record type the start did not give:
+  // 'JOSE RAMON FERNANDEZ CUESTA (NUEVA ANOTACION BAUTISMO) 1957'. A bracket
+  // holding a year ('(1577-1727)') is left for the year to be read.
+  const notes: string[] = [];
+  rest = rest
+    .replace(/\s*\(([^()]*\p{L}[^()]*)\)/gu, (whole, note: string) => {
+      if (/\d{4}/.test(note)) return whole;
+      notes.push(note.trim());
+      return ' ';
+    })
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 
   // 2. Set aside the user's own marks ('POSIBLE ...', 'ETIQUETAR ...').
   const mark = rest.match(p.userMarks);
@@ -154,16 +204,34 @@ export function parseName(fileName: string): ParsedName {
   //    only if a record type follows: otherwise the name is left as it was.
   let recordType: RecordType = 'unknown';
   const lead = p.typePrefix ? (rest.match(p.typePrefix)?.[0] ?? '') : '';
-  const afterLead = rest.slice(lead.length).trim();
-  for (const [pattern, type, isTypo] of p.types) {
-    const m = afterLead.match(pattern);
-    if (m) {
-      recordType = type;
-      if (isTypo) warnings.push('typo_in_type');
-      rest = afterLead.slice(m[0].length).trim();
-      // 'NACIMIENTO DE LUIS PEREZ': the 'DE' is not part of the name.
-      if (p.typeConnector) rest = rest.replace(p.typeConnector, '').trim();
-      break;
+  // With no type after the prefix, the start of the name is tried as it is.
+  const found = (lead && typeAt(rest.slice(lead.length).trim())) || typeAt(rest);
+  if (found) {
+    recordType = found.type;
+    if (found.isTypo) warnings.push('typo_in_type');
+    rest = found.rest;
+  } else if (rest.includes(',')) {
+    // The type may come last, after a comma: 'ANTONIA ARBOLEDAS GALINDO,
+    // TRANSCRIPCIÓN ACTA DE NACIMIENTO'. Only when nothing follows it but a
+    // year or a page, so that a name is not taken from the middle of a title.
+    const comma = rest.lastIndexOf(',');
+    const tail = rest.slice(comma + 1).trim();
+    const tailLead = p.typePrefix ? (tail.match(p.typePrefix)?.[0] ?? '') : '';
+    const last = (tailLead && typeAt(tail.slice(tailLead.length).trim())) || typeAt(tail);
+    if (last && /^[\d\s]*$/.test(last.rest)) {
+      recordType = last.type;
+      if (last.isTypo) warnings.push('typo_in_type');
+      rest = `${rest.slice(0, comma)} ${last.rest}`.trim();
+    }
+  }
+  if (recordType === 'unknown') {
+    for (const note of notes) {
+      const inNote = typeInside(note);
+      if (inNote) {
+        recordType = inNote.type;
+        if (inNote.isTypo) warnings.push('typo_in_type');
+        break;
+      }
     }
   }
   if (recordType === 'unknown') warnings.push('unrecognised_type');
@@ -172,8 +240,13 @@ export function parseName(fileName: string): ParsedName {
   //    The page is looked for first because it sits at the end and is the
   //    shorter of the two; searching for the year first could misread
   //    '1596 2'.
+  //    A page announced by a word ('1923 PAG 6') is a page whatever precedes it.
   const mPage = rest.match(/\s(\d{1,2})$/);
-  if (mPage?.[1]) {
+  const announced = p.pageWord ? rest.match(p.pageWord) : null;
+  if (announced?.[1] && announced.index !== undefined) {
+    page = Number.parseInt(announced[1], 10);
+    rest = rest.slice(0, announced.index).trim();
+  } else if (mPage?.[1]) {
     const candidate = Number.parseInt(mPage[1], 10);
     // It is only a page if what precedes it looks like a year; otherwise that
     // stray number is probably part of the name.
@@ -181,7 +254,18 @@ export function parseName(fileName: string): ParsedName {
     // Or, with no year in the name, what precedes is the name itself: nobody
     // is called 'FLORENTINA RIESCO RODRIGUEZ 1'. Only once the type is known,
     // so that a loose '114-5' is not read as a page.
-    if (/\b\d{4}\s*$/.test(before) || (recordType !== 'unknown' && /\p{L}\s*$/u.test(before))) {
+    // But in a census, a number after the district or the street is theirs:
+    // 'CENSO ALICANTE 1824 - CUARTEL 9', '... CALLE ERAS BAJAS 25'.
+    const district =
+      PLACE_TYPES.has(recordType) &&
+      (/\d{4}\s*[-–—]\s*\p{L}/u.test(before) || (p.streetWord?.test(before) ?? false));
+    // A word naming the document does the work of the type:
+    // 'TESTAMENTO MARIA MOREL SANCHEZ 3' is page 3 of a will.
+    const described = recordType !== 'unknown' || (p.documentStart?.test(before) ?? false);
+    if (
+      /\b\d{4}\s*$/.test(before) ||
+      (described && !district && /\p{L}\s*$/u.test(before))
+    ) {
       page = candidate;
       rest = before.trim();
     }
@@ -200,6 +284,9 @@ export function parseName(fileName: string): ParsedName {
   // in the name. If the second year is earlier than the first it is not a
   // span we can trust: no year is guessed at all and the text stays as it is.
   let reversedSpan = false;
+  // What was on each side of the year, for the types that name a place: there
+  // the place comes before it and a person, if any, after it.
+  let cut: { before: string; after: string } | null = null;
   if (year === null) {
     const span = rest.match(YEAR_SPAN);
     if (span?.index !== undefined) {
@@ -218,6 +305,7 @@ export function parseName(fileName: string): ParsedName {
       } else if (to >= from) {
         year = from;
         endYear = to;
+        cut = { before: rest.slice(0, span.index), after: rest.slice(span.index + span[0].length) };
         rest = `${rest.slice(0, span.index)} ${rest.slice(span.index + span[0].length)}`
           .replace(/\(\s*\)|\[\s*\]/g, ' ')
           .trim();
@@ -231,6 +319,7 @@ export function parseName(fileName: string): ParsedName {
     const last = years.at(-1);
     if (last?.[1] !== undefined && last.index !== undefined) {
       year = Number.parseInt(last[1], 10);
+      cut = { before: rest.slice(0, last.index), after: rest.slice(last.index + last[1].length) };
       rest = (rest.slice(0, last.index) + ' ' + rest.slice(last.index + last[1].length)).trim();
     }
   }
@@ -247,8 +336,20 @@ export function parseName(fileName: string): ParsedName {
     warnings.push('year_out_of_range');
   }
 
-  // 6. What is left is the name (or the two names).
-  const clean = rest.replace(/\s{2,}/g, ' ').trim();
+  // 6. What is left is the name (or the two names) -- or, in a census, the
+  //    place and perhaps a person after the year.
+  let place: string | null = null;
+  let people = rest;
+  let guessed = false;
+  if (PLACE_TYPES.has(recordType)) {
+    const read = readPlace(cut ?? { before: rest, after: '' }, cut !== null);
+    place = read.place;
+    people = read.people;
+    guessed = read.guessed;
+  }
+
+  let clean = people.replace(/\s{2,}/g, ' ').trim();
+  if (recordType === 'unknown') clean = NOTE_FILE.test(fileName) ? '' : withoutDocumentWords(clean);
   let name: string | null = clean || null;
   let secondName: string | null = null;
 
@@ -265,7 +366,9 @@ export function parseName(fileName: string): ParsedName {
         secondName = right;
       }
     }
-  } else {
+    name = withoutHonorific(name);
+    secondName = secondName && withoutHonorific(secondName);
+  } else if (!place) {
     warnings.push('no_name');
   }
 
@@ -273,12 +376,193 @@ export function parseName(fileName: string): ParsedName {
     recordType,
     name,
     secondName,
+    place,
     year,
     endYear,
     page,
-    confidence: computeConfidence(recordType, name, year, warnings),
+    confidence: computeConfidence(recordType, name, place, year, warnings, guessed),
     warnings,
   };
+}
+
+/** Record types that may name a more precise type after them. */
+const WRAPPER_TYPES: ReadonlySet<RecordType> = new Set<RecordType>(['record', 'index']);
+
+/**
+ * The record type a text starts with, and what follows it, without the
+ * connector in between ('NACIMIENTO DE LUIS PEREZ': the 'DE' is not part of
+ * the name).
+ */
+function typeAt(text: string): { type: RecordType; isTypo: boolean; rest: string } | null {
+  const p = compiled();
+  for (const [pattern, type, isTypo] of p.types) {
+    const m = text.match(pattern);
+    if (!m) continue;
+    let rest = text.slice(m[0].length).trim();
+    if (p.typeConnector) rest = rest.replace(p.typeConnector, '').trim();
+
+    // 'PARTIDA BAUTISMO MANUEL BURLÓ', 'INDICE MATRIMONIO ANTON MOREL': a
+    // generic type may name a more precise one right after it. That word is
+    // not part of the name. A record ('PARTIDA') becomes the type it names;
+    // an index stays an index, of whatever it indexes.
+    if (WRAPPER_TYPES.has(type)) {
+      const inner = typeAt(rest);
+      if (inner && !WRAPPER_TYPES.has(inner.type)) {
+        return {
+          type: type === 'record' ? inner.type : type,
+          isTypo: isTypo || inner.isTypo,
+          rest: inner.rest,
+        };
+      }
+    }
+    return { type, isTypo, rest };
+  }
+  return null;
+}
+
+/** A record type named anywhere in a note: 'NUEVA ANOTACION BAUTISMO'. */
+function typeInside(note: string): { type: RecordType; isTypo: boolean } | null {
+  for (const word of note.matchAll(/(?<![\p{L}\p{M}\p{N}])\p{L}/gu)) {
+    const found = typeAt(note.slice(word.index));
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * A name read from a file of no recognised type, without the words that
+ * describe the document: 'FIRMA MANUEL RIESCO' is MANUEL RIESCO,
+ * 'ANDRES ZAMBRANA MARTOS CITA MOZO' is ANDRES ZAMBRANA MARTOS.
+ *
+ * What is left has to look like a name, at least two words of three letters
+ * or more. 'Mi pueblo' and 'concepcionosoriochichon' do not, and are better
+ * offered as nobody than as somebody invented.
+ */
+function withoutDocumentWords(text: string): string {
+  const p = compiled();
+
+  // A publication or a note of the user's: 'GUIA ARCHIVO HISTORICO MUNICIPAL
+  // JIJONA', 'VISITA ARCHIVO ALICANTE'.
+  if (p.titleWord?.test(text)) return '';
+
+  // A title written as a sentence is not a name: 'Libro de honor de los
+  // navarros'. In a name every word but the particles starts with a capital;
+  // a name written all in capitals or all in small letters says nothing.
+  const mixed = text !== text.toUpperCase() && text !== text.toLowerCase();
+  if (mixed && /(?:^|\s)\p{Ll}\p{L}{3,}/u.test(text)) return '';
+
+  // Word by word, with the connectors between them: 'EXPEDIENTE DE ENCAUSADO
+  // ANDRES ZAMBRANA MARTOS'.
+  let name = text;
+  let previous: string;
+  do {
+    previous = name;
+    if (p.documentStart) name = name.replace(p.documentStart, '');
+    if (p.typeConnector) name = name.replace(p.typeConnector, '');
+    if (p.documentEnd) name = name.replace(p.documentEnd, '');
+    if (p.trailingConnector) name = name.replace(p.trailingConnector, '');
+    name = name.trim();
+  } while (name !== previous);
+
+  return (name.match(/\p{L}{3,}/gu)?.length ?? 0) >= 2 ? name : '';
+}
+
+/** A name without the form of address in front of it ('D. FRANCISCO'). */
+function withoutHonorific(name: string | null): string | null {
+  const re = compiled().honorific;
+  return name && re ? name.replace(re, '').trim() || name : name;
+}
+
+/**
+ * Whether a reading found anything worth confirming. One with no type, no
+ * name and no place would sit in the review queue as an empty card, a year at
+ * most: 'ORIHUELA JUNIO 2025 HECHO.docx', 'foto 1 julio 1959.jpg'. Those
+ * documents are left to be described by hand.
+ */
+export function readsAnything(r: ParsedName): boolean {
+  return r.recordType !== 'unknown' || r.name !== null || r.place !== null;
+}
+
+/** Punctuation that only separates: never the start or end of a place. */
+const EDGES = /^[\s,;:.\-–—()[\]]+|[\s,;:.\-–—()[\]]+$/g;
+
+/**
+ * More words than this before the year and it is a description, not a
+ * place: 'PADRON GENERAL DE BIENES DE ALICANTE, CON RELACIÓN DE PROPIETARIOS
+ * DE LAS FINCAS...'. Only words of three letters or more count, so that
+ * 'SAN VICENTE DEL RASPEIG' is still a place.
+ */
+const MAX_PLACE_WORDS = 4;
+
+/**
+ * Splits what surrounds the year of a census into the place and the people.
+ *
+ *   'LINARES' 1881 'ANDRES ZAMBRANA MOLINA'  → place, then a person
+ *   'ALICANTE' 1824 '- CUARTEL 9º'           → place and its district
+ *   '' 1841 'francisco portes'               → a person alone
+ *
+ * What follows the year after a dash belongs to the place, not to a person.
+ * A long text before the year is the title of the document: it is neither a
+ * place nor people, and is left out rather than offered as either. The file
+ * name is still there for whoever reviews it.
+ *
+ * Three words or more before the year may be a family and its town:
+ * 'CENSO MARIA PRADAS ALCAIDE LINARES 1893-94'. Then the last word is the
+ * town and the rest the person -- unless a particle or a place word says the
+ * whole is one place: 'SAN VICENTE DEL RASPEIG', 'ARANDA OBISPADO ORIHUELA'.
+ * It is a guess, and says so (`guessed`), so that it is checked by hand.
+ * With no year to anchor it, three words or more are a person:
+ * 'CENSO MUNICIPAL JOSE GALINDO NAJERA'.
+ */
+function readPlace(
+  cut: { before: string; after: string },
+  anchored: boolean,
+): { place: string | null; people: string; guessed: boolean } {
+  const p = compiled();
+  let before = cut.before.replace(EDGES, '');
+  if (p.trailingConnector) before = before.replace(p.trailingConnector, '').replace(EDGES, '');
+  const longWords = before.match(/\p{L}{3,}/gu)?.length ?? 0;
+  let place: string | null = before && longWords <= MAX_PLACE_WORDS ? before : null;
+
+  let person = '';
+  let guessed = false;
+  const words = before.split(/\s+/);
+  const plainWords = words.every((w) => /^\p{L}{4,}$/u.test(w));
+  if (place && words.length >= 3 && plainWords && !(p.placeWord?.test(before) ?? false)) {
+    guessed = true;
+    if (anchored) {
+      place = words.at(-1)!;
+      person = words.slice(0, -1).join(' ');
+    } else {
+      place = null;
+      person = before;
+    }
+  }
+
+  let people = cut.after.trim();
+  // An address after the people is part of the place, not of the last name:
+  // 'MIGUEL MARTOS ARMIJO Y ANA SOTES VIUDA CALLE ERAS BAJAS 25'.
+  let address = '';
+  const street = p.streetWord ? people.match(p.streetWord) : null;
+  if (street?.index !== undefined) {
+    // Where the street word comes last ('25 HIGH STREET'), the address starts
+    // at the house number before it.
+    const number = people.slice(0, street.index).match(/(?:^|\s)\d+\p{L}?(?:\s+\p{L}+){0,3}\s*$/u);
+    const start = number?.index ?? street.index;
+    address = people.slice(start).replace(EDGES, '');
+    people = people.slice(0, start);
+  }
+  // A district has a word in it ('CUARTEL 9º', 'SM'); a reference code such
+  // as '-n.-2.12-9' has none and is neither a place nor a person.
+  if (/^[-–—,;:]/.test(people)) {
+    const district = people.replace(EDGES, '');
+    if (/\p{L}{2,}/u.test(district)) address = [district, address].filter(Boolean).join(' - ');
+    people = '';
+  }
+  if (address) place = place ? `${place} - ${address}` : address;
+  people = people.replace(EDGES, '');
+  // A person named after the year is the one the extract is about.
+  return { place, people: people || person, guessed: guessed && !people };
 }
 
 /**
@@ -289,13 +573,22 @@ export function parseName(fileName: string): ParsedName {
 function computeConfidence(
   type: RecordType,
   name: string | null,
+  place: string | null,
   year: number | null,
   warnings: readonly Warning[],
+  guessed = false,
 ): number {
   let c = 0;
   if (type !== 'unknown') c += 0.45;
+  // In a census the place says what the document is about, as the name does
+  // elsewhere. 'Ibi' is a whole place in three letters. A place of three
+  // words or more is less sure ('ARANDA OBISPADO ORIHUELA'), so it counts for
+  // less and stays out of the bulk accept.
   if (name && name.length >= 5) c += 0.35;
+  else if (place && place.length >= 2) c += (place.match(/\p{L}{3,}/gu)?.length ?? 0) >= 3 ? 0.2 : 0.35;
   if (year !== null) c += 0.2;
+  // A family told apart from its town by word order alone is checked by hand.
+  if (guessed) c -= 0.15;
 
   if (warnings.includes('year_out_of_range')) c -= 0.25;
   if (warnings.includes('typo_in_type')) c -= 0.05;

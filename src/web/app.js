@@ -1497,6 +1497,8 @@ function descriptionForm(d) {
   const suggested = {
     record_type: v.record_type ?? d.record_type ?? '',
     people: v.people ?? [d.person, d.person_2].filter(Boolean).join(' · '),
+    // The town of a census, read from its name ('CENSO ALICANTE 1841').
+    place: v.place ?? d.place ?? '',
     date: v.date ?? (isDoubtfulYear(d.year) ? '' : (d.year ?? '')),
     // The end of a span read from the name ('1851-1898'), like the start.
     end_date: v.end_date ?? (v.date == null && !isDoubtfulYear(d.year) ? (d.end_date ?? '') : ''),
@@ -1533,7 +1535,7 @@ function descriptionForm(d) {
         ${field('date', tr('Date'), suggested.date, 'placeholder="1802-05-14"')}
         ${field('end_date', tr('End date'), suggested.end_date, `placeholder="${tr('If a period')}"`)}
       </div>
-      ${field('place', tr('Place'), v.place, `placeholder="${tr('Parish or town')}" list="des-places-suggested" autocomplete="off"`)}
+      ${field('place', tr('Place'), suggested.place, `placeholder="${tr('Parish or town')}" list="des-places-suggested" autocomplete="off"`)}
       <datalist id="des-places-suggested"></datalist>
       ${field('folio', tr('Folio'), v.folio, 'placeholder="45v"')}
       ${area('abstract', tr('Abstract'), v.abstract, 2)}
