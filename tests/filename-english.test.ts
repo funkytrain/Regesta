@@ -13,7 +13,7 @@ after(() => setProfile(null));
 
 describe('parseName with the English profile', () => {
   test('CENSUS is a census', () => {
-    assert.equal(parseName('CENSUS LINARES 1881 ANDREW SMITH.jpg').recordType, 'census');
+    assert.equal(parseName('CENSUS TORREMOLAR 1881 ANDREW SMITH.jpg').recordType, 'census');
     assert.equal(parseName('CENSUS RETURN 1841.txt').recordType, 'census');
   });
 
@@ -26,8 +26,8 @@ describe('parseName with the English profile', () => {
 
   test('a certificate, a copy or a request in front of the type is set aside', () => {
     for (const [file, type] of [
-      ['DEATH CERTIFICATE GASPAR RAMOS 1900.jpg', 'burial'],
-      ['CERTIFICATE OF BIRTH ARSENIO CUESTA.pdf', 'birth'],
+      ['DEATH CERTIFICATE GASPAR IBARRA 1900.jpg', 'burial'],
+      ['CERTIFICATE OF BIRTH ELADIO CARBAJO.pdf', 'birth'],
       ['CERTIFIED COPY OF MARRIAGE JOHN SMITH AND ANN JONES 1880.jpg', 'marriage'],
       ['APPLICATION FOR CERTIFICATE OF BIRTH ANDREW SMITH.pdf', 'birth'],
       ['TRANSCRIPT OF BAPTISM MARY BROWN 1700.txt', 'baptism'],
@@ -36,17 +36,18 @@ describe('parseName with the English profile', () => {
       assert.equal(r.recordType, type, file);
       assert.ok(!/CERTIFICATE|COPY|APPLICATION|TRANSCRIPT|^OF\b/.test(r.name ?? ''), `${file} -> ${r.name}`);
     }
-    assert.equal(parseName('CERTIFICATE OF BIRTH ARSENIO CUESTA.pdf').name, 'ARSENIO CUESTA');
+    assert.equal(parseName('CERTIFICATE OF BIRTH ELADIO CARBAJO.pdf').name, 'ELADIO CARBAJO');
   });
 
   test('a prefix with no type after it leaves the name as it was', () => {
     const r = parseName('CERTIFICATE MEDICAL JOHN SMITH 1900.jpg');
     assert.equal(r.recordType, 'unknown');
-    assert.ok(r.name?.startsWith('CERTIFICATE'));
+    // CERTIFICATE describes the document, so it is not part of the name.
+    assert.equal(r.name, 'MEDICAL JOHN SMITH');
   });
 
   test('a span with a two-digit end and a page with no year read the same', () => {
-    const span = parseName('CENSUS LINARES 1880-81 ANDREW SMITH.jpg');
+    const span = parseName('CENSUS TORREMOLAR 1880-81 ANDREW SMITH.jpg');
     assert.equal(span.year, 1880);
     assert.equal(span.endYear, 1881);
     const page = parseName('BIRTH FLORENCE RIESCO 1.jpg');

@@ -12,7 +12,6 @@ after(() => setProfile(null));
 describe('parseName - spellings ending in an accented letter', () => {
   for (const [word, type] of [
     ['DEFUNCIÓ', 'burial'],
-    ['PADRÓ', 'census'],
     ['CONFIRMACIÓ', 'confirmation'],
   ] as const) {
     test(`reads ${word}`, () => {
@@ -21,6 +20,13 @@ describe('parseName - spellings ending in an accented letter', () => {
       assert.equal(r.name, 'ANNA ROCA');
     });
   }
+
+  test('reads PADRÓ, and what follows it is the town', () => {
+    const r = parseName('PADRÓ GIRONA 1850 ANNA ROCA.jpg');
+    assert.equal(r.recordType, 'census');
+    assert.equal(r.place, 'GIRONA');
+    assert.equal(r.name, 'ANNA ROCA');
+  });
 
   test('reads a file name stored with decomposed accents', () => {
     const r = parseName('DEFUNCIÓ ANNA ROCA 1850.jpg'.normalize('NFD'));
@@ -55,9 +61,9 @@ describe('parseName - ISO dates', () => {
   });
 
   test('copes with underscores around the date', () => {
-    const r = parseName('1907-07-07_carta.jpg');
+    const r = parseName('1907-07-07_ANNA_ROCA.jpg');
     assert.equal(r.year, 1907);
-    assert.equal(r.name, 'carta');
+    assert.equal(r.name, 'ANNA ROCA');
   });
 
   test('flags a date outside the profile range', () => {

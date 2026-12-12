@@ -24,24 +24,24 @@ describe('parseName - the usual pattern', () => {
   });
 
   test('separates the page number from the year', () => {
-    const r = parseName('BAUTISMO YSABEL JOAN DEL PESSO PASTOR 1596 2.jpg');
+    const r = parseName('BAUTISMO YSABEL MARIA DEL GROSSO SAURA 1596 2.jpg');
     assert.equal(r.year, 1596);
     assert.equal(r.page, 2);
-    assert.equal(r.name, 'YSABEL JOAN DEL PESSO PASTOR');
+    assert.equal(r.name, 'YSABEL MARIA DEL GROSSO SAURA');
   });
 
   test('splits the two spouses of a marriage licence', () => {
     const r = parseName(
-      'EXPEDIENTE MATRIMONIAL AGUSTIN ARNAU CANO Y ANGELA MARIA DIEZ SORIANO 1816 3.jpg',
+      'EXPEDIENTE MATRIMONIAL AGUSTIN BELDA RICO Y ANGELA MARIA TOLEDO ARCE 1816 3.jpg',
     );
     assert.equal(r.recordType, 'marriage_licence');
-    assert.equal(r.name, 'AGUSTIN ARNAU CANO');
-    assert.equal(r.secondName, 'ANGELA MARIA DIEZ SORIANO');
+    assert.equal(r.name, 'AGUSTIN BELDA RICO');
+    assert.equal(r.secondName, 'ANGELA MARIA TOLEDO ARCE');
     assert.equal(r.page, 3);
   });
 
   test('does not split a compound name containing the joiner with no valid second name', () => {
-    const r = parseName('BAUTISMOS FRANCISCA MARIA GERONIMA Y JUANA MARIA TERESA PLA SEVA 1684.jpg');
+    const r = parseName('BAUTISMOS FRANCISCA MARIA GERONIMA Y JUANA MARIA TERESA ROIG ALBERO 1684.jpg');
     // Here the split is right: there is enough name on both sides.
     assert.ok(r.name && r.name.length > 0);
     assert.equal(r.year, 1684);
@@ -50,7 +50,7 @@ describe('parseName - the usual pattern', () => {
 
 describe('parseName - real typos from the archive', () => {
   test('accepts BAUUTISMO as a baptism and flags it', () => {
-    const r = parseName('BAUUTISMO NICOLAU JUSEPH FERRANDES MARTINES 1642.jpg');
+    const r = parseName('BAUUTISMO PERE TOMAS TORMO MASSANA 1642.jpg');
     assert.equal(r.recordType, 'baptism');
     assert.ok(r.warnings.includes('typo_in_type'));
   });
@@ -66,7 +66,7 @@ describe('parseName - real typos from the archive', () => {
 
 describe('parseName - cases that need reviewing', () => {
   test('flags an impossible year rather than accepting it', () => {
-    const r = parseName('BAUTISMO MARIA SCOLASTICA BLASCO TERRADES 1165.jpg');
+    const r = parseName('BAUTISMO MARIA SCOLASTICA BOIX GALCERAN 1165.jpg');
     assert.equal(r.year, 1165);
     assert.ok(r.warnings.includes('year_out_of_range'));
     assert.ok(r.confidence < 0.9, 'the confidence must drop so it surfaces for review');
@@ -79,13 +79,13 @@ describe('parseName - cases that need reviewing', () => {
   });
 
   test('reconoce la marca POSIBLE del usuario', () => {
-    const r = parseName('POSIBLE JOSEPH SERRANO Y ADELA (LUCIA) DE LA ROSA 1715.jpg');
+    const r = parseName('POSIBLE JOSEPH ALBALAT Y ADELA (LUCIA) DE LA ROSA 1715.jpg');
     assert.ok(r.warnings.includes('flagged_by_user'));
     assert.equal(r.year, 1715);
   });
 
   test('a file starting with the name is left for review', () => {
-    const r = parseName('LLEONOR HIERONIMA ROVIRA ALMENDROS 1593.jpg');
+    const r = parseName('LLEONOR HIERONIMA VILAPLANA BAÑO 1593.jpg');
     assert.equal(r.recordType, 'unknown');
     assert.ok(r.warnings.includes('unrecognised_type'));
   });
@@ -101,7 +101,7 @@ describe('parseName - cases that need reviewing', () => {
   });
 
   test('still reads four-digit years next to a hyphen', () => {
-    const r = parseName('BAUTISMO MARIA RAMOS 1858.jpg');
+    const r = parseName('BAUTISMO MARIA SOLANS 1858.jpg');
     assert.equal(r.year, 1858);
   });
 });
@@ -110,7 +110,7 @@ describe('isIgnorable', () => {
   test('ignora files del sistema', () => {
     assert.ok(isIgnorable('desktop.ini'));
     assert.ok(isIgnorable('Thumbs.db'));
-    assert.ok(!isIgnorable('BAUTISMO MARIA RAMOS 1858.jpg'));
+    assert.ok(!isIgnorable('BAUTISMO MARIA SOLANS 1858.jpg'));
   });
 });
 
@@ -154,7 +154,7 @@ describe('looksLikeCertificate', () => {
 
   const siLoSon = [
     'BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg',
-    'EXPEDIENTE MATRIMONIAL JOSEF DIEZ Y CLARA SORIANO 1784 1.jpg',
+    'EXPEDIENTE MATRIMONIAL JOSEF TOLEDO Y CLARA ARCE 1784 1.jpg',
     'ACTA DE NACIMIENTO DE ARSENIO CAMPOS RODRIGUEZ.pdf',
   ];
   for (const n of siLoSon) {
@@ -172,7 +172,7 @@ describe('matchKey - spellings of the 16th to 19th centuries', () => {
     ['JOSEPHA', 'JOSEFA'],
     ['JUSEPHA', 'JOSEFA'],
     ['XIMENEZ', 'JIMENEZ'],
-    ['DEL PESSO', 'DEL PESO'],
+    ['DEL GROSSO', 'DEL GROSO'],
     ['LLEONOR', 'LEONOR'],
     ['CATHALINA', 'CATALINA'],
     ['FERNANDEZ', 'FERNANDES'],
@@ -202,7 +202,8 @@ describe('matchKey - spellings of the 16th to 19th centuries', () => {
 
 describe('parseName - spans of years', () => {
   const spans: ReadonlyArray<readonly [string, number, number, string]> = [
-    ["Defuncions Sant Climent d'Amer 1851-1898 (Llibre 3r).pdf", 1851, 1898, "Defuncions Sant Climent d'Amer (Llibre 3r)"],
+    // The bracket is a note about the file, not part of the name.
+    ["Defuncions Sant Climent d'Amer 1851-1898 (Llibre 3r).pdf", 1851, 1898, "Defuncions Sant Climent d'Amer"],
     ['Baptismes Canet (1577-1727).pdf', 1577, 1727, 'Baptismes Canet'],
     ['Baptismes Canet 1577–1727.pdf', 1577, 1727, 'Baptismes Canet'],
     ['Baptismes Canet 1577 - 1727.pdf', 1577, 1727, 'Baptismes Canet'],
@@ -234,9 +235,9 @@ describe('parseName - spans of years', () => {
 
 describe('parseName - words around the record type', () => {
   test('CENSO and PADRON are a census', () => {
-    assert.equal(parseName('CENSO LINARES 1881 ANDRES ZAMBRANA MOLINA.jpg').recordType, 'census');
-    assert.equal(parseName('PADRON ALICANTE 1841.txt').recordType, 'census');
-    assert.equal(parseName('Padrón Sosas 1693.pdf').recordType, 'census');
+    assert.equal(parseName('CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO.jpg').recordType, 'census');
+    assert.equal(parseName('PADRON VALVERDE 1841.txt').recordType, 'census');
+    assert.equal(parseName('Padrón Gradas 1693.pdf').recordType, 'census');
   });
 
   test('NACIMIENTO is a birth and the person is only the person', () => {
@@ -248,24 +249,25 @@ describe('parseName - words around the record type', () => {
 
   test('a certificate or an act in front of the type is set aside', () => {
     for (const [file, type] of [
-      ['CERTIFICADO DEFUNCION GASPAR RAMOS LLORENS.jpg', 'burial'],
-      ['CERTIFICADO LITERAL NACIMIENTO BELARMINA CUESTA RIESCO.jpg', 'birth'],
-      ['ACTA DE NACIMIENTO DE ARSENIO CUESTA RODRIGUEZ.pdf', 'birth'],
+      ['CERTIFICADO DEFUNCION GASPAR IBARRA MONTIEL.jpg', 'burial'],
+      ['CERTIFICADO LITERAL NACIMIENTO HERMINIA CARBAJO TEJEDOR.jpg', 'birth'],
+      ['ACTA DE NACIMIENTO DE ELADIO CARBAJO SILES.pdf', 'birth'],
     ] as const) {
       const r = parseName(file);
       assert.equal(r.recordType, type, file);
       assert.ok(!/CERTIFICADO|ACTA|^DE\b/.test(r.name ?? ''), `${file} -> ${r.name}`);
     }
     assert.equal(
-      parseName('ACTA DE NACIMIENTO DE ARSENIO CUESTA RODRIGUEZ.pdf').name,
-      'ARSENIO CUESTA RODRIGUEZ',
+      parseName('ACTA DE NACIMIENTO DE ELADIO CARBAJO SILES.pdf').name,
+      'ELADIO CARBAJO SILES',
     );
   });
 
   test('a prefix with no type after it leaves the name as it was', () => {
     const r = parseName('CERTIFICADO MEDICO JUAN PEREZ 1900.jpg');
     assert.equal(r.recordType, 'unknown');
-    assert.ok(r.name?.startsWith('CERTIFICADO'));
+    // CERTIFICADO describes the document, so it is not part of the name.
+    assert.equal(r.name, 'MEDICO JUAN PEREZ');
   });
 
   test("a surname 'DE LA ...' after the type is not taken for a connector", () => {
@@ -273,7 +275,7 @@ describe('parseName - words around the record type', () => {
   });
 
   test('a span with a two-digit end reads both years', () => {
-    const r = parseName('CENSO LINARES 1880-81 ANDRES ZAMBRANA MOLINA.jpg');
+    const r = parseName('CENSO TORREMOLAR 1880-81 ROQUE VALDIVIA SALCEDO.jpg');
     assert.equal(r.year, 1880);
     assert.equal(r.endYear, 1881);
     assert.ok(!/-81/.test(r.name ?? ''));
@@ -288,7 +290,7 @@ describe('parseName - words around the record type', () => {
 });
 
 test('parseName - a page number with no year is a page, not part of the name', () => {
-  const r = parseName('NACIMIENTO FLORENTINA RIESCO RODRIGUEZ 1.jpg');
-  assert.equal(r.name, 'FLORENTINA RIESCO RODRIGUEZ');
+  const r = parseName('NACIMIENTO FAUSTINA TEJEDOR SILES 1.jpg');
+  assert.equal(r.name, 'FAUSTINA TEJEDOR SILES');
   assert.equal(r.page, 1);
 });

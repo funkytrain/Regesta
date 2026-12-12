@@ -40,6 +40,21 @@ export const RECORD_TYPES = [
 
 export type RecordType = (typeof RECORD_TYPES)[number];
 
+/**
+ * Record types whose file name says where before it says who.
+ *
+ * A census covers a whole town, so what follows the type is the place:
+ * 'CENSO VALVERDE 1824 - CUARTEL 9º', 'PADRON VALVERDE 1841'. Read as a
+ * person, 'VALVERDE' ends up among the people. A person may still come
+ * after the year, when the file is the extract for one household:
+ * 'CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO'.
+ *
+ * Not the index: 'INDICE MATRIMONIO BRUNO ESPINO Y LEONOR CABAÑAS' names
+ * the people it indexes. This is about the canonical types, not about any
+ * language, so it is the same for every profile.
+ */
+export const PLACE_TYPES: ReadonlySet<RecordType> = new Set<RecordType>(['census']);
+
 /** One spelling rule of the match key, with the reason it exists. */
 export interface SpellingRule {
   /** Pattern, as a JavaScript regular expression source. */
@@ -86,6 +101,40 @@ export interface ArchiveProfile {
   typePrefixes?: string[];
   /** Words between the record type and the name ('NACIMIENTO DE LUIS ...'). */
   typeConnectors?: string[];
+  /**
+   * Forms of address in front of a name: the 'D.' of 'DEFUNCIÓN DE D.
+   * DAMIAN FUSTER'. They are a courtesy, not part of the name.
+   */
+  honorifics?: string[];
+  /**
+   * Words that describe a document and are never part of a person's name:
+   * 'FIRMA TOMAS BALAGUER', 'SOBRESEIMIENTO EXPEDIENTE ROQUE VALDIVIA'. They
+   * are taken off the ends of a name read from a file whose record type is
+   * not recognised. Keep it to words nobody is called: a surname here would
+   * be cut off a real name.
+   */
+  documentWords?: string[];
+  /**
+   * Words that start a street address. In a census, what follows one is the
+   * address, number included, and not a person or a page:
+   * 'PADRON TORREMOLAR 1841 BENITO URRUTIA CALLE DEL HORNO 25'.
+   */
+  streetWords?: string[];
+  /** Words that announce a page number at the end: 'CITA MOZO 1923 PAG 6'. */
+  pageWords?: string[];
+  /**
+   * Words that only name places: 'OBISPADO', 'PARISH'. In a census, a text
+   * before the year holding one is all place, and no person is split off it:
+   * 'CENSO BELMONTE OBISPADO CASTROVIEJO 1769'.
+   */
+  placeWords?: string[];
+  /**
+   * Words of publications and of the user's own notes: 'CATÁLOGO', 'GUIA',
+   * 'NOTA', 'VISITA'. A file of no recognised type with one of them anywhere
+   * in its name is about no one: 'GUIA ARCHIVO HISTORICO MUNICIPAL PEÑALBA'.
+   * Unlike `documentWords`, what is left is not a name either.
+   */
+  titleWords?: string[];
   /** Prefixes the user adds to flag a file for review. */
   userMarks: string[];
   /** Patterns of names that are not records at all. */
@@ -143,7 +192,16 @@ export function validateProfile(raw: unknown, source: string): ArchiveProfile {
   for (const field of ['joiners', 'userMarks', 'notRecords', 'roles'] as const) {
     if (!Array.isArray(p[field])) fail(`"${field}" must be a list`);
   }
-  for (const field of ['typePrefixes', 'typeConnectors'] as const) {
+  for (const field of [
+    'typePrefixes',
+    'typeConnectors',
+    'honorifics',
+    'documentWords',
+    'streetWords',
+    'pageWords',
+    'placeWords',
+    'titleWords',
+  ] as const) {
     if (p[field] !== undefined && !Array.isArray(p[field])) fail(`"${field}" must be a list`);
   }
 
@@ -233,6 +291,21 @@ interface Compiled {
   /** Null when the profile declares none. */
   typePrefix: RegExp | null;
   typeConnector: RegExp | null;
+  /** A connector left dangling before the year ('Padrón de Gradas de 1761'). */
+  trailingConnector: RegExp | null;
+  /** A form of address at the start of a name ('D. FRANCISCO'). */
+  honorific: RegExp | null;
+  /** Document words at the start, and at the end, of a name. */
+  documentStart: RegExp | null;
+  documentEnd: RegExp | null;
+  /** Where a street address begins. */
+  streetWord: RegExp | null;
+  /** A page number announced by a word, at the end ('PAG 6'). */
+  pageWord: RegExp | null;
+  /** A word that only names a place, anywhere. */
+  placeWord: RegExp | null;
+  /** A word of a publication or a note, anywhere ('CATÁLOGO'). */
+  titleWord: RegExp | null;
   notRecords: RegExp[];
   rules: ReadonlyArray<readonly [RegExp, string]>;
   yearMin: number;
@@ -286,13 +359,36 @@ export function compiled(p: ArchiveProfile = profile()): Compiled {
       .join('|');
   const prefixes = phrase(p.typePrefixes);
   const connectors = phrase(p.typeConnectors);
+  const honorifics = phrase(p.honorifics);
+  const documentWords = phrase(p.documentWords);
+  const streetWords = phrase(p.streetWords);
+  const pageWords = phrase(p.pageWords);
+  const placeWords = phrase(p.placeWords);
+  const titleWords = phrase(p.titleWords);
   const end = '(?![\\p{L}\\p{M}\\p{N}_])';
 
   const result: Compiled = {
-    typePrefix: prefixes ? new RegExp(`^(?:(?:${prefixes})${end}\\s*)+`, 'iu') : null,
+    // A connector may follow: 'CERTIFICADO LITERAL DE DEFUNCIÓN'.
+    typePrefix: prefixes
+      ? new RegExp(
+          `^(?:(?:${prefixes})${end}\\s*)+${connectors ? `(?:(?:${connectors})\\s+)?` : ''}`,
+          'iu',
+        )
+      : null,
     // Not before 'LA', 'LOS'...: 'DE LA FLOR' is a surname, not a connector.
     typeConnector: connectors
       ? new RegExp(`^(?:${connectors})\\s+(?!(?:LA|LAS|LOS|EL)\\s)`, 'iu')
+      : null,
+    trailingConnector: connectors ? new RegExp(`\\s+(?:${connectors})$`, 'iu') : null,
+    // 'D.' ends in a dot, so the end of the word is the space that follows.
+    honorific: honorifics ? new RegExp(`^(?:${honorifics})\\s+`, 'iu') : null,
+    documentStart: documentWords ? new RegExp(`^(?:(?:${documentWords})\\s+)+`, 'iu') : null,
+    documentEnd: documentWords ? new RegExp(`(?:\\s+(?:${documentWords}))+$`, 'iu') : null,
+    streetWord: streetWords ? new RegExp(`(?:^|\\s)(?:${streetWords})(?=\\s|$)`, 'iu') : null,
+    pageWord: pageWords ? new RegExp(`\\s(?:${pageWords})\\s*(\\d{1,4})$`, 'iu') : null,
+    placeWord: placeWords ? new RegExp(`(?:^|\\s)(?:${placeWords})(?=\\s|$)`, 'iu') : null,
+    titleWord: titleWords
+      ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${titleWords})(?![\\p{L}\\p{M}\\p{N}])`, 'iu')
       : null,
     types,
     userMarks: new RegExp(`^(${marks || '(?!)'})\\s+`, 'i'),

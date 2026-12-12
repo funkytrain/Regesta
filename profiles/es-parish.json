@@ -19,13 +19,19 @@
       "match": ["MATRIMONIO", "MATRIMONIOS"]
     },
     "burial": {
-      "match": ["DEFUNCION", "DEFUNCIONES", "DEFUNCIÓN", "ENTIERRO", "ENTIERROS"]
+      "match": [
+        "DEFUNCION", "DEFUNCIONES", "DEFUNCIÓN", "ENTIERRO", "ENTIERROS",
+        "FALLECIMIENTO", "FALLECIMIENTOS"
+      ]
     },
     "birth": {
       "match": ["NACIMIENTO", "NACIMIENTOS"]
     },
     "census": {
-      "match": ["CENSO", "CENSOS", "PADRON", "PADRONES", "PADRÓN", "EMPADRONAMIENTO"]
+      "match": [
+        "CENSO", "CENSOS", "PADRON", "PADRONES", "PADRÓN", "EMPADRONAMIENTO",
+        "CENSO MUNICIPAL", "PADRON MUNICIPAL", "PADRÓN MUNICIPAL"
+      ]
     },
     "confirmation": {
       "match": ["CONFIRMACION", "CONFIRMACIONES", "CONFIRMACIÓN"]
@@ -41,13 +47,14 @@
     }
   },
 
-  "joiners": ["Y", "CON", "CONTRA"],
+  "joiners": ["Y", "E", "CON", "CONTRA"],
 
   "typePrefixes": [
     "SOLICITUD DE CERTIFICADO",
     "SOLICITUD CERTIFICADO",
     "SOLICITUD DE",
     "CERTIFICADO LITERAL",
+    "LITERAL",
     "CERTIFICADO DE",
     "CERTIFICADO",
     "CERTIFICACION DE",
@@ -60,10 +67,54 @@
     "TRANSCRIPCION DE",
     "TRANSCRIPCIÓN DE",
     "TRANSCRIPCION",
-    "TRANSCRIPCIÓN"
+    "TRANSCRIPCIÓN",
+    "TRADUCCION DE",
+    "TRADUCCIÓN DE",
+    "TRADUCCION",
+    "TRADUCCIÓN",
+    "EL",
+    "LA",
+    "LOS",
+    "LAS"
   ],
 
   "typeConnectors": ["DE"],
+
+  "honorifics": ["D.", "Dª.", "Dª", "Dña.", "Dña", "DON", "DOÑA", "Dr.", "DR"],
+
+  "documentWords": [
+    "SOBRESEIMIENTO", "EXPEDIENTE", "EXPEDIENTES", "SOLICITUD", "CERTIFICADO",
+    "CERTIFICACION", "CERTIFICACIÓN", "FIRMA", "FIRMAS", "CARTA", "CARTAS",
+    "FOTO", "FOTOS", "FOTOGRAFIA", "FOTOGRAFÍA", "RETRATO", "TESTAMENTO",
+    "ESCRITURA", "SENTENCIA", "DENUNCIA", "ESQUELA", "RECORDATORIO", "LAPIDA",
+    "LÁPIDA", "PASAPORTE", "DNI", "MANUSCRITA", "MANUSCRITO", "MECANOGRAFIADA",
+    "MECANOGRAFIADO", "ENCAUSADO", "PROCESADO", "LITERAL",
+    "CITA MOZO", "CITA MOZOS", "CITA DE MOZOS",
+    "CITACION MOZOS", "CITACIÓN MOZOS", "CITACION DE MOZOS", "CITACIÓN DE MOZOS",
+    "QUINTAS", "REEMPLAZO"
+  ],
+
+  "streetWords": [
+    "CALLE", "C/", "PLAZA", "PZA.", "AVENIDA", "AVDA.", "PASEO", "CAMINO",
+    "TRAVESIA", "TRAVESÍA", "CARRETERA"
+  ],
+
+  "pageWords": ["PAG.", "PAG", "PÁG.", "PÁG", "PAGINA", "PÁGINA"],
+
+  "placeWords": [
+    "OBISPADO", "DIOCESIS", "DIÓCESIS", "PARROQUIA", "PROVINCIA", "PARTIDO",
+    "CUARTEL", "BARRIO", "DISTRITO", "ARRABAL", "ALDEA", "VILLA", "CIUDAD",
+    "TERMINO", "TÉRMINO", "HUERTA", "PEDANIA", "PEDANÍA"
+  ],
+
+  "titleWords": [
+    "LIBRO", "LIBROS", "CATALOGO", "CATÁLOGO", "INVENTARIO", "GUIA", "GUÍA",
+    "TESIS", "BOLETIN", "BOLETÍN", "DICCIONARIO", "MANUAL", "BIBLIOGRAFIA",
+    "BIBLIOGRAFÍA", "ARCHIVO", "ARCHIVOS", "HISTORIA", "ESTUDIO", "ARTICULO",
+    "ARTÍCULO", "REVISTA", "CONTACTO", "CONVERSACION", "CONVERSACIÓN",
+    "INVESTIGACION", "INVESTIGACIÓN", "INVESTIGAR", "NOTA", "NOTAS", "RESUMEN",
+    "VISITA", "BUSQUEDA", "BÚSQUEDA", "COMENTARIO"
+  ],
 
   "userMarks": ["POSIBLE", "ETIQUETAR", "REVISAR", "DUDOSO"],
 
@@ -76,6 +127,7 @@
     "^(IMG|DSC|DSCN|P)[-_]?\\d+",
     "^editum,",
     "^WhatsApp\\s+Image",
+    "^Imagen\\s+de\\s+WhatsApp",
     "^chrome_",
     "^Dialnet-",
     "^ReadMe\\b",
@@ -109,7 +161,7 @@
   "matchKeyRules": [
     { "from": "PH", "to": "F", "why": "Josepha -> Josefa" },
     { "from": "TH", "to": "T", "why": "Catharina -> Catarina" },
-    { "from": "SS", "to": "S", "why": "Pesso -> Peso" },
+    { "from": "SS", "to": "S", "why": "Grosso -> Groso" },
     { "from": "\\bLL(?=E)", "to": "L", "why": "Lleonor -> Leonor" },
     {
       "from": "\\bY(?=[BCDFGHJKLMNPQRSTVWXZ]|[AEIOU])",

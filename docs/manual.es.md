@@ -90,7 +90,7 @@ todo el archivo, sin los filtros que hubiera puestos.
 | `maría garcía` | Los que contienen ambas palabras, en cualquier orden: también «María Antonia García» |
 
 > **Las grafías antiguas se resuelven solas.** `YSABEL`/`ISABEL`,
-> `JUSEPA`/`JOSEFA`, `XIMENEZ`/`JIMENEZ`, `DEL PESSO`/`DEL PESO`. No hace falta
+> `JUSEPA`/`JOSEFA`, `XIMENO`/`JIMENO`, `DEL GROSSO`/`DEL GROSO`. No hace falta
 > que aciertes con la ortografía del escribano.
 
 ### Los filtros
@@ -266,7 +266,7 @@ conjetura no acabe leyéndose como un hecho dentro de cinco años.
 > aquí. No hace falta ensuciar Gramps para anotar a un testigo.
 
 Si escribes un nombre que ya está en tu archivo con otra grafía, se unen solos
-y te avisa: «Isabel Jimenez» se reconoce como la «Ysabel Ximenez» que anotaste
+y te avisa: «Isabel Jimeno» se reconoce como la «Ysabel Ximeno» que anotaste
 en otra partida. La grafía del documento se guarda como variante, así que no se
 pierde cómo lo escribió el escribano.
 
@@ -385,6 +385,23 @@ Pestaña **Revisar**. Al indexar, Regesta lee el nombre de cada fichero y
 propone una ficha. La mayoría son correctas, así que revisarlas es sobre todo
 confirmar.
 
+En un censo o padrón, lo que sigue al tipo es el **lugar**, no una persona:
+`CENSO VALVERDE 1824 - CUARTEL 9º` propone el lugar *VALVERDE - CUARTEL 9º*.
+Si tras el año viene un nombre (`CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO`),
+ese sí se propone como persona. Un título largo
+(`PADRON DE RIQUEZA DE VALVERDE, CON NOTA DE…`) no se ofrece ni como
+lugar ni como personas, y queda para revisar a mano.
+
+Lo que no es un nombre se deja fuera de las personas: las notas entre
+paréntesis (`(ANTIGUA)`), los tratamientos (`D.`, `DOÑA`), las palabras que
+describen el documento (`FIRMA`, `SOBRESEIMIENTO EXPEDIENTE`) y la página
+(`PAG 6`). Tampoco se proponen personas en los títulos de libros y artículos
+(`Catálogo de la Biblioteca…`, `GUIA ARCHIVO…`) ni en tus propias notas de texto sin
+tipo (`CONVERSACION CON PIERO LANZONI.txt`). Un fichero del que no se lee ni
+tipo, ni nombre, ni lugar (`Mi pueblo.jpg`, una foto con un número de cámara,
+una nota con solo una fecha), no entra en la cola. Lo describes a mano cuando
+quieras.
+
 Verás el documento a la izquierda y la ficha propuesta a la derecha:
 
 | Tecla | Acción |
@@ -457,7 +474,7 @@ al describir. Tiene dos listas, que funcionan igual.
   lo menciona; al borrar una procedencia, sus documentos se quedan sin ella.
 
 Encima de los lugares, *nombres que pueden estar escritos de varias formas* junta
-los que suenan parecido, como `Ibi` e `Ybi`. Pulsa una pareja para marcarla.
+los que suenan parecido, como `Ues` e `Ybi`. Pulsa una pareja para marcarla.
 
 ---
 
