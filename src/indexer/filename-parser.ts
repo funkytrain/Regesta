@@ -69,7 +69,7 @@ const ISO_DATE = /(?<!\d)(\d{4})-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])(?!\d)/;
  * Two 4-digit years joined by a hyphen or a dash, with or without spaces:
  * '1851-1898', '1851–1898', '1851 - 1898'. Not part of a longer number.
  */
-const YEAR_SPAN = /(?<!\d)(\d{4})\s*[-–—]\s*(\d{4})(?!\d)/;
+const YEAR_SPAN = /(?<!\d)(\d{4})\s*[-–—]\s*(\d{4}|\d{2})(?!\d)/;
 
 export function isIgnorable(fileName: string): boolean {
   return IGNORE.test(fileName.trim());
@@ -150,13 +150,19 @@ export function parseName(fileName: string): ParsedName {
   }
 
   // 3. Identify the record type from the start of the name.
+  //    A word like 'CERTIFICADO' or 'ACTA DE' may come first. It is set aside
+  //    only if a record type follows: otherwise the name is left as it was.
   let recordType: RecordType = 'unknown';
+  const lead = p.typePrefix ? (rest.match(p.typePrefix)?.[0] ?? '') : '';
+  const afterLead = rest.slice(lead.length).trim();
   for (const [pattern, type, isTypo] of p.types) {
-    const m = rest.match(pattern);
+    const m = afterLead.match(pattern);
     if (m) {
       recordType = type;
       if (isTypo) warnings.push('typo_in_type');
-      rest = rest.slice(m[0].length).trim();
+      rest = afterLead.slice(m[0].length).trim();
+      // 'NACIMIENTO DE LUIS PEREZ': the 'DE' is not part of the name.
+      if (p.typeConnector) rest = rest.replace(p.typeConnector, '').trim();
       break;
     }
   }
@@ -171,9 +177,13 @@ export function parseName(fileName: string): ParsedName {
     const candidate = Number.parseInt(mPage[1], 10);
     // It is only a page if what precedes it looks like a year; otherwise that
     // stray number is probably part of the name.
-    if (/\b\d{4}\s*$/.test(rest.slice(0, mPage.index))) {
+    const before = rest.slice(0, mPage.index);
+    // Or, with no year in the name, what precedes is the name itself: nobody
+    // is called 'FLORENTINA RIESCO RODRIGUEZ 1'. Only once the type is known,
+    // so that a loose '114-5' is not read as a page.
+    if (/\b\d{4}\s*$/.test(before) || (recordType !== 'unknown' && /\p{L}\s*$/u.test(before))) {
       page = candidate;
-      rest = rest.slice(0, mPage.index).trim();
+      rest = before.trim();
     }
   }
 
@@ -194,8 +204,18 @@ export function parseName(fileName: string): ParsedName {
     const span = rest.match(YEAR_SPAN);
     if (span?.index !== undefined) {
       const from = Number.parseInt(span[1]!, 10);
-      const to = Number.parseInt(span[2]!, 10);
-      if (to >= from) {
+      let to = Number.parseInt(span[2]!, 10);
+      // '1880-81': the end of the span in two digits, in the same century.
+      const short = span[2]!.length === 2;
+      if (short) {
+        to += Math.floor(from / 100) * 100;
+        if (to < from) to += 100;
+      }
+      // A two-digit end that does not go past the start is more likely a
+      // month than a span: it is left alone.
+      if (short && to <= from) {
+        // not a span
+      } else if (to >= from) {
         year = from;
         endYear = to;
         rest = `${rest.slice(0, span.index)} ${rest.slice(span.index + span[0].length)}`

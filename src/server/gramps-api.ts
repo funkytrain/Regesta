@@ -39,6 +39,32 @@ function isFullyCertain(s: MatchRow): boolean {
 }
 
 /**
+ * Who is already linked to each document, by either route: from an entry or,
+ * when `fromRecord` is set, from the record itself.
+ */
+function linkedByDocument(
+  db: DB,
+  fromRecord: boolean,
+): Map<number, { ids: Set<string>; count: number }> {
+  const rows = db
+    .prepare(
+      `SELECT x.document_id, pe.gramps_id FROM (
+         SELECT a.document_id, v.person_id FROM link v JOIN entry a ON a.id = v.entry_id
+         ${fromRecord ? 'UNION SELECT document_id, person_id FROM document_person' : ''}
+       ) x JOIN person pe ON pe.id = x.person_id`,
+    )
+    .all() as Array<{ document_id: number; gramps_id: string | null }>;
+  const out = new Map<number, { ids: Set<string>; count: number }>();
+  for (const r of rows) {
+    const e = out.get(r.document_id) ?? { ids: new Set<string>(), count: 0 };
+    e.count++;
+    if (r.gramps_id) e.ids.add(r.gramps_id);
+    out.set(r.document_id, e);
+  }
+  return out;
+}
+
+/**
  * Matches against the tree everything that is described and not yet linked.
  *
  * It walks the whole archive, not one batch: both the queue and the bulk
@@ -66,13 +92,6 @@ function matchPending(
        LEFT JOIN unit u ON u.id = d.unit_id
        WHERE d.present = 1
          AND p.status = 'accepted'
-         ${withRecordLinks
-           ? ''
-           : 'AND NOT EXISTS (SELECT 1 FROM document_person dp WHERE dp.document_id = d.id)'}
-         AND NOT EXISTS (
-           SELECT 1 FROM entry a JOIN link v ON v.entry_id = a.id
-           WHERE a.document_id = d.id
-         )
        ORDER BY p.year, d.id`,
     )
     .all() as Array<{
@@ -89,20 +108,52 @@ function matchPending(
     unit_title: string | null;
   }>;
 
+  const linked = linkedByDocument(db, !withRecordLinks);
   const out: MatchRow[] = [];
 
   for (const f of rows) {
     // The People field of the description overrides the names in the file
     // name. It is one text: '·' is what the form suggests between people and
-    // '/' what accepting a suggestion writes.
+    // '/' what accepting a suggestion writes. It holds as many people as the
+    // document names: twins, a census page, a list of witnesses.
     const described = (f.people ?? '').split(/[·;/]/).map((n) => n.trim()).filter(Boolean);
     // An empty text is a deliberate "no one": it does not fall back either.
-    const [name1, name2 = null] =
-      described.length > 0 || f.people !== null ? described : [f.name_1, f.name_2];
-    if (!f.year || !name1) continue;
+    const names =
+      described.length > 0 || f.people !== null
+        ? described
+        : [f.name_1, f.name_2].filter((n): n is string => !!n);
+    if (!f.year || names.length === 0) continue;
 
-    const { first, second, event } = idx.forCouple(name1, name2, f.year, f.record_type);
-    if (first.length === 0 && second.length === 0) continue;
+    // Only a marriage with two names is a couple, where both leading to the
+    // same event is what firms the match up. Anyone else named together
+    // (twins, a census) is matched on their own.
+    let blocks: Array<{ name: string; candidates: Candidate[] }>;
+    let event: string | null = null;
+    if (names.length === 2 && f.record_type === 'marriage') {
+      const [n1, n2] = names as [string, string];
+      const r = idx.forCouple(n1, n2, f.year, f.record_type);
+      blocks = [
+        { name: n1, candidates: r.first },
+        { name: n2, candidates: r.second },
+      ];
+      event = r.event;
+    } else {
+      blocks = names.map((n) => ({ name: n, candidates: idx.for(n, f.year!, f.record_type) }));
+    }
+    if (blocks.every((b) => b.candidates.length === 0)) continue;
+
+    // A document with some of its people already linked stays in the queue
+    // for the rest: whoever was left out is still waiting. Those linked leave
+    // the screen. A person counts as linked when one of their candidates is,
+    // or when as many people are linked as the document names (someone chosen
+    // by hand from the record, who was not among the candidates).
+    let pending = blocks;
+    const l = linked.get(f.id);
+    if (l) {
+      if (l.count >= blocks.length) continue;
+      pending = blocks.filter((b) => !b.candidates.some((c) => l.ids.has(c.gramps_id)));
+      if (!pending.some((b) => b.candidates.length > 0)) continue;
+    }
 
     out.push({
       document: f.id,
@@ -114,11 +165,8 @@ function matchPending(
       year: f.year,
       read_year: f.read_year,
       role: suggestedRole(f.record_type),
-      couple: event !== null,
-      people: [
-        { name: name1, candidates: first },
-        ...(name2 ? [{ name: name2, candidates: second }] : []),
-      ],
+      couple: event !== null && pending.length === blocks.length,
+      people: pending,
     });
   }
 

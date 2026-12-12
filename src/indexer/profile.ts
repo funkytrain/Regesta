@@ -77,6 +77,15 @@ export interface ArchiveProfile {
   recordTypes: Partial<Record<RecordType, { match: string[]; typos?: string[] }>>;
   /** Words joining the two people of a marriage ('Y', 'AND', 'E'). */
   joiners: string[];
+  /**
+   * Words that may come before the record type without changing it: the
+   * 'CERTIFICADO' of 'CERTIFICADO DEFUNCION JUAN PEREZ', the 'ACTA DE' of
+   * 'ACTA DE NACIMIENTO DE ...'. They are set aside only when a record type
+   * follows them.
+   */
+  typePrefixes?: string[];
+  /** Words between the record type and the name ('NACIMIENTO DE LUIS ...'). */
+  typeConnectors?: string[];
   /** Prefixes the user adds to flag a file for review. */
   userMarks: string[];
   /** Patterns of names that are not records at all. */
@@ -133,6 +142,9 @@ export function validateProfile(raw: unknown, source: string): ArchiveProfile {
 
   for (const field of ['joiners', 'userMarks', 'notRecords', 'roles'] as const) {
     if (!Array.isArray(p[field])) fail(`"${field}" must be a list`);
+  }
+  for (const field of ['typePrefixes', 'typeConnectors'] as const) {
+    if (p[field] !== undefined && !Array.isArray(p[field])) fail(`"${field}" must be a list`);
   }
 
   if (!Array.isArray(p.matchKeyRules)) fail('"matchKeyRules" must be a list');
@@ -218,6 +230,9 @@ interface Compiled {
   types: ReadonlyArray<readonly [RegExp, RecordType, boolean]>;
   userMarks: RegExp;
   joiners: RegExp;
+  /** Null when the profile declares none. */
+  typePrefix: RegExp | null;
+  typeConnector: RegExp | null;
   notRecords: RegExp[];
   rules: ReadonlyArray<readonly [RegExp, string]>;
   yearMin: number;
@@ -262,7 +277,23 @@ export function compiled(p: ArchiveProfile = profile()): Compiled {
   const marks = p.userMarks.map(escapeRe).join('|');
   const joiners = p.joiners.map(escapeRe).join('|');
 
+  // Longest first, as with the types: 'ACTA DE' before 'ACTA'. A prefix can
+  // be followed by another ('SOLICITUD CERTIFICADO NACIMIENTO').
+  const phrase = (list: string[] | undefined): string =>
+    [...(list ?? [])]
+      .sort((a, b) => b.length - a.length)
+      .map((w) => escapeRe(w).replace(/\\?\s+/g, '\\s+'))
+      .join('|');
+  const prefixes = phrase(p.typePrefixes);
+  const connectors = phrase(p.typeConnectors);
+  const end = '(?![\\p{L}\\p{M}\\p{N}_])';
+
   const result: Compiled = {
+    typePrefix: prefixes ? new RegExp(`^(?:(?:${prefixes})${end}\\s*)+`, 'iu') : null,
+    // Not before 'LA', 'LOS'...: 'DE LA FLOR' is a surname, not a connector.
+    typeConnector: connectors
+      ? new RegExp(`^(?:${connectors})\\s+(?!(?:LA|LAS|LOS|EL)\\s)`, 'iu')
+      : null,
     types,
     userMarks: new RegExp(`^(${marks || '(?!)'})\\s+`, 'i'),
     joiners: new RegExp(`\\s+(?:${joiners || '(?!)'})\\s+`, 'i'),

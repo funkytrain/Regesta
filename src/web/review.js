@@ -3,7 +3,7 @@
 import { formatNumber, locale, plural, tr } from './i18n.js';
 import { esc, fetchJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer, WARNINGS } from './state.js';
-import { openDocument, setEditing } from './app.js';
+import { openDocument, previewPdfs, setEditing } from './app.js';
 
 /**
  * The indexer reads each file name and proposes a record. Most are correct,
@@ -19,7 +19,7 @@ import { openDocument, setEditing } from './app.js';
 // whether a decision is on its way to the server: pressing Enter twice must
 // not decide twice.
 export const review = {
-  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, decided: [], after: null, busy: false,
+  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, decided: [], skipped: [], after: null, busy: false,
 };
 
 /** Puts the last decided record back in the queue. */
@@ -59,6 +59,8 @@ export async function showReview() {
   review.done = 0;
   review.corrigiendo = null;
   review.after = null;
+  // Starting again from the first brings back everything skipped anyway.
+  review.skipped = [];
   await fetchQueue();
   renderReview();
 }
@@ -103,7 +105,7 @@ export function renderReview() {
   const avisos = JSON.parse(d.warnings ?? '[]');
   const img = d.thumbnail
     ? `<img src="/thumb/${esc(d.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((d.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
+    : `<div class="no-img" ${(d.extension ?? '').toLowerCase() === '.pdf' ? 'data-mini-pdf' : ''}><span class="no-img-ext">${esc((d.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
 
   main.innerHTML = `
     <div class="review">
@@ -150,11 +152,12 @@ export function renderReview() {
             <button id="rev-dismiss">${tr('Not a record')} <kbd>N</kbd></button>
           </div>
           <p class="rev-help">
-            <kbd>→</kbd> ${tr('skip without deciding /')} <kbd>V</kbd> ${tr('view the document')}
+            <kbd>←</kbd> ${tr('back to the last skipped /')} <kbd>→</kbd> ${tr('skip without deciding /')} <kbd>V</kbd> ${tr('view the document')}
           </p>
         </div>
       </div>
     </div>`;
+  previewPdfs(review.cola.slice(review.idx));
 }
 
 async function decideReview(action) {
@@ -185,6 +188,8 @@ async function decideReview(action) {
       review.done++;
       review.total = Math.max(0, review.total - 1);
       review.decided.push(d);
+    } else {
+      review.skipped.push(d);
     }
     await nextReview();
   } catch {
@@ -194,6 +199,22 @@ async function decideReview(action) {
   } finally {
     review.busy = false;
   }
+}
+
+/**
+ * Brings back the last record skipped, in front of the one on screen.
+ *
+ * It is a stack of what was skipped and not a step back in the batch: the
+ * queue is fetched in batches and each one replaces the last, so the record
+ * skipped as the first of a batch would otherwise be out of reach. What was
+ * accepted or dismissed is not here; that is what Undo is for.
+ */
+function backReview() {
+  if (review.busy) return;
+  const d = review.skipped.pop();
+  if (!d) return;
+  review.cola.splice(review.idx, 0, d);
+  renderReview();
 }
 
 document.addEventListener('click', (e) => {
@@ -369,6 +390,9 @@ document.addEventListener('keydown', (e) => {
       break;
     case 'ArrowRight':
       void decideReview('skip');
+      break;
+    case 'ArrowLeft':
+      backReview();
       break;
     case 'z':
     case 'Z':

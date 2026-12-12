@@ -361,3 +361,35 @@ describe('linked from the record', () => {
     assert.equal(r.statusCode, 404);
   });
 });
+
+describe('several people in one document', () => {
+  const offered = async (id: number) =>
+    (await queue('?limit=50')).data.results.find((r: any) => r.document === id);
+
+  test('a couple with one spouse linked stays for the other', async () => {
+    const id = document('boda-a-medias.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
+      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    });
+    await aceptar([{ document: id, gramps_id: 'I3', name: 'Jose Campos Alvarez', role: 'spouse' }]);
+
+    const row = await offered(id);
+    assert.ok(row, 'the spouse left out must still be pending');
+    assert.deepEqual(row.people.map((p: any) => p.candidates[0].gramps_id), ['I4']);
+
+    await aceptar([{ document: id, gramps_id: 'I4', name: 'Bernardina Rodriguez Piñol', role: 'spouse' }]);
+    assert.equal(await offered(id), undefined, 'with both linked it leaves');
+  });
+
+  test('more than two names are each matched on their own', async () => {
+    const id = document('censo.jpg', 'NOBODY', 1681, 'baptism');
+    bd.prepare('INSERT INTO description (document_id, people) VALUES (?, ?)').run(
+      id,
+      'Abelardo Martinez Molto · Nadie Conocido · Adela Serrano Sanchez',
+    );
+    const row = await offered(id);
+    assert.equal(row.people.length, 3);
+    assert.equal(row.couple, false);
+    assert.equal(row.people[0].candidates[0].gramps_id, 'I1');
+    assert.equal(row.people[1].candidates.length, 0);
+  });
+});

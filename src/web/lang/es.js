@@ -334,6 +334,8 @@ export default {
   Correct: 'Corregir',
   'Not a record': 'No es un acto',
   'skip without deciding /': 'saltar sin decidir /',
+  'skip without deciding': 'saltar sin decidir',
+  'back to the last skipped /': 'volver al último saltado /',
   'view the document': 'ver el documento',
   'Could not load what was reviewed.': 'No se ha podido cargar lo revisado.',
   'Accepted in one go: {0} records': 'Aceptadas de golpe: {0} fichas',
@@ -384,7 +386,7 @@ export default {
   'Not now': 'Ahora no',
   'What you link can be changed later, from the entry.': 'Lo que enlaces se puede cambiar después, desde la partida.',
   'Not in the tree, or recorded under another spelling': 'No está en el árbol, o figura con otra grafía',
-  'None of these': 'Ninguna de estas',
+  'Anyone you leave unticked stays pending: the document will come back for them.': 'A quien dejes sin marcar le queda pendiente: el documento volverá a salir por esa persona.',
   '{0} documents whose identification admits no doubt will be linked:\na unique name in the tree and a matching date.\n\nYou can undo any of them from its entry.':
     'Se enlazarán {0} documentos cuya identificación no admite duda:\nun nombre único en el árbol y una fecha que coincide.\n\nPodrás deshacer cualquiera desde su partida.',
   'it could not be linked': 'no se ha podido enlazar',

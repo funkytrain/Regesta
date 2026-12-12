@@ -325,6 +325,73 @@ function rereadName(db: DB, id: number, name: string): void {
   readName(db, id, name);
 }
 
+/**
+ * Reads again the names nobody has settled yet.
+ *
+ * The reading is a pure function of the name and the profile, so when the
+ * vocabulary improves ('CENSO' becomes a record type) what is still pending
+ * should improve with it, without anyone renaming files. Only what is pending
+ * is touched: whatever the user accepted, corrected or dismissed is theirs.
+ * A name that no longer looks like a certificate leaves the queue, as if it
+ * had never entered. Returns how many readings changed.
+ */
+export function refreshPendingReadings(db: DB): number {
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.document_id, d.name AS file, s.record_type, s.name, s.name_2,
+              s.year, s.end_year, s.page, s.confidence, s.warnings
+       FROM suggestion s JOIN document d ON d.id = s.document_id
+       WHERE s.status = 'pending'
+         AND NOT EXISTS (SELECT 1 FROM suggestion o
+                         WHERE o.document_id = s.document_id AND o.status <> 'pending')
+         AND NOT EXISTS (SELECT 1 FROM description de
+                         WHERE de.document_id = s.document_id
+                           AND (de.record_type IS NOT NULL OR de.people IS NOT NULL
+                                OR de.date IS NOT NULL))`,
+    )
+    .all() as Array<{
+    id: number;
+    document_id: number;
+    file: string;
+    record_type: string | null;
+    name: string | null;
+    name_2: string | null;
+    year: number | null;
+    end_year: number | null;
+    page: number | null;
+    confidence: number;
+    warnings: string | null;
+  }>;
+
+  let changed = 0;
+  inTransaction(db, () => {
+    const drop = db.prepare('DELETE FROM suggestion WHERE id = ?');
+    const update = db.prepare(
+      `UPDATE suggestion SET record_type = ?, name = ?, name_2 = ?, year = ?, end_year = ?,
+              page = ?, confidence = ?, warnings = ? WHERE id = ?`,
+    );
+    for (const r of rows) {
+      if (!looksLikeCertificate(r.file)) {
+        drop.run(r.id);
+        changed++;
+        continue;
+      }
+      const n = parseName(r.file);
+      const warnings = JSON.stringify(n.warnings);
+      if (
+        n.recordType === r.record_type && n.name === r.name && n.secondName === r.name_2 &&
+        n.year === r.year && n.endYear === r.end_year && n.page === r.page &&
+        n.confidence === r.confidence && warnings === r.warnings
+      ) {
+        continue;
+      }
+      update.run(n.recordType, n.name, n.secondName, n.year, n.endYear, n.page, n.confidence, warnings, r.id);
+      changed++;
+    }
+  });
+  return changed;
+}
+
 /** Where a document from another folder goes when its path is needed here. */
 const OTHER_FOLDER = '(other folder)';
 
@@ -536,6 +603,8 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
     const flag = db.prepare('UPDATE document SET present = 0 WHERE id = ? AND path = ?');
     for (const d of gone) summary.missing += Number(flag.run(d.id, d.path).changes);
   });
+
+  refreshPendingReadings(db);
 
   summary.ms = Date.now() - t0;
 

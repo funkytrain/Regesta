@@ -1029,7 +1029,7 @@ const miniaturasPdf = new Set();
  * time a PDF appears in the grid its thumbnail is generated and sent to the
  * server, which keeps it for every time after that.
  */
-async function makePdfThumbnail(id, slot) {
+async function makePdfThumbnail(id, slot, onReady) {
   if (miniaturasPdf.has(id)) return;
   miniaturasPdf.add(id);
 
@@ -1062,6 +1062,7 @@ async function makePdfThumbnail(id, slot) {
     if (!r.ok) return;
 
     const { path } = await r.json();
+    if (path) onReady?.(path);
     if (path && slot?.isConnected) {
       slot.outerHTML = `<img src="/thumb/${path}" alt="" loading="lazy">`;
     }
@@ -1078,20 +1079,39 @@ async function makePdfThumbnail(id, slot) {
 const colaMiniaturas = [];
 let colaEnMarcha = false;
 
-function queuePdfThumbnail(id, slot) {
+function queuePdfThumbnail(id, slot, onReady) {
   if (miniaturasPdf.has(id) || colaMiniaturas.some((t) => t.id === id)) return;
-  colaMiniaturas.push({ id, slot });
+  colaMiniaturas.push({ id, slot, onReady });
   if (!colaEnMarcha) void processThumbnailQueue();
 }
 
 async function processThumbnailQueue() {
   colaEnMarcha = true;
   while (colaMiniaturas.length > 0) {
-    const { id, slot } = colaMiniaturas.shift();
-    // If the card has scrolled off screen, the work is not worth doing.
-    if (slot?.isConnected) await makePdfThumbnail(id, slot);
+    const { id, slot, onReady } = colaMiniaturas.shift();
+    // If the card has scrolled off screen, the work is not worth doing. One
+    // with no card at all is a preparation for a screen that has not come yet.
+    if (!slot || slot.isConnected) await makePdfThumbnail(id, slot, onReady);
   }
   colaEnMarcha = false;
+}
+
+/**
+ * Draws the first page of the PDFs a one-at-a-time screen (the review, the
+ * identification) is about to show.
+ *
+ * `items` are the documents in the order they will come, as `{ id, thumbnail,
+ * extension }`. The first is on screen, in the `[data-mini-pdf]` placeholder;
+ * the next two are prepared ahead so they are there when their turn comes.
+ */
+export function previewPdfs(items) {
+  const slot = main.querySelector('[data-mini-pdf]');
+  items.slice(0, 3).forEach((d, i) => {
+    if (d.thumbnail || (d.extension ?? '').toLowerCase() !== '.pdf') return;
+    queuePdfThumbnail(d.id, i === 0 ? slot : null, (path) => {
+      d.thumbnail = path;
+    });
+  });
 }
 
 /**

@@ -19,7 +19,13 @@
       "match": ["MATRIMONIO", "MATRIMONIOS"]
     },
     "burial": {
-      "match": ["DEFUNCION", "DEFUNCIONES", "DEFUNCIÓN"]
+      "match": ["DEFUNCION", "DEFUNCIONES", "DEFUNCIÓN", "ENTIERRO", "ENTIERROS"]
+    },
+    "birth": {
+      "match": ["NACIMIENTO", "NACIMIENTOS"]
+    },
+    "census": {
+      "match": ["CENSO", "CENSOS", "PADRON", "PADRONES", "PADRÓN", "EMPADRONAMIENTO"]
     },
     "confirmation": {
       "match": ["CONFIRMACION", "CONFIRMACIONES", "CONFIRMACIÓN"]
@@ -37,6 +43,28 @@
 
   "joiners": ["Y", "CON", "CONTRA"],
 
+  "typePrefixes": [
+    "SOLICITUD DE CERTIFICADO",
+    "SOLICITUD CERTIFICADO",
+    "SOLICITUD DE",
+    "CERTIFICADO LITERAL",
+    "CERTIFICADO DE",
+    "CERTIFICADO",
+    "CERTIFICACION DE",
+    "CERTIFICACIÓN DE",
+    "CERT",
+    "ACTA DE",
+    "ACTA",
+    "COPIA DE",
+    "COPIA",
+    "TRANSCRIPCION DE",
+    "TRANSCRIPCIÓN DE",
+    "TRANSCRIPCION",
+    "TRANSCRIPCIÓN"
+  ],
+
+  "typeConnectors": ["DE"],
+
   "userMarks": ["POSIBLE", "ETIQUETAR", "REVISAR", "DUDOSO"],
 
   "notRecords": [
@@ -47,7 +75,16 @@
     "^\\d{1,4}\\.(jpe?g|png|tiff?)$",
     "^(IMG|DSC|DSCN|P)[-_]?\\d+",
     "^editum,",
-    "^WhatsApp\\s+Image"
+    "^WhatsApp\\s+Image",
+    "^chrome_",
+    "^Dialnet-",
+    "^ReadMe\\b",
+    "^NOTA\\.",
+    "^\\d{8,}",
+    "AutoClusters",
+    "MyTrueAncestry",
+    "^(AHPJA|AGS|CDMH|NOT)[_-]",
+    "^folio_\\d"
   ],
 
   "roles": [
