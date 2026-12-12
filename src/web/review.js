@@ -132,8 +132,15 @@ export function renderReview() {
 
           <dl class="rev-data">
             <dt>${tr('Record type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? tr('not recognised'))}</dd>
-            <dt>${tr('People')}</dt>
-            <dd>${esc(d.person ?? '—')}${d.person_2 ? ` <span style="opacity:.6">${tr('and')}</span> ${esc(d.person_2)}` : ''}</dd>
+            ${d.place ? `<dt>${tr('Place')}</dt><dd>${esc(d.place)}</dd>` : ''}
+            ${
+              // A census that names only its town has no people to show:
+              // an empty row would read as if someone were missing.
+              d.person || !d.place
+                ? `<dt>${tr('People')}</dt>
+            <dd>${esc(d.person ?? '—')}${d.person_2 ? ` <span style="opacity:.6">${tr('and')}</span> ${esc(d.person_2)}` : ''}</dd>`
+                : ''
+            }
             <dt>${tr('Year')}</dt><dd>${readableYear(d.year)}</dd>
             ${d.page ? `<dt>${tr('Page')}</dt><dd>${d.page}</dd>` : ''}
           </dl>

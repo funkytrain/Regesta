@@ -18,6 +18,7 @@ import { indexDocument } from '../server/search-index.js';
 import { ensureUnitForFolder, findUnitForFolder } from './folder-units.js';
 import {
   parseName,
+  readsAnything,
   isIgnorable,
   isSkippedFolder,
   inSkippedFolder,
@@ -289,15 +290,17 @@ function adoptMoved(
 function readName(db: DB, id: number, name: string): void {
   if (!looksLikeCertificate(name)) return;
   const parsed = parseName(name);
+  if (!readsAnything(parsed)) return;
   db.prepare(
     `INSERT INTO suggestion
-       (document_id, record_type, name, name_2, year, end_year, page, confidence, warnings)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (document_id, record_type, name, name_2, place, year, end_year, page, confidence, warnings)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     parsed.recordType,
     parsed.name,
     parsed.secondName,
+    parsed.place,
     parsed.year,
     parsed.endYear,
     parsed.page,
@@ -332,13 +335,14 @@ function rereadName(db: DB, id: number, name: string): void {
  * vocabulary improves ('CENSO' becomes a record type) what is still pending
  * should improve with it, without anyone renaming files. Only what is pending
  * is touched: whatever the user accepted, corrected or dismissed is theirs.
- * A name that no longer looks like a certificate leaves the queue, as if it
- * had never entered. Returns how many readings changed.
+ * A name that no longer looks like a certificate, or of which nothing can be
+ * read any more, leaves the queue, as if it had never entered. Returns how
+ * many readings changed.
  */
 export function refreshPendingReadings(db: DB): number {
   const rows = db
     .prepare(
-      `SELECT s.id, s.document_id, d.name AS file, s.record_type, s.name, s.name_2,
+      `SELECT s.id, s.document_id, d.name AS file, s.record_type, s.name, s.name_2, s.place,
               s.year, s.end_year, s.page, s.confidence, s.warnings
        FROM suggestion s JOIN document d ON d.id = s.document_id
        WHERE s.status = 'pending'
@@ -356,6 +360,7 @@ export function refreshPendingReadings(db: DB): number {
     record_type: string | null;
     name: string | null;
     name_2: string | null;
+    place: string | null;
     year: number | null;
     end_year: number | null;
     page: number | null;
@@ -367,25 +372,28 @@ export function refreshPendingReadings(db: DB): number {
   inTransaction(db, () => {
     const drop = db.prepare('DELETE FROM suggestion WHERE id = ?');
     const update = db.prepare(
-      `UPDATE suggestion SET record_type = ?, name = ?, name_2 = ?, year = ?, end_year = ?,
-              page = ?, confidence = ?, warnings = ? WHERE id = ?`,
+      `UPDATE suggestion SET record_type = ?, name = ?, name_2 = ?, place = ?, year = ?,
+              end_year = ?, page = ?, confidence = ?, warnings = ? WHERE id = ?`,
     );
     for (const r of rows) {
-      if (!looksLikeCertificate(r.file)) {
+      const n = looksLikeCertificate(r.file) ? parseName(r.file) : null;
+      if (!n || !readsAnything(n)) {
         drop.run(r.id);
         changed++;
         continue;
       }
-      const n = parseName(r.file);
       const warnings = JSON.stringify(n.warnings);
       if (
         n.recordType === r.record_type && n.name === r.name && n.secondName === r.name_2 &&
-        n.year === r.year && n.endYear === r.end_year && n.page === r.page &&
+        n.place === r.place && n.year === r.year && n.endYear === r.end_year && n.page === r.page &&
         n.confidence === r.confidence && warnings === r.warnings
       ) {
         continue;
       }
-      update.run(n.recordType, n.name, n.secondName, n.year, n.endYear, n.page, n.confidence, warnings, r.id);
+      update.run(
+        n.recordType, n.name, n.secondName, n.place, n.year, n.endYear, n.page, n.confidence,
+        warnings, r.id,
+      );
       changed++;
     }
   });

@@ -48,7 +48,7 @@ export function documentsCsv(db: DB): string {
               COALESCE(des.record_type, s.record_type) AS record_type,
               ${PEOPLE} AS people,
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
-              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, des.place, des.folio, des.abstract, des.transcription, des.notes,
+              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, COALESCE(des.place, s.place) AS place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
                  FROM document_person dp JOIN person pe ON pe.id = dp.person_id

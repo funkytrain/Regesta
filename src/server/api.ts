@@ -441,6 +441,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
         `SELECT ${typeSql()} AS record_type,
                 COALESCE(des.people, p.name) AS person,
                 CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
+                COALESCE(des.place, p.place) AS place,
                 ${yearSql()} AS year,
                 ${endDateSql()} AS end_date
          FROM document d
@@ -718,9 +719,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       inTransaction(db, () => {
         for (const id of ids) {
           const p = db
-            .prepare('SELECT record_type, name, name_2, year, end_year, page FROM suggestion WHERE document_id = ?')
+            .prepare('SELECT record_type, name, name_2, place, year, end_year, page FROM suggestion WHERE document_id = ?')
             .get(id) as
-            | { record_type: string | null; name: string | null; name_2: string | null; year: number | null; end_year: number | null; page: number | null }
+            | { record_type: string | null; name: string | null; name_2: string | null; place: string | null; year: number | null; end_year: number | null; page: number | null }
             | undefined;
           if (!p) continue;
 
@@ -730,6 +731,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
             // must not reach the description, which is what gets exported.
             record_type: p.record_type === 'unknown' ? null : p.record_type,
             people: people || null,
+            place: p.place || null,
             date: isPlausibleYear(p.year) ? String(p.year) : null,
             end_date:
               isPlausibleYear(p.year) && isPlausibleYear(p.end_year) ? String(p.end_year) : null,
@@ -741,10 +743,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
           // empty) is recorded, so that undoing never erases anything the
           // user wrote.
           const before = db
-            .prepare('SELECT record_type, people, date, end_date FROM description WHERE document_id = ?')
+            .prepare('SELECT record_type, people, place, date, end_date FROM description WHERE document_id = ?')
             .get(id) as {
             record_type: string | null;
             people: string | null;
+            place: string | null;
             date: string | null;
             end_date: string | null;
           };
@@ -757,11 +760,12 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
             `UPDATE description
              SET record_type = COALESCE(record_type, ?),
                  people  = COALESCE(people, ?),
+                 place    = COALESCE(place, ?),
                  date     = COALESCE(date, ?),
                  end_date = COALESCE(end_date, ?),
                  updated_at = datetime('now')
              WHERE document_id = ?`,
-          ).run(incoming.record_type, incoming.people, incoming.date, incoming.end_date, id);
+          ).run(incoming.record_type, incoming.people, incoming.place, incoming.date, incoming.end_date, id);
 
           db.prepare(
             `UPDATE suggestion SET status = 'accepted', batch = ?, copied = ?,
@@ -809,7 +813,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
           if (p.status === 'accepted' && p.copied) {
             const copied = JSON.parse(p.copied) as Record<string, string>;
-            for (const field of ['record_type', 'people', 'date', 'end_date']) {
+            for (const field of ['record_type', 'people', 'place', 'date', 'end_date']) {
               if (copied[field] === undefined) continue;
               db.prepare(
                 `UPDATE description SET ${field} = NULL, updated_at = datetime('now')
@@ -922,6 +926,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                   ${typeSql('de')} AS record_type,
                   COALESCE(de.people, p.name)     AS person,
                   CASE WHEN de.people IS NULL THEN p.name_2 END AS person_2,
+                  COALESCE(de.place, p.place) AS place,
                   ${yearSql('de')} AS year,
                   p.page, p.confidence, p.warnings,
                   de.record_type AS described_type, de.people AS described_people,
