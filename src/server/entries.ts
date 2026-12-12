@@ -5,6 +5,7 @@ import type { ApiContext } from './api.js';
 import { inTransaction } from './db.js';
 import { indexDocument } from './search-index.js';
 import { ensurePlace, forgetIfUnused } from './places.js';
+import { facetDocuments, OWN, idList, type Filters } from './facets.js';
 import { CERTAINTIES, ensurePerson, PERSON_DOCUMENTS } from './people.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
 
@@ -295,8 +296,8 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
    * Everyone already linked to a document, whether from the document record
    * or from an entry within it.
    */
-  app.get('/api/people/linked', async () => {
-    return db
+  app.get<{ Querystring: Filters }>('/api/people/linked', async (request) => {
+    const people = db
       .prepare(
         `SELECT pe.id, pe.name, pe.gramps_id, COUNT(DISTINCT x.document_id) AS documents
          FROM (${PERSON_DOCUMENTS}) x
@@ -305,7 +306,27 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
          GROUP BY pe.id
          ORDER BY pe.name COLLATE NOCASE`,
       )
-      .all();
+      .all() as Array<{ id: number; name: string; gramps_id: string | null; documents: number }>;
+
+    // Under filters, each person counts only what passes them. Whoever has
+    // nothing left stays in the list with 0, and goes last.
+    const docs = facetDocuments(db, request.query, OWN.people);
+    if (!docs) return people;
+    const left = new Map(
+      (
+        db
+          .prepare(
+            `SELECT x.person_id, COUNT(DISTINCT x.document_id) AS n
+             FROM (${PERSON_DOCUMENTS}) x
+             WHERE x.document_id IN (SELECT value FROM json_each(?))
+             GROUP BY x.person_id`,
+          )
+          .all(idList(docs)) as Array<{ person_id: number; n: number }>
+      ).map((r) => [r.person_id, r.n]),
+    );
+    return people
+      .map((p) => ({ ...p, documents: left.get(p.id) ?? 0 }))
+      .sort((a, b) => Number(a.documents === 0) - Number(b.documents === 0));
   });
 
   /** All that is known of a person in the archive: where they appear and in what role. */

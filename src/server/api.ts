@@ -20,7 +20,7 @@ import { imagePages, registerFiles } from './files.js';
 import { registerGramps } from './gramps-api.js';
 import { linkedPeople, PERSON_DOCUMENTS } from './people.js';
 import { DOCUMENTS_PER_UNIT, registerScheme, unitPath } from './scheme.js';
-import { textQuery } from './search-query.js';
+import { buildFilter, facetDocuments, idList, OWN, type Filters } from './facets.js';
 import type { Backups } from './backup.js';
 import type { GrampsReader } from './gramps.js';
 import { typeSql, yearSql, endDateSql, plausibleYearSql, isPlausibleYear, openWarnings } from './effective.js';
@@ -252,8 +252,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       sort?: string;
     };
   }>('/api/search', async (request) => {
-    const { q, type, from, to, unit, format, tag, century, review, person, place, sort } =
-      request.query;
+    const { sort, unit, person, tag } = request.query;
     const page = Math.max(1, Number.parseInt(request.query.page ?? '1', 10) || 1);
     // The high cap allows the 'all' option in the selector. The query is
     // instant at any size; what costs is the browser painting those
@@ -263,92 +262,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       Math.max(1, Number.parseInt(request.query.perPage ?? '60', 10) || 60),
     );
 
-    const condiciones: string[] = ['d.present = 1'];
-    const values: Array<string | number> = [];
-
-    const text = q?.trim() ? textQuery(q) : null;
-    if (q?.trim()) {
-      // Two places are searched: the file name, along with what was written
-      // about the document, and the text inside it. A surname may appear only
-      // in the body of a notarial record, never in the name.
-      if (text) {
-        condiciones.push(
-          `(d.id IN (SELECT ref_id FROM search WHERE kind = 'document' AND search MATCH ?)
-            OR d.id IN (SELECT document_id FROM document_search WHERE document_search MATCH ?))`,
-        );
-        values.push(text.described, text.contents);
-      } else {
-        condiciones.push('0'); // nothing but punctuation
-      }
-    }
-    if (type) {
-      condiciones.push(`${typeSql()} = ?`);
-      values.push(type);
-    }
-    const [firstYear, lastYear] = [Number.parseInt(from ?? '', 10), Number.parseInt(to ?? '', 10)];
-    if (firstYear) {
-      condiciones.push(`${yearSql()} >= ?`);
-      values.push(firstYear);
-    }
-    if (lastYear) {
-      condiciones.push(`${yearSql()} <= ?`);
-      values.push(lastYear);
-    }
-    // A year outside what is plausible is a reference code: it is in no period.
-    if (firstYear || lastYear) condiciones.push(plausibleYearSql());
-    if (unit) {
-      // What hangs off the subfolders is included: clicking a branch of the
-      // tree is expected to show everything below it, not just that level.
-      condiciones.push(`d.unit_id IN (
-        WITH RECURSIVE rama(id) AS (
-          SELECT ? UNION ALL
-          SELECT u.id FROM unit u JOIN rama r ON u.parent_id = r.id
-        ) SELECT id FROM rama)`);
-      values.push(Number.parseInt(unit, 10));
-    }
-    // Several tags ('3,5') narrow the list: a document must carry all of them.
-    for (const id of tag?.split(',') ?? []) {
-      condiciones.push(
-        'd.id IN (SELECT document_id FROM document_tag WHERE tag_id = ?)',
-      );
-      values.push(Number.parseInt(id, 10));
-    }
-    if (person) {
-      condiciones.push(`d.id IN (SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?)`);
-      values.push(Number.parseInt(person, 10));
-    }
-    if (place) {
-      condiciones.push('d.id IN (SELECT value FROM json_each(?))');
-      values.push(JSON.stringify([...(placeIndex(db).get(placeKey(place))?.documents ?? [])]));
-    }
-    if (century === 'none') {
-      condiciones.push(`NOT ${plausibleYearSql()}`);
-    } else if (century) {
-      const start = Number.parseInt(century, 10);
-      condiciones.push(`${yearSql()} >= ? AND ${yearSql()} < ?`);
-      values.push(start, start + 100);
-    }
-    if (review === '1') {
-      condiciones.push("p.status = 'pending' AND p.confidence < 0.9");
-    }
-    if (format) {
-      // Filtering is by format family, not by individual extension: someone
-      // looking for images wants them all, be they .jpg, .jpeg or .png.
-      const familias: Record<string, string[]> = {
-        image: ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tif', '.tiff', '.webp'],
-        pdf: ['.pdf'],
-        text: ['.txt', '.md'],
-        html: ['.html', '.htm'],
-        document: ['.doc', '.docx', '.odt', '.rtf'],
-      };
-      const exts = familias[format];
-      if (exts) {
-        condiciones.push(`d.extension IN (${exts.map(() => '?').join(',')})`);
-        values.push(...exts);
-      }
-    }
-
-    const donde = condiciones.join(' AND ');
+    const { where: donde, values, text } = buildFilter(db, request.query);
 
     const total = (
       db
@@ -567,14 +481,29 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
    * The count is cumulative: a folder also shows what is in its subfolders,
    * which is what one expects when looking at a tree.
    */
-  app.get('/api/tree/folders', async () => {
+  app.get<{ Querystring: Filters }>('/api/tree/folders', async (request) => {
+    // With filters active, each folder counts only what passes them (leaving
+    // the folder itself out: the other folders stay to be chosen).
+    const docs = facetDocuments(db, request.query, OWN.folders);
     const nodes = db
       .prepare(
-        `SELECT u.id, u.parent_id, u.level, u.title, COALESCE(c.n, 0) AS own
-         FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id
-         ORDER BY u.position, u.title`,
+        docs
+          ? `SELECT u.id, u.parent_id, u.level, u.title, COALESCE(c.n, 0) AS own
+             FROM unit u LEFT JOIN (
+               SELECT unit_id, COUNT(*) AS n FROM document
+               WHERE present = 1 AND id IN (SELECT value FROM json_each(?)) GROUP BY unit_id
+             ) c ON c.unit_id = u.id
+             ORDER BY u.position, u.title`
+          : `SELECT u.id, u.parent_id, u.level, u.title, COALESCE(c.n, 0) AS own
+             FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id
+             ORDER BY u.position, u.title`,
       )
-      .all() as Array<{ id: number; parent_id: number | null; title: string; own: number }>;
+      .all(...(docs ? [idList(docs)] : [])) as Array<{
+      id: number;
+      parent_id: number | null;
+      title: string;
+      own: number;
+    }>;
 
     // Cumulative count, from the leaves towards the root.
     const hijos = new Map<number | null, number[]>();
@@ -600,28 +529,41 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   });
 
   /** Tree by record type and century, to walk the archive chronologically. */
-  app.get('/api/tree/record-types', async () => {
-    const rows = db
-      .prepare(
-        `SELECT ${typeSql()} AS type,
-                CASE WHEN ${plausibleYearSql()}
-                     THEN (${yearSql()} / 100) * 100 END AS century,
-                COUNT(*) AS n
-         FROM document d
-         LEFT JOIN suggestion p ON p.document_id = d.id
-         LEFT JOIN description des ON des.document_id = d.id
-         WHERE d.present = 1 AND ${typeSql()} IS NOT NULL
-         GROUP BY type, century
-         ORDER BY type, century`,
-      )
-      .all() as Array<{ type: string; century: number | null; n: number }>;
+  app.get<{ Querystring: Filters }>('/api/tree/record-types', async (request) => {
+    const count = (docs: Set<number> | null) =>
+      db
+        .prepare(
+          `SELECT ${typeSql()} AS type,
+                  CASE WHEN ${plausibleYearSql()}
+                       THEN (${yearSql()} / 100) * 100 END AS century,
+                  COUNT(*) AS n
+           FROM document d
+           LEFT JOIN suggestion p ON p.document_id = d.id
+           LEFT JOIN description des ON des.document_id = d.id
+           WHERE d.present = 1 AND ${typeSql()} IS NOT NULL
+             ${docs ? 'AND d.id IN (SELECT value FROM json_each(?))' : ''}
+           GROUP BY type, century
+           ORDER BY type, century`,
+        )
+        .all(...(docs ? [idList(docs)] : [])) as Array<{
+        type: string;
+        century: number | null;
+        n: number;
+      }>;
+
+    const all = count(null);
+    // Under filters every type and century stays in the list, with what is
+    // left of it: one that has nothing left shows 0 instead of vanishing.
+    const docs = facetDocuments(db, request.query, OWN.recordTypes);
+    const left = docs ? new Map(count(docs).map((r) => [`${r.type}|${r.century}`, r.n])) : null;
 
     const byType = new Map<string, { type: string; total: number; centuries: Array<{ century: number | null; n: number }> }>();
-    for (const f of rows) {
+    for (const f of all) {
+      const n = left ? (left.get(`${f.type}|${f.century}`) ?? 0) : f.n;
       if (!byType.has(f.type)) byType.set(f.type, { type: f.type, total: 0, centuries: [] });
       const t = byType.get(f.type)!;
-      t.total += f.n;
-      t.centuries.push({ century: f.century, n: f.n });
+      t.total += n;
+      t.centuries.push({ century: f.century, n });
     }
     return [...byType.values()].sort((a, b) => b.total - a.total);
   });
@@ -1011,16 +953,20 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   );
 
   /** Tags with the number of documents carrying each one. */
-  app.get('/api/tags', async () => {
-    return db
+  app.get<{ Querystring: Filters }>('/api/tags', async (request) => {
+    const docs = facetDocuments(db, request.query, OWN.tags);
+    const tags = db
       .prepare(
         `SELECT e.id, e.name, e.color, e.notes,
                 (SELECT COUNT(*) FROM document_tag de
                   JOIN document d ON d.id = de.document_id
-                  WHERE de.tag_id = e.id AND d.present = 1) AS documents
+                  WHERE de.tag_id = e.id AND d.present = 1
+                    ${docs ? 'AND d.id IN (SELECT value FROM json_each(?))' : ''}) AS documents
          FROM tag e ORDER BY e.position, e.name`,
       )
-      .all();
+      .all(...(docs ? [idList(docs)] : [])) as Array<{ documents: number }>;
+    // Under filters, what has nothing left goes last (it stays, dimmed).
+    return docs ? [...tags].sort((a, b) => Number(a.documents === 0) - Number(b.documents === 0)) : tags;
   });
 
   app.post<{ Body: { name?: string; color?: string } }>(

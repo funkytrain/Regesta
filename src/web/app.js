@@ -37,6 +37,7 @@ import {
   renderPlaces,
   renderPeople,
   renderTags,
+  setFaceted,
   toggleBranch,
   centuryName,
 } from './browser.js';
@@ -292,6 +293,25 @@ function updateTabsOverflow(revealActive = false) {
   );
 }
 
+/**
+ * The filters in force, to ask the lists of the browser to count under them.
+ * They apply only while the results are on screen: that is when they are in
+ * force, and it is what `urlFor` writes in the address too.
+ */
+function facetQuery() {
+  if (state.section !== 'search') return '';
+  const p = new URLSearchParams();
+  for (const [name, field] of [
+    ['q', 'query'], ['type', 'type'], ['century', 'century'], ['unit', 'unit'],
+    ['tag', 'tag'], ['format', 'format'], ['person', 'person'], ['place', 'place'],
+    ['from', 'from'], ['to', 'to'], ['review', 'review'],
+  ]) {
+    if (state[field]) p.set(name, state[field]);
+  }
+  const query = p.toString();
+  return query ? `?${query}` : '';
+}
+
 export async function renderBrowser() {
   for (const b of document.querySelectorAll('.br-tabs [data-tree]')) {
     b.classList.toggle('active', b.dataset.tree === arbolActivo);
@@ -302,17 +322,26 @@ export async function renderBrowser() {
 
   try {
     const sel = currentSelection();
-    if (arbolActivo === 'folders') {
-      repaint(brBody, renderFolders(await fetchJson('/api/tree/folders'), sel));
-    } else if (arbolActivo === 'record-types') {
-      repaint(brBody, renderRecordTypes(await fetchJson('/api/tree/record-types'), sel));
-    } else if (arbolActivo === 'places') {
-      repaint(brBody, renderPlaces(await fetchJson('/api/tree/places'), sel));
-    } else if (arbolActivo === 'people') {
-      repaint(brBody, renderPeople(await fetchJson('/api/people/linked'), sel));
-    } else {
-      repaint(brBody, renderTags(await fetchJson('/api/tags'), sel));
-    }
+    const q = facetQuery();
+    const tab = arbolActivo;
+    const path =
+      {
+        folders: '/api/tree/folders',
+        'record-types': '/api/tree/record-types',
+        places: '/api/tree/places',
+        people: '/api/people/linked',
+      }[tab] ?? '/api/tags';
+    const data = await fetchJson(path + q);
+    // A tab chosen while this was loading is not painted over.
+    if (tab !== arbolActivo) return;
+    setFaceted(q !== '');
+    const render = {
+      folders: renderFolders,
+      'record-types': renderRecordTypes,
+      places: renderPlaces,
+      people: renderPeople,
+    }[tab] ?? renderTags;
+    repaint(brBody, render(data, sel));
   } catch {
     brBody.innerHTML = `<p class="br-empty">${tr('The browser could not be loaded.')}</p>`;
   }

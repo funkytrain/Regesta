@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { inTransaction } from './db.js';
 import { indexDocument } from './search-index.js';
+import { facetDocuments, OWN, type Filters } from './facets.js';
 import { matchKey } from '../indexer/filename-parser.js';
 
 const DETAILS = ['type', 'municipality', 'province', 'country', 'notes'] as const;
@@ -260,10 +261,17 @@ export function registerPlaces(app: FastifyInstance, db: DB): void {
   };
 
   /** Places named in descriptions and entries, with how many documents each. */
-  app.get('/api/tree/places', async () => {
-    return [...placeIndex(db).values()]
-      .map((p) => ({ name: p.name, documents: p.documents.size }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+  app.get<{ Querystring: Filters }>('/api/tree/places', async (request) => {
+    // Under filters, each place counts only what passes them. Those left with
+    // nothing stay (with 0) and go last.
+    const docs = facetDocuments(db, request.query, OWN.places);
+    const places = [...placeIndex(db).values()].map((p) => ({
+      name: p.name,
+      documents: docs ? [...p.documents].filter((id) => docs.has(id)).length : p.documents.size,
+    }));
+    return places.sort(
+      (a, b) => (docs ? Number(a.documents === 0) - Number(b.documents === 0) : 0) || a.name.localeCompare(b.name),
+    );
   });
 
   /**
