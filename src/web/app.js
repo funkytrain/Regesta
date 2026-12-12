@@ -3867,6 +3867,13 @@ window.addEventListener('popstate', applyUrl);
 export function goTo(section, options = {}) {
   state.section = section;
   state.page = options.page ?? 1;
+  // The button that was just pressed keeps the focus, and with it Enter would
+  // be taken as pressing that button again instead of deciding on the record
+  // the screen is about to show.
+  if (section === 'review' || section === 'people') {
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && held.closest('.sections')) held.blur();
+  }
   if (!options.fromUrl) pushUrl();
   for (const b of document.querySelectorAll('.sections button')) {
     const here = b.dataset.go === section;
