@@ -11,7 +11,7 @@
 import type { DB } from './db.js';
 import { placeIndex, placeKey } from './places.js';
 import { PERSON_DOCUMENTS } from './people.js';
-import { textQuery } from './search-query.js';
+import { textQuery, type Vocabulary } from './search-query.js';
 import { typeSql, yearSql, plausibleYearSql } from './effective.js';
 
 export interface Filters {
@@ -42,6 +42,22 @@ export const OWN = {
   tags: [],
 } as const;
 
+/** The indexed words that fit a pattern, in names and descriptions or inside the documents. */
+function vocabulary(db: DB): Vocabulary {
+  return (glob, limit) =>
+    (
+      db
+        .prepare(
+          `SELECT term FROM (
+             SELECT term, doc FROM search_vocab WHERE term GLOB ?1
+             UNION ALL
+             SELECT term, doc FROM document_search_vocab WHERE term GLOB ?1)
+           GROUP BY term ORDER BY SUM(doc) DESC, term LIMIT ?2`,
+        )
+        .all(glob, limit) as Array<{ term: string }>
+    ).map((r) => r.term);
+}
+
 /** The WHERE of the filters, with its values. `omit` leaves some dimensions out. */
 export function buildFilter(
   db: DB,
@@ -52,19 +68,29 @@ export function buildFilter(
   const condiciones: string[] = ['d.present = 1'];
   const values: Array<string | number> = [];
 
-  const text = q?.trim() ? textQuery(q) : null;
+  const text = q?.trim() ? textQuery(q, vocabulary(db)) : null;
   if (q?.trim()) {
     // Two places are searched: the file name, along with what was written
     // about the document, and the text inside it. A surname may appear only
     // in the body of a notarial record, never in the name.
-    if (text) {
-      condiciones.push(
-        `(d.id IN (SELECT ref_id FROM search WHERE kind = 'document' AND search MATCH ?)
-          OR d.id IN (SELECT document_id FROM document_search WHERE document_search MATCH ?))`,
-      );
-      values.push(text.described, text.contents);
+    if (!text || text.none) {
+      condiciones.push('0'); // nothing but punctuation, or a pattern nothing fits
     } else {
-      condiciones.push('0'); // nothing but punctuation
+      if (text.described && text.contents) {
+        condiciones.push(
+          `(d.id IN (SELECT ref_id FROM search WHERE kind = 'document' AND search MATCH ?)
+            OR d.id IN (SELECT document_id FROM document_search WHERE document_search MATCH ?))`,
+        );
+        values.push(text.described, text.contents);
+      }
+      // A word left out is left out wherever it is.
+      if (text.excluded) {
+        condiciones.push(
+          `d.id NOT IN (SELECT ref_id FROM search WHERE kind = 'document' AND search MATCH ?)
+           AND d.id NOT IN (SELECT document_id FROM document_search WHERE document_search MATCH ?)`,
+        );
+        values.push(text.excluded, text.excluded);
+      }
     }
   }
   if (type && !omit.has('type')) {

@@ -299,6 +299,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS document_search USING fts5(
   tokenize = "unicode61 remove_diacritics 2"
 );
 
+-- Every word of each index, to look for those that fit a pattern with letters
+-- missing in the middle ('ECHE%RRIA'), which the index itself cannot do.
+CREATE VIRTUAL TABLE IF NOT EXISTS search_vocab USING fts5vocab(search, row);
+CREATE VIRTUAL TABLE IF NOT EXISTS document_search_vocab USING fts5vocab(document_search, row);
+
 -- ---------------------------------------------------------------------------
 -- Document description
 -- ---------------------------------------------------------------------------

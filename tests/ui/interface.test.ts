@@ -68,6 +68,16 @@ describe('the interface', () => {
     await count(10);
   });
 
+  test('a search with wildcards says which words it found', async () => {
+    await go('#/search');
+    await page.fill('#q', 'G%RC?A');
+    await page.press('#q', 'Enter');
+    await page.waitForSelector('.search-expanded');
+    assert.match(await page.textContent('.search-expanded') ?? '', /G%RC\?A found: garcia/);
+    const names = await page.locator('.doc').allTextContents();
+    assert.ok(names.some((n) => /LUIS GARCIA/.test(n)), names.join(' | '));
+  });
+
   test('what is typed survives closing the page at once', async () => {
     await openDocument('ANA GIL');
     await page.click('#record-edit');

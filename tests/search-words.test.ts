@@ -184,3 +184,58 @@ describe('what selected documents have in common', () => {
     assert.equal(missing.statusCode, 400);
   });
 });
+
+describe('wildcards and operators', () => {
+  before(() => {
+    add('BAUTISMO PEDRO OLAIZABAL 1700.jpg');
+    add('olazabal.pdf', 'Juan de Olazabal, vecino del lugar');
+    add('BAUTISMO ANA GONZALES 1701.jpg');
+    add('MATRIMONIO PEDRO GONZALEZ 1730.jpg');
+    add('PADRON VILLAVIEJA 1750.jpg');
+    add('CENSO VILLAVIEJA 1760.jpg');
+  });
+
+  test('% stands for any letters, none included, in names and inside documents', async () => {
+    assert.deepEqual(await find('OLA%ZABAL'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg', 'olazabal.pdf']);
+    assert.deepEqual(await find('ola*zabal'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg', 'olazabal.pdf'], '* too');
+    assert.deepEqual(await find('%izabal'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg'], 'at the start');
+  });
+
+  test('? stands for exactly one letter', async () => {
+    assert.deepEqual(await find('GONZAL?Z'), ['MATRIMONIO PEDRO GONZALEZ 1730.jpg']);
+    assert.deepEqual(await find('gonzale_'), ['BAUTISMO ANA GONZALES 1701.jpg', 'MATRIMONIO PEDRO GONZALEZ 1730.jpg']);
+    assert.deepEqual(await find('gonza?'), []);
+  });
+
+  test('with other words, all are still required', async () => {
+    assert.deepEqual(await find('pedro ola%bal'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg']);
+    assert.deepEqual(await find('juan ola%bal'), ['olazabal.pdf']);
+  });
+
+  test('a pattern nothing fits finds nothing', async () => {
+    assert.deepEqual(await find('x%q%w'), []);
+    assert.deepEqual(await find('pedro x%q%w'), []);
+  });
+
+  test('says which words a pattern stood for', async () => {
+    const r = await get(`/api/search?q=${encodeURIComponent('OLA%ZABAL')}`);
+    assert.equal(r.expanded.length, 1);
+    assert.equal(r.expanded[0].pattern, 'OLA%ZABAL');
+    assert.deepEqual([...r.expanded[0].words].sort(), ['olaizabal', 'olazabal']);
+    assert.equal(r.expanded[0].more, false);
+  });
+
+  test('-word leaves out what has it, wherever it is', async () => {
+    assert.deepEqual(await find('pedro -matrimonio'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg']);
+    assert.deepEqual(await find('ola%bal -vecino'), ['BAUTISMO PEDRO OLAIZABAL 1700.jpg'], 'inside the document');
+    assert.deepEqual(await find('gonzal% -"ana gonzales"'), ['MATRIMONIO PEDRO GONZALEZ 1730.jpg'], 'a phrase');
+  });
+
+  test('O, OR or | between two words is enough with either', async () => {
+    const both = ['CENSO VILLAVIEJA 1760.jpg', 'PADRON VILLAVIEJA 1750.jpg'];
+    assert.deepEqual(await find('padron o censo'), both);
+    assert.deepEqual(await find('PADRON OR CENSO'), both);
+    assert.deepEqual(await find('padron|censo villavieja'), both);
+    assert.deepEqual(await find('padron | censo 1750'), ['PADRON VILLAVIEJA 1750.jpg']);
+  });
+});
