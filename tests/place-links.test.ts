@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { registerApi } from '../src/server/api.ts';
-import type { GrampsReader } from '../src/server/gramps.ts';
+import { EVENT, type GrampsReader } from '../src/server/gramps.ts';
 import { loadProfileFrom, setProfile } from '../src/indexer/profile.ts';
 
 /**
@@ -24,11 +24,27 @@ const TREE = [
 let app: FastifyInstance;
 let db: DatabaseSync;
 
-async function start(profile: string) {
+/** Acts of the tree: who, what, when and where. */
+type Act = { person: string; id: string; type: number; year: number; place: string | null; event?: string };
+let acts: Act[] = [];
+
+function events() {
+  return acts.map((a, i) => ({
+    event_id: a.event ?? `E${i}`, type: String(a.type), type_code: a.type, date: `${a.year}`,
+    year: a.year, place: TREE.find((p) => p.gramps_id === a.place)?.name ?? null, place_id: a.place,
+    person_id: a.id, person: a.person, citations: 0,
+  }));
+}
+
+async function start(profile: string, tree: Act[] = []) {
+  acts = tree;
+  const all = events();
   setProfile(loadProfileFrom(join(process.cwd(), 'profiles', `${profile}.json`)));
   db = new DatabaseSync(':memory:');
   db.exec(readFileSync(join(process.cwd(), 'src/server/schema.sql'), 'utf8'));
-  const gramps = { open: () => true, places: () => TREE } as unknown as GrampsReader;
+  const gramps = {
+    open: () => true, places: () => TREE, eventsWithPerson: () => all, people: () => [],
+  } as unknown as GrampsReader;
   app = Fastify({ logger: false });
   registerApi(app, { db, thumbnailDir: '/tmp/unused', gramps });
   await app.ready();
@@ -196,5 +212,58 @@ describe('places in English names', () => {
     file('Visits/KINGSFORD RECORD OFFICE/list.txt');
     const g = (await offered()).folders.find((f: { folder: string }) => f.folder === 'Visits/KINGSFORD RECORD OFFICE');
     assert.deepEqual([g.level, g.reason], ['doubtful', 'archive']);
+  });
+});
+
+describe('places from the acts of the tree', () => {
+  before(() => start('es-parish', [
+    { person: 'Ana Gil Roca', id: 'I1', type: EVENT.BAPTISM, year: 1802, place: 'P1' },
+    { person: 'Luis Puig Bas', id: 'I2', type: EVENT.BAPTISM, year: 1805, place: 'P1' },
+    { person: 'Pedro Soler', id: 'I3', type: EVENT.BAPTISM, year: 1800, place: 'P1' },
+    { person: 'Pedro Soler', id: 'I4', type: EVENT.BAPTISM, year: 1801, place: 'P3' },
+    { person: 'Tomas Vidal', id: 'I5', type: EVENT.BAPTISM, year: 1632, place: 'P1' },
+    { person: 'Rosa Bas', id: 'I6', type: EVENT.BURIAL, year: 1850, place: 'P3' },
+    { person: 'Juana Mas', id: 'I7', type: EVENT.BAPTISM, year: 1840, place: null },
+  ]));
+  after(stop);
+
+  test('a certificate is placed where the tree has its act, a folder at a time', async () => {
+    const ids = [file('Certificados/BAUTISMO ANA GIL ROCA 1802.jpg'), file('Certificados/BAUTISMO LUIS PUIG BAS 1805.jpg')];
+    const { folders } = await offered();
+    const g = folders.find((f: { folder: string }) => f.folder === 'Certificados');
+    assert.deepEqual([g.place, g.via, g.level, g.reason], ['Villaverde', 'event', 'certain', 'event']);
+    assert.deepEqual([...g.documents].sort(), ids.sort());
+
+    const r = await post('/api/place-links/accept', { folders: [{ folder: g.folder, place: g.place, via: g.via, level: g.level }] });
+    assert.equal(r.json().accepted, 2);
+    assert.deepEqual(ids.map(placeOf), ['Villaverde', 'Villaverde']);
+  });
+
+  test('namesakes in different places leave it doubtful', async () => {
+    const id = file('Otros/BAUTISMO PEDRO SOLER 1800.jpg');
+    const { folders } = await offered();
+    const g = folders.find((f: { documents: number[] }) => f.documents.includes(id));
+    assert.deepEqual([g.level, g.reason], ['doubtful', 'namesakes']);
+  });
+
+  test('the tree against the file is decided apart', async () => {
+    const id = file('Otros/BAUTISMO TOMAS VIDAL 1632, FUENTESAUCO.jpg');
+    const d = (await offered()).documents.find((x: { id: number }) => x.id === id);
+    assert.deepEqual([d.level, d.reason], ['doubtful', 'several']);
+  });
+
+  test('the tree agreeing with the folder makes it certain, with the folder', async () => {
+    const id = file('Pueblos/FUENTESAUCO/DEFUNCION ROSA BAS 1850.jpg');
+    const g = (await offered()).folders.find((f: { documents: number[] }) => f.documents.includes(id));
+    assert.deepEqual([g.folder, g.via, g.level, g.reason], ['Pueblos/FUENTESAUCO', 'folder', 'certain', 'confirmed']);
+  });
+
+  test('nothing from the tree for an act with no place, or of the wrong kind', async () => {
+    const a = file('Otros/BAUTISMO JUANA MAS 1840.jpg');
+    const b = file('Otros/BAUTISMO ROSA BAS 1850.jpg');
+    const { folders, documents } = await offered();
+    const all = [...folders.flatMap((f: { documents: number[] }) => f.documents), ...documents.map((d: { id: number }) => d.id)];
+    assert.ok(!all.includes(a));
+    assert.ok(!all.includes(b));
   });
 });

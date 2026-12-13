@@ -1,5 +1,6 @@
 /**
- * Linking documents to places, from the names of their folders and files.
+ * Linking documents to places, from the names of their folders and files,
+ * and from the acts of the Gramps tree they record.
  *
  * A folder called after a town holds documents about that town, and a file
  * name may say where its record was written. Both are compared with the
@@ -8,10 +9,12 @@
  * every proposal says how sure it is:
  *
  * - certain: the folder is the place, or a word such as «parish of» comes
- *   right before it, or the file cites it after the year;
+ *   right before it, or the file cites it after the year, or the tree has
+ *   the act the file names (who, what and when) and says where it was;
  * - probable: the place is named among other words;
  * - doubtful: it may be a surname, the town of an archive, a province that
- *   carries the name of its capital, or more than one place is named.
+ *   carries the name of its capital, namesakes in the tree lived in
+ *   different places, or more than one place is named.
  *
  * A folder is decided as a whole: «VALVERDE» with two thousand
  * documents is one decision, not two thousand.
@@ -21,6 +24,7 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { inTransaction } from './db.js';
 import type { GrampsReader } from './gramps.js';
+import { EVENTS_BY_RECORD_TYPE, MatchIndex, type Certainty } from './matching.js';
 import { indexDocument } from './search-index.js';
 import { ensurePlace } from './places.js';
 import { parseName, type ParsedName } from '../indexer/filename-parser.js';
@@ -42,7 +46,13 @@ export type Reason =
   | 'surname'
   | 'archive'
   | 'region'
-  | 'several';
+  | 'several'
+  | 'event'
+  | 'confirmed'
+  | 'namesakes';
+
+/** Where a proposal comes from. */
+export type Via = 'folder' | 'file' | 'event';
 
 export interface Known {
   name: string;
@@ -54,8 +64,9 @@ export interface Proposal {
   place: Known;
   level: Level;
   reason: Reason;
-  /** The folder it comes from, decided as a whole; null if from the file name. */
+  /** The folder it is decided with, as a whole; null if decided alone. */
   folder: string | null;
+  via: Via;
 }
 
 const RANK: Record<Level, number> = { certain: 3, probable: 2, doubtful: 1 };
@@ -87,8 +98,16 @@ export class Gazetteer {
   private byKey = new Map<string, Known[]>();
   /** Names by their first word, to look for them without trying every one. */
   private byFirst = new Map<string, string[][]>();
+  /** The tree's places, by their Gramps ID. */
+  private byTree = new Map<string, Known>();
+
+  /** A place of the tree, as it is known here. */
+  tree(grampsId: string): Known | null {
+    return this.byTree.get(grampsId) ?? null;
+  }
 
   add(name: string, place: Known): void {
+    if (place.gramps_id && !this.byTree.has(place.gramps_id)) this.byTree.set(place.gramps_id, place);
     const w = words(name);
     if (w.join('').length < 3) return;
     const key = w.join(' ');
@@ -198,7 +217,7 @@ function fromFileName(
   parsed: ParsedName,
   g: Gazetteer,
   v: Vocabulary,
-): Array<Omit<Proposal, 'document' | 'folder'>> {
+): Array<Omit<Proposal, 'document' | 'folder' | 'via'>> {
   const stem = fileName.replace(/\.[^.]+$/, '');
   const ws = words(stem);
   const people = words([parsed.name, parsed.secondName].filter(Boolean).join(' '));
@@ -207,7 +226,7 @@ function fromFileName(
   // written as a sentence, where 'en' is just a word.
   const sentence = /\p{Ll}/u.test(stem);
   const title = parsed.recordType === 'unknown' && (!IMAGE.test(fileName) || sentence);
-  const out: Array<Omit<Proposal, 'document' | 'folder'>> = [];
+  const out: Array<Omit<Proposal, 'document' | 'folder' | 'via'>> = [];
 
   for (const hit of g.find(ws)) {
     const place = hit.places[0]!;
@@ -237,8 +256,8 @@ function fromFolders(
   folders: string[],
   g: Gazetteer,
   v: Vocabulary,
-): (Omit<Proposal, 'document'> & { folder: string }) | null {
-  let best: (Omit<Proposal, 'document'> & { folder: string }) | null = null;
+): (Omit<Proposal, 'document' | 'via'> & { folder: string }) | null {
+  let best: (Omit<Proposal, 'document' | 'via'> & { folder: string }) | null = null;
   for (let i = folders.length - 1; i >= 0; i--) {
     const ws = words(folders[i]!);
     const hits = g.find(ws);
@@ -261,34 +280,105 @@ function fromFolders(
 
 const key = (p: Known) => words(p.name).join(' ');
 
+/** The tree's events, indexed by who took part and when. */
+export interface TreeEvents {
+  index: MatchIndex;
+  /** Each event's kind, and the Gramps ID of its place. */
+  events: Map<string, { code: number; place: string | null }>;
+}
+
+/** Built once for each copy of the tree: indexing it takes about a second. */
+const eventsByCopy = new WeakMap<object, TreeEvents>();
+
+export function treeEvents(gramps: GrampsReader | null | undefined): TreeEvents | null {
+  if (!gramps?.open() || typeof gramps.eventsWithPerson !== 'function') return null;
+  const all = gramps.eventsWithPerson();
+  if (all.length === 0) return null;
+  let t = eventsByCopy.get(all);
+  if (!t) {
+    t = {
+      index: new MatchIndex(gramps),
+      events: new Map(all.map((e) => [e.event_id, { code: e.type_code, place: e.place_id ?? null }])),
+    };
+    eventsByCopy.set(all, t);
+  }
+  return t;
+}
+
+const LEVEL_OF: Record<Certainty, Level> = { certain: 'certain', probable: 'probable', uncertain: 'doubtful' };
+
+/**
+ * Where the tree says the act the file names took place: the same people,
+ * the same kind of act, the same year. As sure as the match of the people.
+ */
+function fromEvents(parsed: ParsedName, t: TreeEvents | null, g: Gazetteer): Omit<Proposal, 'document' | 'folder' | 'via'> | null {
+  const kinds = EVENTS_BY_RECORD_TYPE[parsed.recordType];
+  if (!t || !parsed.name || !parsed.year || !kinds) return null;
+  const { first, second, event } = t.index.forCouple(parsed.name, parsed.secondName, parsed.year, parsed.recordType);
+  // A death in the year of a baptism says nothing of where the baptism was.
+  const placeOf = (c: { event: string }) => {
+    const e = t.events.get(c.event);
+    return e?.place && kinds.includes(e.code) ? g.tree(e.place) : null;
+  };
+  // Both spouses in the same wedding: that one, whatever else there is.
+  const shared = event ? [...first, ...second].find((c) => c.event === event) : undefined;
+  if (shared) {
+    const place = placeOf(shared);
+    return place ? { place, level: LEVEL_OF[shared.certainty], reason: 'event' } : null;
+  }
+  const candidates = first.length ? first : second;
+  const places = candidates.map(placeOf);
+  const place = places[0];
+  if (!place || places.some((p) => !p)) return null;
+  if (candidates.length === 1) {
+    return { place, level: LEVEL_OF[candidates[0]!.certainty], reason: 'event' };
+  }
+  // Namesakes: which one it is cannot be told, but where may still be.
+  return new Set(places.map((p) => key(p!))).size === 1
+    ? { place, level: 'probable', reason: 'event' }
+    : { place, level: 'doubtful', reason: 'namesakes' };
+}
+
+type Candidate = Omit<Proposal, 'document'>;
+
 /** The place proposed for one document, if any. */
 export function propose(
   document: { id: number; path: string },
   g: Gazetteer,
   v: Vocabulary = vocabulary(),
+  t: TreeEvents | null = null,
 ): Proposal | null {
   const parts = document.path.split(/[\\/]/);
   const fileName = parts.pop()!;
+  const parsed = parseName(fileName);
   const folder = fromFolders(parts, g, v);
-  const file = fromFileName(fileName, parseName(fileName), g, v);
-  const all = [...(folder ? [folder] : []), ...file.map((f) => ({ ...f, folder: null }))];
+  const event = fromEvents(parsed, t, g);
+  const all: Candidate[] = [
+    ...(folder ? [{ ...folder, via: 'folder' as const }] : []),
+    ...fromFileName(fileName, parsed, g, v).map((f) => ({ ...f, folder: null, via: 'file' as const })),
+    // Decided with the other documents of its folder that the tree puts in
+    // the same place.
+    ...(event ? [{ ...event, folder: parts.join('/'), via: 'event' as const }] : []),
+  ];
   if (all.length === 0) return null;
 
   const usable = all.filter((c) => c.level !== 'doubtful');
   const places = new Set(usable.map((c) => key(c.place)));
-  const surest = (cs: typeof all) =>
+  const surest = (cs: Candidate[]) =>
     cs.reduce((b, c) => (RANK[c.level] > RANK[b.level] ? c : b));
 
   if (usable.length === 0) return { document: document.id, ...surest(all) };
-  // The file names another place than its folder: decided on its own, so
-  // that it does not hold back the rest of the folder.
+  // The file names another place than its folder, or the tree another than
+  // both: decided on its own, so that it does not hold back the rest.
   if (places.size > 1) {
-    return { document: document.id, ...surest(usable), level: 'doubtful', reason: 'several', folder: null };
+    return { document: document.id, ...surest(usable), level: 'doubtful', reason: 'several', folder: null, via: 'file' };
   }
-  // Folder and file agree: that is as sure as it gets. The folder's is kept,
-  // so the document is decided with the rest of its folder.
-  if (folder && folder.level !== 'doubtful' && usable.some((c) => c.folder === null)) {
-    return { document: document.id, ...folder, level: 'certain', reason: 'agree' };
+  // Two of them agree: that is as sure as it gets. The folder's is kept, so
+  // the document is decided with the rest of its folder.
+  const vias = new Set(usable.map((c) => c.via));
+  if (vias.size > 1) {
+    const kept = usable.find((c) => c.via === 'folder') ?? usable.find((c) => c.via === 'event')!;
+    return { document: document.id, ...kept, level: 'certain', reason: vias.has('event') ? 'confirmed' : 'agree' };
   }
   return { document: document.id, ...surest(usable) };
 }
@@ -309,6 +399,8 @@ function undecided(db: DB): Array<{ id: number; path: string; name: string }> {
 export interface FolderGroup {
   folder: string;
   place: string;
+  /** From the folder's name, or from what the tree says of each document. */
+  via: Via;
   gramps_id: string | null;
   level: Level;
   reason: Reason;
@@ -316,24 +408,33 @@ export interface FolderGroup {
   sample: string[];
 }
 
+/**
+ * What one decision about a folder stands for. What the tree says is
+ * grouped by how sure it is, so that the surest are not held back by a few
+ * namesakes.
+ */
+function groupKey(folder: string, place: string, via: Via | undefined, level: Level | undefined): string {
+  return [folder, words(place).join(' '), via === 'event' ? `event ${level}` : ''].join('\u0000');
+}
+
 /** Every proposal, folders gathered into one decision each. */
-export function proposals(db: DB, g: Gazetteer) {
+export function proposals(db: DB, g: Gazetteer, t: TreeEvents | null = null) {
   const v = vocabulary();
   const groups = new Map<string, FolderGroup>();
   const documents: Array<Proposal & { name: string; path: string }> = [];
 
   for (const d of undecided(db)) {
-    const p = propose(d, g, v);
+    const p = propose(d, g, v, t);
     if (!p) continue;
     if (p.folder === null) {
       documents.push({ ...p, name: d.name, path: d.path });
       continue;
     }
-    const k = `${p.folder}\u0000${key(p.place)}`;
+    const k = groupKey(p.folder, p.place.name, p.via, p.level);
     let group = groups.get(k);
     if (!group) {
       group = {
-        folder: p.folder, place: p.place.name, gramps_id: p.place.gramps_id,
+        folder: p.folder, place: p.place.name, via: p.via, gramps_id: p.place.gramps_id,
         level: p.level, reason: p.reason, documents: [], sample: [],
       };
       groups.set(k, group);
@@ -391,8 +492,8 @@ function note(db: DB, document: number, place: string, status: string, batch: st
 }
 
 interface Choice {
-  /** Whole folders, each with the place it was offered. */
-  folders?: Array<{ folder: string; place: string }>;
+  /** Whole folders, each with the place it was offered, as it was offered. */
+  folders?: Array<{ folder: string; place: string; via?: Via; level?: Level }>;
   /** Single documents, with the place offered for each. */
   documents?: number[];
   /** Everything offered at this level. */
@@ -405,11 +506,12 @@ export function registerPlaceLinks(
   gramps: GrampsReader | null | undefined,
 ): void {
   const gazetteer = () => buildGazetteer(db, gramps);
+  const offered = (g: Gazetteer) => proposals(db, g, treeEvents(gramps));
 
   /** What can be linked, and how surely. */
   app.get('/api/place-links', async () => {
     const g = gazetteer();
-    const { folders, documents } = proposals(db, g);
+    const { folders, documents } = offered(g);
     return {
       known: g.size,
       folders,
@@ -422,11 +524,11 @@ export function registerPlaceLinks(
 
   /** The documents a choice stands for, worked out again from what is there now. */
   const chosen = (choice: Choice): Array<{ document: number; place: Known }> => {
-    const { folders, documents } = proposals(db, gazetteer());
+    const { folders, documents } = offered(gazetteer());
     const out: Array<{ document: number; place: Known }> = [];
-    const wantFolder = new Set((choice.folders ?? []).map((f) => `${f.folder}\u0000${words(f.place).join(' ')}`));
+    const wantFolder = new Set((choice.folders ?? []).map((f) => groupKey(f.folder, f.place, f.via, f.level)));
     for (const f of folders) {
-      if (choice.level === f.level || wantFolder.has(`${f.folder}\u0000${words(f.place).join(' ')}`)) {
+      if (choice.level === f.level || wantFolder.has(groupKey(f.folder, f.place, f.via, f.level))) {
         for (const d of f.documents) out.push({ document: d, place: { name: f.place, gramps_id: f.gramps_id } });
       }
     }

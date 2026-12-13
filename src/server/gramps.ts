@@ -693,6 +693,8 @@ export class GrampsReader {
     date: string | null;
     year: number | null;
     place: string | null;
+    /** The place's Gramps ID, to know it is the tree's own. */
+    place_id: string | null;
     person_id: string;
     person: string;
     citations: number;
@@ -704,8 +706,19 @@ export class GrampsReader {
       // few, and querying them one by one would be far slower.
       const events = new Map<
         string,
-        { gramps_id: string; type: string; code: number; date: string | null; place: string | null; citations: number }
+        {
+          gramps_id: string; type: string; code: number; date: string | null;
+          place: string | null; place_id: string | null; citations: number;
+        }
       >();
+
+      const placeIds = new Map<string, string>();
+      if (this.hasTable('place')) {
+        for (const p of this.db!.prepare('SELECT handle, gramps_id FROM place').all() as Array<{
+          handle: string;
+          gramps_id: string;
+        }>) placeIds.set(p.handle, p.gramps_id);
+      }
 
       const eventCols = this.cols('event');
       for (const f of this.db!.prepare(
@@ -720,6 +733,7 @@ export class GrampsReader {
           code: rawType?.value ?? -1,
           date: dateText(o?.date),
           place: this.placeName((f.place ?? o?.place) as string | undefined),
+          place_id: placeIds.get((f.place ?? o?.place) as string) ?? null,
           citations: (o?.citation_list as string[] | undefined)?.length ?? 0,
         });
       }
@@ -732,6 +746,7 @@ export class GrampsReader {
         date: string | null;
         year: number | null;
         place: string | null;
+        place_id: string | null;
         person_id: string;
         person: string;
         citations: number;
@@ -765,6 +780,7 @@ export class GrampsReader {
             date: e.date,
             year: e.date ? Number(e.date.slice(0, 4)) || null : null,
             place: e.place,
+            place_id: e.place_id,
             person_id: f.gramps_id,
             person: fullName,
             citations: e.citations,
@@ -803,6 +819,7 @@ export class GrampsReader {
                 date: e.date,
                 year: e.date ? Number(e.date.slice(0, 4)) || null : null,
                 place: e.place,
+                place_id: e.place_id,
                 person_id: c.gramps_id,
                 person: c.name,
                 citations: e.citations,

@@ -24,7 +24,7 @@ export const YEAR_TOLERANCE = 2;
  * death of a namesake in the same year. Types not listed narrow nothing,
  * because offering a reviewable candidate beats offering none.
  */
-const EVENTS_BY_RECORD_TYPE: Record<string, number[]> = {
+export const EVENTS_BY_RECORD_TYPE: Record<string, number[]> = {
   baptism: [EVENT.BAPTISM, EVENT.CHRISTENING, EVENT.ADULT_CHRISTENING, EVENT.BIRTH],
   birth: [EVENT.BIRTH, EVENT.BAPTISM, EVENT.CHRISTENING],
   burial: [EVENT.DEATH, EVENT.BURIAL, EVENT.CREMATION, EVENT.CAUSE_OF_DEATH, EVENT.STILLBIRTH],
