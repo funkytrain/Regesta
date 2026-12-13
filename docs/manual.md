@@ -81,6 +81,21 @@ the whole archive.
 - **A phrase in quotes.** `"escribano de Ayora"` is searched literally, word
   for word.
 - **A year.** `1750` finds what is dated that year.
+- **Letters you are not sure of.** `%` stands for any letters, or none:
+  `ECHE%RRIA` finds both `ECHEVERRIA` and `ECHEBARRIA`, and `OLA%ZABAL`
+  both `OLAZABAL` and `OLAIZABAL`. `?` stands for exactly one:
+  `GONZAL?Z` finds `GONZALEZ` but not `GONZALES`. `*` and `_` work the same as
+  `%` and `?`. Under the filters, the list says which words each pattern found,
+  so you also see the spellings your archive holds.
+- **A word to leave out.** `GARCIA -MATRIMONIO` finds García's documents except
+  marriages, whether the word is in the name, in the description or inside the
+  document. It also works with a phrase: `-"ante mi"`.
+- **One word or another.** `PADRON O CENSO` (also `OR` or `|`) finds documents
+  with either of them. The other words are still required:
+  `PADRON O CENSO 1750`.
+
+The operators combine: `ECHE%RRIA -matrimonio` finds every spelling of the
+surname, without its marriages.
 
 ### The filters
 

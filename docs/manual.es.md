@@ -88,6 +88,16 @@ todo el archivo, sin los filtros que hubiera puestos.
 | `"ante mi dicho escribano"` | Esa frase exacta, literal |
 | `1750` | Lo que está fechado ese año |
 | `maría garcía` | Los que contienen ambas palabras, en cualquier orden: también «María Antonia García» |
+| `ECHE%RRIA` | `%` es cualquier número de letras, o ninguna: «ECHEVERRIA» y «ECHEBARRIA»; `OLA%ZABAL`, «OLAZABAL» y «OLAIZABAL» |
+| `GONZAL?Z` | `?` es una sola letra: «GONZALEZ», pero no «GONZALES» |
+| `GARCIA -MATRIMONIO` | Los de García, salvo los que digan «matrimonio» en el nombre, la ficha o el texto |
+| `PADRON O CENSO` | Los que tienen una u otra (también `OR` o `\|`); las demás palabras siguen siendo obligatorias |
+
+`*` y `_` sirven igual que `%` y `?`. Bajo los filtros, la lista dice qué palabras
+ha encontrado cada patrón: así ves además qué grafías hay en tu archivo. Los
+operadores se combinan: `ECHE%RRIA -matrimonio` busca todas las grafías del
+apellido, sin sus matrimonios. Para excluir una
+frase, ponla entre comillas: `-"ante mi"`.
 
 > **Las grafías antiguas se resuelven solas.** `YSABEL`/`ISABEL`,
 > `JUSEPA`/`JOSEFA`, `XIMENO`/`JIMENO`, `DEL GROSSO`/`DEL GROSO`. No hace falta

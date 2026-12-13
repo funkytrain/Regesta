@@ -292,7 +292,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     // appears is fetched too: without seeing it, a content hit does not say
     // why it is there.
     const fragmentos = new Map<number, string>();
-    if (text) {
+    if (text?.contents) {
       try {
         const found = db
           .prepare(
@@ -401,7 +401,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       })),
     };
 
-    return { total, page, perPage, names, results };
+    // What each pattern with wildcards was taken to mean.
+    return { total, page, perPage, names, results, expanded: text?.expanded ?? [] };
   });
 
   /** Full record of a document. */

@@ -5,8 +5,8 @@ export default {
 
   'Skip to the contents': 'Ir al contenido',
   'Search file names and inside the documents…': 'Busca en los nombres y dentro de los documentos…',
-  'Put a phrase in quotes to search for it literally inside the documents':
-    'Pon una frase entre comillas para buscarla tal cual dentro de los documentos',
+  'In quotes, a literal phrase · % any letters (ECHE%RRIA) · ? one letter (GONZAL?Z) · -word leaves it out · O between two words: either':
+    'Entre comillas, frase literal · % letras cualesquiera, o ninguna (ECHE%RRIA) · ? una sola letra (GONZAL?Z) · -palabra la excluye · O entre dos palabras: una u otra',
   'Search documents': 'Buscar documentos',
   Search: 'Buscar',
   Browser: 'Explorador',
@@ -896,6 +896,9 @@ export default {
   'It may be where an archive is': 'Puede ser el lugar de un archivo',
   'It may be a province or a region': 'Puede ser una provincia o comarca',
   'More than one place is named': 'Se nombra más de un lugar',
+  '{0} fits no word in your documents': '{0} no coincide con ninguna palabra de tus documentos',
+  '{0} found: {1}': '{0} encontró: {1}',
+  'and more': 'y más',
   'Your tree has this act, and says where it was': 'Tu árbol tiene este acto y dice dónde fue',
   'Your tree agrees with the folder or the file': 'Tu árbol coincide con la carpeta o el fichero',
   'Namesakes in your tree, in different places': 'Hay tocayos en tu árbol, en lugares distintos',

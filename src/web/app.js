@@ -701,6 +701,7 @@ async function showSearch() {
       </div>
     </div>
     ${filterChips(filters)}
+    ${expansions(r.expanded)}
     <div class="grid">${
       r.results.map(card).join('') ||
       `<p>${filters.length > 1 ? tr('Nothing found that fits all the filters.') : tr('Nothing found.')}</p>`
@@ -734,6 +735,21 @@ function activeFilters(names) {
     ['format', state.format && (FORMATS.find(([v]) => v === state.format)?.[1] ?? state.format)],
     ['review', state.review ? tr('to review') : null],
   ].filter(([, text]) => text);
+}
+
+/**
+ * What each pattern with wildcards was taken to mean: the spellings there
+ * are of a name are worth seeing, and one that fits nothing says why
+ * nothing was found.
+ */
+function expansions(expanded = []) {
+  if (expanded.length === 0) return '';
+  const line = ({ pattern, words, more }) =>
+    words.length === 0
+      ? tr('{0} fits no word in your documents', `<strong>${esc(pattern)}</strong>`)
+      : tr('{0} found: {1}', `<strong>${esc(pattern)}</strong>`,
+          esc(words.join(', ')) + (more ? ` ${tr('and more')}` : ''));
+  return `<div class="search-expanded">${expanded.map((e) => `<p>${line(e)}</p>`).join('')}</div>`;
 }
 
 /** The filters in use, each of them a button that takes it away. */
@@ -1298,7 +1314,9 @@ export async function openDocument(id, idx, options = {}) {
     docFinder.family !== 'other'
   ) {
     const result = state.results.find((r) => r.id === d.id);
-    for (const term of [...matchedIn(result?.snippet), state.query.replaceAll('"', '')]) {
+    // What was typed is only worth trying if it holds no operator.
+    const typed = /[%*?_|]|(^|\s)-/.test(state.query) ? [] : [state.query.replaceAll('"', '')];
+    for (const term of [...matchedIn(result?.snippet), ...typed]) {
       await openDocFinder(term);
       if (opening !== currentOpening || docFinder.marks.length > 0) break;
     }
@@ -1315,8 +1333,11 @@ function matchedIn(snippet) {
   const marks = [...(snippet ?? '').matchAll(/\[[^\]]*\]/g)];
   if (marks.length === 0) return [];
 
-  // The passage is the shortest stretch with as many matches as words.
-  const words = state.query.split(/\s+/).filter((w) => w && w !== 'AND').length;
+  // The passage is the shortest stretch with as many matches as words: those
+  // required, not the operators nor the words left out.
+  const words = state.query
+    .split(/[\s|]+/)
+    .filter((w) => w && !['AND', 'OR', 'O'].includes(w.toUpperCase()) && !w.startsWith('-')).length || 1;
   const n = Math.min(words, marks.length);
   const stretches = marks
     .slice(0, marks.length - n + 1)
