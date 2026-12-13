@@ -3676,6 +3676,16 @@ function readingMode() {
 }
 
 /** Fits the whole image into the available space. */
+/** The zoom the image was last fitted at; null until it is. */
+let fittedZoom = null;
+
+/**
+ * Whether the image is still as fitted, neither zoomed nor moved since: only
+ * then does it follow the space it has. A zoom of one's own is kept.
+ */
+const stillFitted = () =>
+  fittedZoom !== null && state.zoom === fittedZoom && state.desplazado.x === 0 && state.desplazado.y === 0;
+
 function fitToWindow() {
   const canvas = document.getElementById('viewer-canvas');
   const anchoNat = visorImg.naturalWidth;
@@ -3695,6 +3705,7 @@ function fitToWindow() {
   // It never enlarges beyond the original size: blowing up a scan adds no
   // detail, it only blurs it.
   state.zoom = Math.min(1, escala);
+  fittedZoom = state.zoom;
   state.desplazado = { x: 0, y: 0 };
   visorImg.style.width = `${anchoNat}px`;
   visorImg.style.height = 'auto';
@@ -4244,8 +4255,11 @@ function enableSheetHandle() {
     dragging = false;
     handle.classList.remove('arrastrando');
     if (handle.hasPointerCapture?.(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-    // The canvas has changed size: the document refits into the space left.
-    if (viewerEl.classList.contains('es-imagen')) fitToWindow();
+    // The canvas has changed size: a document still fitted refits into the
+    // space left; one zoomed in stays as it was.
+    if (viewerEl.classList.contains('es-imagen')) {
+      if (stillFitted()) fitToWindow();
+    }
     else if (viewerEl.classList.contains('es-pdf') && pdfViewer.scale === null) zoomPdf('fit');
   };
   handle.addEventListener('pointerup', release);
@@ -4422,7 +4436,7 @@ function togglePanel(show) {
   botonPanel.setAttribute('aria-pressed', String(visible));
   // The canvas changes width when the panel opens or closes; if the image
   // was fitted, it is refitted to the new size.
-  if (state.zoom < 1) requestAnimationFrame(fitToWindow);
+  if (stillFitted()) requestAnimationFrame(fitToWindow);
 }
 
 botonPanel.addEventListener('click', () => togglePanel());

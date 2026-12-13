@@ -100,6 +100,24 @@ describe('the interface', () => {
       });
     }
 
+    test('keeps its zoom when the side sheet is widened', async () => {
+      await openDocument('ANA GIL');
+      await page.waitForFunction(() =>
+        (document.getElementById('viewer-img') as HTMLImageElement).naturalWidth === 300);
+      await page.click('#viewer-in');
+      await page.click('#viewer-in');
+      const zoomed = await page.textContent('#viewer-zoom');
+
+      const box = (await page.locator('#viewer-handle').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 120, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+
+      assert.equal(await page.textContent('#viewer-zoom'), zoomed);
+      await page.click('#viewer-close');
+    });
+
     test('shows a text', async () => {
       await openDocument('carta.txt');
       await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
