@@ -1274,6 +1274,10 @@ export async function openDocument(id, idx, options = {}) {
     <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
     <div class="record-tags" id="record-tags" data-document="${d.id}"></div>
     <div id="record-file">${filePanel(d)}</div>`;
+  // Opened to be described, the form is open as soon as it is painted:
+  // waiting for the file would leave it closed for as long as a large PDF
+  // takes to load, and opening it then would undo a «Done» pressed meanwhile.
+  if (options.editing) setEditing(true);
 
   void renderRecordTags(d.id, d.tags ?? []);
   void renderGramps(d.id, d.linked ?? []);
@@ -2788,18 +2792,24 @@ function closeViewer(options = {}) {
   document.body.style.overflow = '';
 
   redrawBehindViewer();
-  if (review.corrigiendo !== null) void backFromCorrecting();
+  void backToReview();
 }
 
 /**
- * Resumes the queue after correcting a record in the viewer: it stays where
- * it was, or moves on if what was written settled the record. Which of the
- * two is for the server to say.
+ * Resumes the queue when the viewer closes over it: the record stays where
+ * it was, or moves on if what was written settled it. Which of the two is for
+ * the server to say.
+ *
+ * It does not matter how the viewer was opened: a record corrected after
+ * opening its image, and not through «Correct», is just as settled, and
+ * showing it again would ask to review what was already done.
  */
-async function backFromCorrecting() {
-  const documento = review.corrigiendo;
-  review.corrigiendo = null;
-  if (documento === null) return;
+async function backToReview() {
+  // Only over the record being reviewed: not over the list of what was
+  // reviewed recently, nor over another screen.
+  if (state.section !== 'review' || !main.querySelector('.review')) return;
+  const documento = review.cola[review.idx]?.id;
+  if (documento === undefined) return;
 
   try {
     // The last thing typed may be what settles it.
