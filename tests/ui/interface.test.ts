@@ -214,4 +214,29 @@ describe('the interface', () => {
       assert.deepEqual({ ...d }, { record_type: 'book', status: 'rejected' });
     });
   });
+
+  test('documents without a place are linked by folder, and the batch undone', async () => {
+    app.db.prepare("INSERT INTO place (name) VALUES ('Varios')").run();
+    const placed = () => (app.db.prepare(
+      `SELECT count(*) AS n FROM description des JOIN document d ON d.id = des.document_id
+       WHERE d.path LIKE 'Varios_%' AND des.place = 'Varios'`,
+    ).get() as { n: number }).n;
+    try {
+      await go('#/places?view=detect');
+      await page.waitForSelector('.pl-row:has-text("Varios")');
+      assert.match(await page.textContent('.pl-row') ?? '', /The folder is called that/);
+
+      await page.click('[data-pl="sure"]');
+      await page.waitForSelector('.mg-status:has-text("Linked")');
+      assert.equal(placed(), 4);
+      assert.equal(await page.locator('.pl-row:has-text("Varios")').count(), 0);
+
+      await page.click('[data-pl="undo"]');
+      await page.waitForSelector('.pl-row:has-text("Varios")');
+      assert.equal(placed(), 0);
+    } finally {
+      app.db.prepare("DELETE FROM place_link").run();
+      app.db.prepare("DELETE FROM place WHERE name = 'Varios'").run();
+    }
+  });
 });

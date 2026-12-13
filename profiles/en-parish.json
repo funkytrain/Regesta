@@ -68,6 +68,24 @@
 
   "pageWords": ["PAGE", "PG.", "PG"],
 
+  "bookWords": ["BOOK", "REG.", "VOL.", "VOL"],
+
+  "folioWords": ["F.", "FO.", "FOL.", "FOLIO", "FF."],
+
+  "placeMarkers": [
+    "PARISH OF", "PARISH", "CHURCH OF", "REGISTER OFFICE",
+    "REGISTRATION DISTRICT", "COURT OF", "CEMETERY OF", "IN", "AT"
+  ],
+
+  "archiveWords": [
+    "ARCHIVE", "ARCHIVES", "RECORD OFFICE", "RECORDS OFFICE", "LIBRARY",
+    "VISIT", "VISITS"
+  ],
+
+  "regionWords": [
+    "COUNTY", "SHIRE", "DIOCESE", "PROVINCE", "REGION", "KINGDOM"
+  ],
+
   "placeWords": [
     "PARISH", "DIOCESE", "COUNTY", "DISTRICT", "WARD", "TOWNSHIP", "BOROUGH",
     "HUNDRED", "VILLAGE", "TOWN", "CITY"

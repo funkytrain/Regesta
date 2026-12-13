@@ -3903,7 +3903,7 @@ function applyUrl() {
     }
     document.getElementById('q').value = state.query;
     state.peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
-    state.placesView = p.get('view') === 'provenances' ? 'provenances' : 'places';
+    state.placesView = ['provenances', 'detect'].includes(p.get('view')) ? p.get('view') : 'places';
     goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
     void renderBrowser();
   }

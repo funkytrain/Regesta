@@ -297,6 +297,12 @@ after the year (`CENSUS TORREMOLAR 1881 ANDREW SMITH`) is still proposed as a
 person. A long title is offered neither as a place nor as people, and is left
 for you to review by hand.
 
+After the year, following a comma, the file may say where the entry is:
+`BAPTISM MARY BROWN 1802, ST ANNE - KINGSFORD` proposes the place
+*ST ANNE - KINGSFORD*. A register and folio cited there (`VOL 1740-1760`,
+`F. 9v`) are not taken for people, and the years of a register are not the date
+of the entry.
+
 What is not a name stays out of the people: notes in brackets (`(OLD COPY)`),
 forms of address (`MR`, `MRS`), words describing the document (`SIGNATURE`)
 and the page (`PAGE 6`). Nor are people offered for the titles of books and
@@ -361,6 +367,37 @@ describe. It has two lists, which work alike.
 Above the places, *names that may be written in more than one way* brings
 together those that sound alike, such as `Ues` and `Ybi`. Click a pair to tick
 it.
+
+### To link
+
+The third tab proposes a place for the documents that have none yet. It reads
+it from the names of their folder and file, compared with the places you
+already know: those on this list, those you have written in records and, if
+[Gramps](#gramps) is connected, those in your tree (marked *in your tree*).
+
+Each proposal says how sure it is, and why:
+
+- **Sure**: the folder or the file is called that (`Parishes/KINGSFORD`), the
+  place follows words such as *parish of* or *register office*, or the folder
+  and the file agree.
+- **Likely**: it is named among other words, or it is the subject of a title.
+- **Doubtful**: it may be a surname (`BAPTISM ANN KINGSFORD`), where an archive
+  is (`ARCHIVES OF KINGSFORD`), a county or a region, or more than one place
+  is named.
+
+Proposals from a folder go together: **Folders** decides all the documents of a
+folder at once. What the file contradicts, or what only the file says, comes
+apart under **One by one**, with **View** to open the document.
+
+- **Link it** writes the place in the documents and adds it to the list of
+  places, linked to the tree when it comes from it.
+- **Not this place** stops proposing it for those documents.
+- **Link all N sure ones** accepts everything sure at once.
+- **Undo the batch** takes back what you last linked in one go, except in
+  documents whose place you have changed since.
+
+The place is only written in documents that had none: what you had written is
+never touched. **Show** narrows the list to one level.
 
 ---
 

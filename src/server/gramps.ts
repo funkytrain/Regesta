@@ -465,6 +465,34 @@ export class GrampsReader {
   }
 
   /**
+   * The places of the tree, with the other names each is known by. They are
+   * what the names of folders and files are compared with, to link a
+   * document to the place it is about.
+   */
+  places(): Array<{ gramps_id: string; name: string; also: string[] }> {
+    if (!this.open() || !this.hasTable('place')) return [];
+    try {
+      const rows = this.db!.prepare('SELECT gramps_id, json_data FROM place').all() as Array<{
+        gramps_id: string;
+        json_data: unknown;
+      }>;
+      return rows.flatMap((r) => {
+        const o = readBlob(r.json_data) as {
+          title?: string;
+          name?: { value?: string };
+          alt_names?: Array<{ value?: string }>;
+        } | null;
+        const name = o?.name?.value || o?.title;
+        if (!name) return [];
+        const also = (o?.alt_names ?? []).map((a) => a.value ?? '').filter((a) => a && a !== name);
+        return [{ gramps_id: r.gramps_id, name, also }];
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Events of a person, with their participants, notes and citations.
    *
    * This is what is shown beside the document: if this record is a given

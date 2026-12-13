@@ -34,8 +34,9 @@ export interface ParsedName {
   /** Second person, in records joining two (marriages, licences). */
   secondName: string | null;
   /**
-   * Place the record covers, in record types that name a place rather than a
-   * person ('CENSO VALVERDE 1841'). Null in every other type.
+   * Place the record covers: in record types that name a place rather than a
+   * person ('CENSO VALVERDE 1841'), or in others where it is cited after the
+   * year ('BAUTISMO ANA GIL 1632, VALVERDE - SAN JUAN').
    */
   place: string | null;
   year: number | null;
@@ -236,6 +237,16 @@ export function parseName(fileName: string): ParsedName {
   }
   if (recordType === 'unknown') warnings.push('unrecognised_type');
 
+  // What follows the names after a comma may cite where the record is:
+  // '… 1599, SAN ROQUE - VALVERDE LM 1567-1605, F. 86r'. Only once the type
+  // is known: a title of no type has commas of its own.
+  let citedPlace: string | null = null;
+  if (recordType !== 'unknown' && rest.includes(',')) {
+    const read = readCitations(rest);
+    rest = read.rest;
+    citedPlace = read.place;
+  }
+
   // 4. Split off the page suffix: ' 1596 2' → year 1596, page 2.
   //    The page is looked for first because it sits at the end and is the
   //    shorter of the two; searching for the year first could misread
@@ -346,6 +357,8 @@ export function parseName(fileName: string): ParsedName {
     place = read.place;
     people = read.people;
     guessed = read.guessed;
+  } else {
+    place = citedPlace;
   }
 
   let clean = people.replace(/\s{2,}/g, ' ').trim();
@@ -383,6 +396,51 @@ export function parseName(fileName: string): ParsedName {
     confidence: computeConfidence(recordType, name, place, year, warnings, guessed),
     warnings,
   };
+}
+
+/**
+ * Reads what follows the names after commas, where the user cites the record:
+ * 'PEDRO SOLER Y ANA MIRO 1599, SAN ROQUE - VALVERDE LM 1567-1605, 158 1'.
+ *
+ * - A register ('LM 1567-1605') and a folio ('F. 86r') are neither names nor
+ *   dates: the years of a book are the span it covers, not the record's.
+ * - A text right after the year, with no digits, is where the act took place.
+ * - A year on its own is the record's: '…, F. 216, 1644'.
+ * - Numbers alone are a folio and a page: only the page, at the very end, is
+ *   kept, where the page is looked for.
+ *
+ * Anything else is left as it was, commas included: a name may hold one.
+ */
+function readCitations(text: string): { rest: string; place: string | null } {
+  const p = compiled();
+  const [core = '', ...segments] = text.split(',');
+  const kept: string[] = [core.trim()];
+  let year = '';
+  let page = '';
+  let place: string | null = null;
+
+  for (const [i, raw] of segments.entries()) {
+    let s = raw;
+    if (p.bookRef) s = s.replace(p.bookRef, ' ');
+    if (p.folioRef) s = s.replace(p.folioRef, ' ');
+    s = s.replace(/\s{2,}/g, ' ').replace(/^[\s.–-]+|[\s.–-]+$/g, '').trim();
+    const last = i === segments.length - 1;
+
+    if (!s) continue;
+    if (/^\d{4}$/.test(s)) {
+      year = s;
+    } else if (/^\d+(?:\s+\d+)*$/.test(s)) {
+      const end = s.match(/\s(\d{1,2})$/);
+      if (last && end) page = end[1]!;
+    } else if (i === 0 && /\b\d{4}$/.test(core.trim()) && /\p{L}/u.test(s) && !/\d/.test(s)) {
+      place = s;
+    } else {
+      kept.push(s);
+    }
+  }
+
+  const rest = [kept.join(', '), year, page].filter(Boolean).join(' ');
+  return { rest, place };
 }
 
 /** Record types that may name a more precise type after them. */

@@ -5,6 +5,7 @@
 
 import { esc, fetchJson, sendJson } from './common.js';
 import { formatNumber, plural, tr } from './i18n.js';
+import { showPlaceLinks } from './place-links.js';
 
 const ACQUISITIONS = {
   own_photo: tr('Photographed by me'),
@@ -111,11 +112,22 @@ const LISTS = {
   },
 };
 
+/** The tabs: the two lists, and the documents waiting for a place. */
+const TABS = { places: LISTS.places.tab, provenances: LISTS.provenances.tab, detect: tr('To link') };
+
+const tabs = (view) => `
+  <nav class="people-switch">
+    ${Object.entries(TABS).map(([name, tab]) =>
+      `<button data-places-view="${name}" ${name === view ? 'class="active" aria-current="page"' : ''}>${tab}</button>`,
+    ).join('')}
+  </nav>`;
+
 /** Puts the list on the screen. `changed` is called when something in it does. */
 export async function showPlaces(main, view, changed) {
-  const list = LISTS[view];
   main.innerHTML = `<div class="manage" tabindex="-1"><p class="loading">${tr('Loading…')}</p></div>`;
   const root = main.firstElementChild;
+  if (view === 'detect') return showPlaceLinks(root, tabs(view), changed);
+  const list = LISTS[view];
 
   let items = [];
   /** Ticked, by key. */
@@ -212,11 +224,7 @@ export async function showPlaces(main, view, changed) {
     const unused = items.filter((p) => p.uses === 0);
     const groups = alike();
     root.innerHTML = `
-      <nav class="people-switch">
-        ${Object.entries(LISTS).map(([name, l]) =>
-          `<button data-places-view="${name}" ${name === view ? 'class="active" aria-current="page"' : ''}>${l.tab}</button>`,
-        ).join('')}
-      </nav>
+      ${tabs(view)}
       <div class="mg-head">
         <p class="search-summary"><strong>${list.count(items.length)}</strong></p>
         ${items.length ? `<input class="mg-filter" placeholder="${tr('Filter by name…')}" autocomplete="off" aria-label="${tr('Filter by name')}" value="${esc(wanted)}">` : ''}
