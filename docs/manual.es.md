@@ -193,6 +193,13 @@ Pulsa cualquier miniatura.
 Pulsa **Buscar** o la tecla **F**. Escribe, y **Intro** te lleva de una
 coincidencia a la siguiente.
 
+Sirven los mismos operadores que en el buscador: `OLA%ZABAL` resalta
+«Olazabal» y «Olaizabal», `GONZAL?Z` una letra cualquiera, y `JUAN O PEDRO`
+cualquiera de los dos. Los comodines piden la palabra entera: `GAR%A` no se
+queda en un trozo de «Garzas». Una palabra excluida (`-palabra`) no tiene nada
+que resaltar dentro de un documento, así que se pasa por alto. Sin operadores,
+se busca el texto tal cual lo escribes, espacios incluidos.
+
 > Si llegaste desde una búsqueda, el visor se abre **ya en la primera
 > coincidencia**, con el término puesto. No tienes que buscarlo otra vez.
 

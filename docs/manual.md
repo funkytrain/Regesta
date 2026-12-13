@@ -162,6 +162,13 @@ the address of each screen can be reloaded or bookmarked.
 `F` opens the finder. It highlights every match and `Enter` steps through
 them. In a PDF it works across all the pages, not just the one on screen.
 
+The search box's operators work here too: `OLA%ZABAL` highlights both
+«Olazabal» and «Olaizabal», `GONZAL?Z` takes any one letter, and `JOHN OR PETER`
+either of them. Wildcards ask for the whole word: `GAR%A` does not stop at a
+piece of «Garzas». A word left out (`-word`) has nothing to highlight inside a
+document, so it is passed over. Without operators, the text is found as typed,
+spaces included.
+
 If you arrived from a search, the viewer opens at the first match already.
 
 ---

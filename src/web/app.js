@@ -1314,9 +1314,8 @@ export async function openDocument(id, idx, options = {}) {
     docFinder.family !== 'other'
   ) {
     const result = state.results.find((r) => r.id === d.id);
-    // What was typed is only worth trying if it holds no operator.
-    const typed = /[%*?_|]|(^|\s)-/.test(state.query) ? [] : [state.query.replaceAll('"', '')];
-    for (const term of [...matchedIn(result?.snippet), ...typed]) {
+    // Then what was typed, operators and all: the finder reads them too.
+    for (const term of [...matchedIn(result?.snippet), state.query]) {
       await openDocFinder(term);
       if (opening !== currentOpening || docFinder.marks.length > 0) break;
     }
