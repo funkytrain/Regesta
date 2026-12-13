@@ -3,23 +3,20 @@
 import { formatNumber, locale, plural, tr } from './i18n.js';
 import { esc, fetchJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer, WARNINGS } from './state.js';
-import { openDocument, previewPdfs, setEditing } from './app.js';
+import { openDocument, previewPdfs } from './app.js';
 
 /**
  * The indexer reads each file name and proposes a record. Most are correct,
  * so reviewing them is mostly confirming: the document and its record are
  * shown, and it is accepted or corrected with a single key.
  */
-// `correcting` holds the document taken to the viewer to be corrected, and
-// `corrected` whether it actually got described: together they decide whether
-// the record leaves the queue on return or stays pending.
 // `decided` are the records accepted or dismissed in this session, oldest to
 // newest: the last one is the one «Undo» reverts.
 // `after` is the last record fetched, where the next batch starts, and `busy`
 // whether a decision is on its way to the server: pressing Enter twice must
 // not decide twice.
 export const review = {
-  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, decided: [], skipped: [], after: null, busy: false,
+  cola: [], idx: 0, total: 0, done: 0, decided: [], skipped: [], after: null, busy: false,
 };
 
 /** Puts the last decided record back in the queue. */
@@ -57,7 +54,6 @@ const recentLink =
 export async function showReview() {
   main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
   review.done = 0;
-  review.corrigiendo = null;
   review.after = null;
   // Starting again from the first brings back everything skipped anyway.
   review.skipped = [];
@@ -176,9 +172,7 @@ async function decideReview(action) {
     // in place. Closing it resumes the queue, and the record counts as
     // settled if something was really described (the server decides on
     // save).
-    review.corrigiendo = d.id;
-    await openDocument(d.id, -1);
-    setEditing(true);
+    await openDocument(d.id, -1, { editing: true });
     return;
   }
 
@@ -311,8 +305,7 @@ document.addEventListener('click', async (e) => {
   const correct = e.target.closest('[data-rec-correct]');
 
   if (correct) {
-    await openDocument(Number(correct.dataset.recCorrect), -1);
-    setEditing(true);
+    await openDocument(Number(correct.dataset.recCorrect), -1, { editing: true });
     return;
   }
   if (!batch && !one) return;

@@ -143,4 +143,55 @@ describe('the interface', () => {
       assert.equal(await page.locator('.pdf-sheet').count(), 0);
     });
   });
+
+  describe('the review', () => {
+    const onScreen = () => page.textContent('.rev-file');
+
+    test('a record dated after opening its image leaves the queue', async () => {
+      await go('#/review');
+      const first = await onScreen();
+      await page.click('#rev-open');
+      await page.click('#record-edit');
+      await page.fill('[data-field="date"]', '1802-05-14');
+      await page.click('#record-edit');
+      await page.click('#viewer-close');
+      await page.waitForFunction((first) =>
+        document.querySelector('.rev-file')?.textContent !== first, first);
+    });
+
+    test('«Correct» opens the form without waiting for a slow PDF', async () => {
+      app.db.prepare(
+        `INSERT INTO suggestion (document_id, record_type, name, confidence, warnings)
+         SELECT id, 'baptism', 'GASPAR MOLINA', 0.4, '[]' FROM document WHERE name = 'libro.pdf'`,
+      ).run();
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      await page.route(/\/file\/\d+/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        await go('#/review');
+        for (let i = 0; i < 10 && (await onScreen()) !== 'libro.pdf'; i++) {
+          const was = await onScreen();
+          await page.keyboard.press('ArrowRight');
+          await page.waitForFunction((was) =>
+            document.querySelector('.rev-file')?.textContent !== was, was);
+        }
+        await page.click('#rev-correct');
+        await page.waitForSelector('#record-write', { state: 'visible' });
+
+        // «Done» pressed while the PDF loads is not undone when it arrives.
+        await page.click('#record-edit');
+        release();
+        await page.waitForSelector('.pdf-sheet');
+        assert.equal(await page.isVisible('#record-write'), false);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#viewer', { state: 'hidden' });
+      } finally {
+        release();
+        await page.unroute(/\/file\/\d+/);
+      }
+    });
+  });
 });
