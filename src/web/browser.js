@@ -106,6 +106,13 @@ const RECORD_TYPE_NAMES = {
   notarial: tr('Notarial records'),
   lawsuit: tr('Lawsuits'),
   other: tr('Other'),
+  photograph: tr('Photographs'),
+  book: tr('Books'),
+  article: tr('Articles and magazines'),
+  press_clipping: tr('Press clippings'),
+  research: tr('Research papers'),
+  letter: tr('Letters'),
+  other_document: tr('Other documents'),
   unknown: tr('Unclassified'),
 };
 

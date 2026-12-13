@@ -105,7 +105,8 @@ content, the passage where your term appears is shown.
 Five ways through the same material:
 
 - **Folders** — the real structure on your disk, the one you already know.
-- **Record types** — baptisms, marriages, burials, by century.
+- **Types** — baptisms, marriages, burials, by century; and what is not a record
+  (books, press clippings, photographs).
 - **Places** — the parishes and towns written in the records.
 - **People** — those linked to documents.
 - **Tags** — your own marks.
@@ -253,6 +254,14 @@ deduced: the record type and date you give are the ones used by the record,
 the record type tree, the filters and the sort order. Your files are not
 renamed.
 
+Not everything is a record. Under **Other documents** the type offers
+*Photograph*, *Book*, *Article or magazine*, *Press clipping*, *Research paper*,
+*Letter* and *Other document*. Choosing one of them takes the document out of
+the review as "not a record", and its file name is no longer taken for the
+people it is about. You can then clear **People**, or write who is in a
+photograph, without that making it a record. To mark many at once, filter by
+format or folder, select them and give them the type in **Edit documents**.
+
 ### Provenance
 
 Where the document came from: source archive, its own reference code, the
@@ -297,7 +306,11 @@ place is read (`My village.jpg`, a camera number, a note with only a date)
 does not enter the queue. You can describe it by hand whenever you like.
 
 `Enter` accepts, `C` opens it for correction, `N` says it is not a record at
-all, `→` skips it. What you skip comes back when you reach the end of the queue
+all, `→` skips it. After `N`, a number says what it is instead: `1` Photograph,
+`2` Book, `3` Article or magazine, `4` Press clipping, `5` Research paper,
+`6` Letter, `7` Other document; `Esc` takes it back. Its file name becomes its
+title, unless it is one a camera or a scanner gave (`IMG_2034`), and **Undo**
+takes both away again. What you skip comes back when you reach the end of the queue
 and start again.
 
 **Accept all the reliable ones at once** takes every record read with high
@@ -488,7 +501,7 @@ starts, the work survives.
 |---|---|
 | `Enter` | Accept |
 | `C` | Correct |
-| `N` | Not a record |
+| `N` | Not a record — then `1`–`7` say what it is |
 | `→` | Skip |
 | `V` | View the document |
 

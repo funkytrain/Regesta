@@ -23,7 +23,10 @@ import { DOCUMENTS_PER_UNIT, registerScheme, unitPath } from './scheme.js';
 import { buildFilter, facetDocuments, idList, OWN, type Filters } from './facets.js';
 import type { Backups } from './backup.js';
 import type { GrampsReader } from './gramps.js';
-import { typeSql, yearSql, endDateSql, plausibleYearSql, isPlausibleYear, openWarnings } from './effective.js';
+import {
+  typeSql, yearSql, endDateSql, plausibleYearSql, isPlausibleYear, openWarnings,
+  peopleSql, secondPersonSql, placeSql, isNonRecordType, NON_RECORD_SQL, titleFromFileName,
+} from './effective.js';
 
 export interface ApiContext {
   db: DB;
@@ -307,8 +310,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
                 d.unit_id, d.extension,
                 -- Lo descrito a mano manda sobre lo deducido del name.
                 ${typeSql()} AS record_type,
-                COALESCE(des.people, p.name) AS person,
-                CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
+                ${peopleSql()} AS person,
+                ${secondPersonSql()} AS person_2,
                 ${yearSql()} AS year,
                 des.title, ${endDateSql()} AS end_date,
                 des.place, des.abstract,
@@ -439,9 +442,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const effective = db
       .prepare(
         `SELECT ${typeSql()} AS record_type,
-                COALESCE(des.people, p.name) AS person,
-                CASE WHEN des.people IS NULL THEN p.name_2 END AS person_2,
-                COALESCE(des.place, p.place) AS place,
+                ${peopleSql()} AS person,
+                ${secondPersonSql()} AS person_2,
+                ${placeSql()} AS place,
                 ${yearSql()} AS year,
                 ${endDateSql()} AS end_date
          FROM document d
@@ -598,9 +601,62 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     // Without this the suggestion would stay pending forever and the
     // document would reappear in the queue after being corrected.
     if (changes.some(([k]) => k === 'record_type' || k === 'people' || k === 'date')) {
+      settleReview(id, changes.find(([k]) => k === 'record_type')?.[1]);
+    }
+  };
+
+  /**
+   * Settles the review of a document described by hand, as what its type
+   * says it is. A book or a photograph is «not a record», whatever else is
+   * written about it: clearing its People, or naming who is in the photograph,
+   * must not turn it into one. Choosing a record type for a document dismissed
+   * earlier says that it is one after all.
+   */
+  const settleReview = (id: number, typeWritten: string | null | undefined): void => {
+    const s = db
+      .prepare('SELECT status, copied FROM suggestion WHERE document_id = ?')
+      .get(id) as { status: string; copied: string | null } | undefined;
+    if (!s) return;
+    const { record_type: type } = db
+      .prepare('SELECT record_type FROM description WHERE document_id = ?')
+      .get(id) as { record_type: string | null };
+
+    if (isNonRecordType(type)) {
+      if (s.status === 'rejected') return;
+      // What accepting it as a record copied from the file name was about an
+      // act it is not: it goes, unless the user changed it since.
+      if (s.status === 'accepted' && s.copied) removeCopied(id, s.copied);
       db.prepare(
-        "UPDATE suggestion SET status = 'accepted', decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE document_id = ? AND status = 'pending'",
+        `UPDATE suggestion SET status = 'rejected', batch = NULL, copied = NULL,
+                decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+         WHERE document_id = ?`,
       ).run(id);
+      return;
+    }
+
+    const madeRecord = Boolean(typeWritten) && typeWritten !== 'unknown';
+    if (s.status === 'pending' || (s.status === 'rejected' && madeRecord)) {
+      db.prepare(
+        `UPDATE suggestion SET status = 'accepted', batch = NULL, copied = NULL,
+                decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+         WHERE document_id = ?`,
+      ).run(id);
+    }
+  };
+
+  /**
+   * Takes out of the description what a review decision wrote into it, field
+   * by field, where it still holds what was written: anything the user
+   * changed afterwards stays.
+   */
+  const removeCopied = (id: number, copied: string): void => {
+    const fields = JSON.parse(copied) as Record<string, string>;
+    for (const field of ['record_type', 'people', 'place', 'date', 'end_date', 'title']) {
+      if (fields[field] === undefined) continue;
+      db.prepare(
+        `UPDATE description SET ${field} = NULL, updated_at = datetime('now')
+         WHERE document_id = ? AND ${field} = ?`,
+      ).run(id, fields[field]);
     }
   };
 
@@ -782,7 +838,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
   /**
    * Undoes review decisions: the card goes back to the queue and whatever the
-   * acceptance had copied is removed from the description (unless the user
+   * decision had written is removed from the description (unless the user
    * changed it afterwards).
    */
   app.post<{ Body: { documents?: number[]; batch?: string } }>(
@@ -811,15 +867,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
             .get(id) as { status: string; copied: string | null } | undefined;
           if (!p) continue;
 
-          if (p.status === 'accepted' && p.copied) {
-            const copied = JSON.parse(p.copied) as Record<string, string>;
-            for (const field of ['record_type', 'people', 'place', 'date', 'end_date']) {
-              if (copied[field] === undefined) continue;
-              db.prepare(
-                `UPDATE description SET ${field} = NULL, updated_at = datetime('now')
-                 WHERE document_id = ? AND ${field} = ?`,
-              ).run(id, copied[field]);
-            }
+          // Accepting copies what was read from the name; dismissing as a
+          // book or a photograph writes that type and a title.
+          if (p.copied) {
+            removeCopied(id, p.copied);
+            indexDocument(db, id);
           }
 
           db.prepare(
@@ -839,7 +891,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       .prepare(
         `SELECT d.id, d.name, d.thumbnail, p.status, p.decided_at,
                 ${typeSql('de')} AS record_type,
-                COALESCE(de.people, p.name) AS person,
+                ${peopleSql('de')} AS person,
                 ${yearSql('de')} AS year
          FROM suggestion p
          JOIN document d ON d.id = p.document_id
@@ -860,22 +912,52 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     return { individual, batches };
   });
 
-  /** Dismisses a suggestion: the document is not a documentary record. */
-  app.post<{ Body: { documents?: number[] } }>(
+  /**
+   * Dismisses a suggestion: the document is not a documentary record.
+   *
+   * With `record_type` it also says what it is instead (a book, a press
+   * clipping), and its file name becomes its title. Both are noted as what
+   * the decision wrote, so that undoing it takes them away again.
+   */
+  app.post<{ Body: { documents?: number[]; record_type?: string } }>(
     '/api/review/dismiss',
     async (request, reply) => {
       const ids = request.body?.documents ?? [];
       if (!Array.isArray(ids) || ids.length === 0) {
         return reply.code(400).send({ error: 'Missing documents' });
       }
+      const type = request.body?.record_type;
+      if (type !== undefined && !isNonRecordType(type)) {
+        return reply.code(400).send({ error: 'Not a type of document that is not a record' });
+      }
 
       inTransaction(db, () => {
-        const stmt = db.prepare(
-          `UPDATE suggestion SET status = 'rejected', batch = NULL, copied = NULL,
-                  decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
-           WHERE document_id = ?`,
-        );
-        for (const id of ids) stmt.run(id);
+        for (const id of ids) {
+          const written: Record<string, string> = {};
+          const d = db
+            .prepare(
+              `SELECT d.name, des.record_type, des.title FROM document d
+               LEFT JOIN description des ON des.document_id = d.id WHERE d.id = ?`,
+            )
+            .get(id) as { name: string; record_type: string | null; title: string | null } | undefined;
+          if (d && type) {
+            db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(id);
+            if (d.record_type === null || d.record_type === 'unknown') written.record_type = type;
+            const title = d.title === null ? titleFromFileName(d.name) : null;
+            if (title) written.title = title;
+            for (const [field, value] of Object.entries(written)) {
+              db.prepare(
+                `UPDATE description SET ${field} = ?, updated_at = datetime('now') WHERE document_id = ?`,
+              ).run(value, id);
+            }
+            if (written.title) indexDocument(db, id);
+          }
+          db.prepare(
+            `UPDATE suggestion SET status = 'rejected', batch = NULL, copied = ?,
+                    decided_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+             WHERE document_id = ?`,
+          ).run(Object.keys(written).length ? JSON.stringify(written) : null, id);
+        }
       });
 
       return { dismissed: ids.length };
@@ -898,7 +980,14 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
       // A document already described by hand has been reviewed, even if it
       // was described before the application recorded that. These are closed
-      // here so they do not stay pending forever.
+      // here so they do not stay pending forever: as not a record if that is
+      // what its type says, and otherwise as a record.
+      db.prepare(
+        `UPDATE suggestion SET status = 'rejected'
+         WHERE status = 'pending' AND document_id IN (
+           SELECT document_id FROM description WHERE record_type IN (${NON_RECORD_SQL})
+         )`,
+      ).run();
       db.prepare(
         `UPDATE suggestion SET status = 'accepted'
          WHERE status = 'pending' AND document_id IN (
@@ -924,9 +1013,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
            -- version, not the old one.
            SELECT d.id, d.name, d.path, d.extension, d.mime, d.thumbnail, d.bytes,
                   ${typeSql('de')} AS record_type,
-                  COALESCE(de.people, p.name)     AS person,
-                  CASE WHEN de.people IS NULL THEN p.name_2 END AS person_2,
-                  COALESCE(de.place, p.place) AS place,
+                  ${peopleSql('de')} AS person,
+                  ${secondPersonSql('de')} AS person_2,
+                  ${placeSql('de')} AS place,
                   ${yearSql('de')} AS year,
                   p.page, p.confidence, p.warnings,
                   de.record_type AS described_type, de.people AS described_people,

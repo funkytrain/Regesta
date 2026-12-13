@@ -13,11 +13,61 @@
 const FIRST_YEAR = 1400;
 
 /**
+ * What a document can be when it is not a record: a family photograph, a
+ * book, a press clipping. Choosing one of these settles the review as «not a
+ * record», and the file name stops being read as the people it is about.
+ */
+export const NON_RECORD_TYPES = [
+  'photograph', 'book', 'article', 'press_clipping', 'research', 'letter', 'other_document',
+] as const;
+
+export function isNonRecordType(type: unknown): boolean {
+  return (NON_RECORD_TYPES as readonly unknown[]).includes(type);
+}
+
+export const NON_RECORD_SQL = NON_RECORD_TYPES.map((t) => `'${t}'`).join(', ');
+
+/**
+ * What was read from the file name, while it may still be a record. Once
+ * dismissed as one, its name is a title and not someone, its type was wrong,
+ * and the town in it is not where an act took place.
+ */
+const read = (column: string, sug: string): string =>
+  `CASE WHEN ${sug}.status = 'rejected' THEN NULL ELSE ${sug}.${column} END`;
+
+/**
  * 'unknown' is the indexer saying it could not tell, so it never overrides
  * anything: accepting a suggestion used to copy it into the description.
  */
-export function typeSql(des = 'des'): string {
-  return `COALESCE(NULLIF(${des}.record_type, 'unknown'), p.record_type)`;
+export function typeSql(des = 'des', sug = 'p'): string {
+  return `COALESCE(NULLIF(${des}.record_type, 'unknown'), ${read('record_type', sug)})`;
+}
+
+/** Who the document is about. An empty text is a deliberate «no one». */
+export function peopleSql(des = 'des', sug = 'p'): string {
+  return `COALESCE(${des}.people, ${read('name', sug)})`;
+}
+
+/** The second person read from the name, while nobody was written by hand. */
+export function secondPersonSql(des = 'des', sug = 'p'): string {
+  return `CASE WHEN ${des}.people IS NULL THEN ${read('name_2', sug)} END`;
+}
+
+export function placeSql(des = 'des', sug = 'p'): string {
+  return `COALESCE(${des}.place, ${read('place', sug)})`;
+}
+
+const CAMERA_NAME = /^(img|dsc|dscn|dcim|pxl|mvimg|sam|wp|vid|photo|foto|scan|escaneo|image|imagen|screenshot|captura)?[\s_\-]*[\d\s_\-.()]*$/i;
+
+/**
+ * A title made of the file name, for a document that is not a record: «Historia
+ * de la parroquia.pdf» is what the book is called. A name a camera or a scanner
+ * gave (IMG_2034, DSC00123, 20190512_123456) says nothing, and gives none.
+ */
+export function titleFromFileName(name: string): string | null {
+  const stem = name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!/\p{L}{3}/u.test(stem) || CAMERA_NAME.test(stem)) return null;
+  return stem;
 }
 
 /**

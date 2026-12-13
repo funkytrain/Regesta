@@ -97,7 +97,7 @@ todo el archivo, sin los filtros que hubiera puestos.
 
 Sobre la lista de resultados:
 
-- **Tipo de acto** — bautismos, matrimonios, defunciones…
+- **Tipo** — bautismos, matrimonios, defunciones… o libros, recortes, fotografías
 - **Formato** — imágenes, PDF, texto, Word
 - **Años** — desde uno, hasta otro o entre los dos
 - **Por página** — 30, 60, 120, 240 o *todos*. Se recuerda entre sesiones
@@ -132,7 +132,8 @@ ver lo que contiene.
 **Carpetas** — tu estructura real del NAS. El número es acumulado: incluye lo
 que hay en las subcarpetas.
 
-**Actos** — bautismos, matrimonios, defunciones… y dentro, por siglo.
+**Tipos** — bautismos, matrimonios, defunciones… y dentro, por siglo; también lo
+que no es un acto (libros, recortes de prensa, fotografías).
 
 **Lugares** — las parroquias y localidades escritas en las fichas.
 
@@ -330,7 +331,7 @@ así que normalmente solo tienes que corregir.
 | Campo | Qué poner |
 |---|---|
 | **Título** | Para un libro, un censo… Sustituye a las personas en la tarjeta |
-| **Tipo de acto** | Bautismo, matrimonio, defunción… |
+| **Tipo** | Bautismo, matrimonio, defunción… o, si no es un acto, libro, fotografía… |
 | **Personas** | Como figuran en el documento, separadas por `·` |
 | **Fecha** | `1802`, `1802-05` o `1802-05-14` — lo que sepas |
 | **Fecha final** | Si abarca un periodo. El explorador y los siglos usan la primera fecha |
@@ -341,6 +342,14 @@ así que normalmente solo tienes que corregir.
 
 Plegado en **Contexto y conservación**: productor, signatura original, soporte
 y estado de conservación.
+
+No todo es un acto. En **Otros documentos**, el tipo ofrece *Fotografía*,
+*Libro*, *Artículo o revista*, *Recorte de prensa*, *Trabajo de investigación*,
+*Carta* y *Otro documento*. Al elegir uno, el documento sale de la revisión como
+«no es un acto» y su nombre de fichero deja de tomarse por las personas. Después
+puedes vaciar **Personas**, o escribir quién sale en una fotografía, sin que eso
+lo convierta en acto. Para marcar muchos de una vez, filtra por formato o por
+carpeta, selecciónalos y dales el tipo en **Editar documentos**.
 
 > Lo que escribes **entra en la búsqueda**. Un resumen o una transcripción son
 > justo lo que querrás encontrar más adelante.
@@ -408,9 +417,15 @@ Verás el documento a la izquierda y la ficha propuesta a la derecha:
 |---|---|
 | **Intro** | Aceptar la ficha tal cual |
 | **C** | Corregir — abre el visor con el formulario |
-| **N** | No es un acto documental (descartar) |
+| **N** | No es un acto: después, un número dice qué es |
 | **→** | Saltar sin decidir |
 | **V** | Ver el documento completo |
+
+Tras pulsar **N**, un número dice qué es el documento: **1** Fotografía,
+**2** Libro, **3** Artículo o revista, **4** Recorte de prensa, **5** Trabajo de
+investigación, **6** Carta, **7** Otro documento; **Esc** lo deja como estaba. Su
+nombre de fichero pasa a ser el título, salvo que sea uno puesto por una cámara o
+un escáner (`IMG_2034`), y **Deshacer** quita las dos cosas.
 
 La cola va **de lo más fiable a lo más dudoso**, así que confirmarás muchas
 seguidas antes de llegar a las que exigen pensar. Las que saltes vuelven a salir
@@ -667,7 +682,7 @@ del botón.
 |---|---|
 | `Intro` | Aceptar |
 | `C` | Corregir |
-| `N` | No es un acto |
+| `N` | No es un acto — después, `1`–`7` dicen qué es |
 | `→` | Saltar |
 | `V` | Ver el documento |
 

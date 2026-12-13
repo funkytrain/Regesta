@@ -13,6 +13,7 @@
  */
 
 import type { DB } from './db.js';
+import { placeSql, typeSql } from './effective.js';
 
 /** Escapes a value for CSV: doubled quotes, and quoted when needed. */
 function cell(value: unknown): string {
@@ -32,7 +33,8 @@ function toCsv(headers: string[], rows: unknown[][]): string {
  * Who a document is about: what was described, or else what was read from its
  * name -- both people, when it joins two.
  */
-const PEOPLE = "COALESCE(des.people, s.name || COALESCE(' / ' || s.name_2, ''))";
+const PEOPLE = `COALESCE(des.people,
+  CASE WHEN s.status = 'rejected' THEN NULL ELSE s.name || COALESCE(' / ' || s.name_2, '') END)`;
 
 /**
  * Documents with their description: the main dump.
@@ -45,10 +47,10 @@ export function documentsCsv(db: DB): string {
     .prepare(
       `SELECT d.id, d.path, d.name, d.extension, d.bytes, d.hash,
               des.title,
-              COALESCE(des.record_type, s.record_type) AS record_type,
+              ${typeSql('des', 's')} AS record_type,
               ${PEOPLE} AS people,
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
-              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, COALESCE(des.place, s.place) AS place, des.folio, des.abstract, des.transcription, des.notes,
+              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, ${placeSql('des', 's')} AS place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
                  FROM document_person dp JOIN person pe ON pe.id = dp.person_id
@@ -274,7 +276,7 @@ export function documentText(db: DB, id: number): string | null {
     .prepare(
       `SELECT d.path, d.name, d.extension, d.bytes,
               des.*, pr.name AS provenance, u.title AS folder,
-              COALESCE(des.record_type, s.record_type) AS record,
+              ${typeSql('des', 's')} AS record,
               ${PEOPLE} AS who
        FROM document d
        LEFT JOIN description des ON des.document_id = d.id

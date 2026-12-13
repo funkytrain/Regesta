@@ -19,6 +19,7 @@ import {
   main,
   readableYear,
   readPreference,
+  NON_RECORD_TYPES,
   RECORD_TYPES,
   state,
   viewer,
@@ -790,14 +791,16 @@ const FORMATS = [
 
 /** Record-type filter. The side browser has it too, with how many of each. */
 function typeFilter() {
-  const options = [['', tr('All record types')], ...Object.entries(RECORD_TYPES)].map(
-    ([v, tag]) =>
-      `<option value="${v}"${v === (state.type ?? '') ? ' selected' : ''}>${tag}</option>`,
-  ).join('');
+  const option = ([v, tag]) =>
+    `<option value="${v}"${v === (state.type ?? '') ? ' selected' : ''}>${tag}</option>`;
+  const all = Object.entries(RECORD_TYPES);
+  const options = `${option(['', tr('All types')])}
+    <optgroup label="${tr('Acts and records')}">${all.filter(([v]) => !NON_RECORD_TYPES.includes(v)).map(option).join('')}</optgroup>
+    <optgroup label="${tr('Other documents')}">${all.filter(([v]) => NON_RECORD_TYPES.includes(v)).map(option).join('')}</optgroup>`;
 
   return `
     <label class="per-page">
-      <select id="sel-type" aria-label="${tr('Record type')}">${options}</select>
+      <select id="sel-type" aria-label="${tr('Type')}">${options}</select>
     </label>`;
 }
 
@@ -1345,7 +1348,7 @@ function readPanel(d) {
     <h3>${esc(v.title || people || d.name)}</h3>
     ${v.title && people ? `<p class="record-people">${esc(people)}</p>` : ''}
     <dl>
-      <dt>${tr('Record type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
+      <dt>${tr('Type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
       <dt>${tr('Date')}</dt><dd>${
         v.date || v.end_date
           ? esc([showDate(date), showDate(v.end_date)].filter(Boolean).join(' – '))
@@ -1488,6 +1491,19 @@ const SELECTABLE_RECORD_TYPES = [
 ];
 
 /**
+ * The options of a document's type: the records, and then what is not one.
+ * Choosing one of the latter settles its review as «not a record».
+ */
+function typeOptions(selected) {
+  const option = ([v, text]) =>
+    `<option value="${v}"${v === selected ? ' selected' : ''}>${text}</option>`;
+  const [blank, ...records] = SELECTABLE_RECORD_TYPES;
+  return `${option(blank)}
+    <optgroup label="${tr('Acts and records')}">${records.map(option).join('')}</optgroup>
+    <optgroup label="${tr('Other documents')}">${NON_RECORD_TYPES.map((t) => option([t, RECORD_TYPES[t]])).join('')}</optgroup>`;
+}
+
+/**
  * Archival description form.
  *
  * Describing happens while looking at the document, so it lives in the side
@@ -1525,13 +1541,8 @@ function descriptionForm(d) {
       ${field('title', tr('Title'), v.title, `placeholder="${tr('Baptisms, book 3')}"`)}
 
       <label class="field">
-        <span>${tr('Record type')}</span>
-        <select id="des-record_type" data-field="record_type">
-          ${SELECTABLE_RECORD_TYPES.map(
-            ([value, text]) =>
-              `<option value="${value}"${value === suggested.record_type ? ' selected' : ''}>${text}</option>`,
-          ).join('')}
-        </select>
+        <span>${tr('Type')}</span>
+        <select id="des-record_type" data-field="record_type">${typeOptions(suggested.record_type)}</select>
       </label>
 
       ${field('people', tr('People'), suggested.people, `placeholder="${tr('Separated by ·')}"`)}
@@ -4801,14 +4812,7 @@ async function openBatchPanel() {
     <p class="gramps-none">${tr(`Only what you change is written. Everything else keeps
       each document's own values.`)}</p>
 
-    ${listField(
-      'record_type',
-      tr('Record type'),
-      SELECTABLE_RECORD_TYPES.map(
-        ([v, t]) =>
-          `<option value="${v}"${!mixed('record_type') && v === value('record_type') ? ' selected' : ''}>${t}</option>`,
-      ).join(''),
-    )}
+    ${listField('record_type', tr('Type'), typeOptions(mixed('record_type') ? null : value('record_type')))}
     ${textField('place', tr('Place'), 'list="batch-places"')}
     <datalist id="batch-places"></datalist>
     ${textField('date', tr('Date'))}

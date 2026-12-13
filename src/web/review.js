@@ -2,7 +2,9 @@
 
 import { formatNumber, locale, plural, tr } from './i18n.js';
 import { esc, fetchJson } from './common.js';
-import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer, WARNINGS } from './state.js';
+import {
+  keyIsTaken, main, NON_RECORD_TYPES, readableYear, RECORD_TYPES, state, viewer, WARNINGS,
+} from './state.js';
 import { openDocument, previewPdfs } from './app.js';
 
 /**
@@ -15,8 +17,10 @@ import { openDocument, previewPdfs } from './app.js';
 // `after` is the last record fetched, where the next batch starts, and `busy`
 // whether a decision is on its way to the server: pressing Enter twice must
 // not decide twice.
+// `choosing` is whether «Not a record» is asking what the document is instead.
 export const review = {
   cola: [], idx: 0, total: 0, done: 0, decided: [], skipped: [], after: null, busy: false,
+  choosing: false,
 };
 
 /** Puts the last decided record back in the queue. */
@@ -37,6 +41,7 @@ async function undoLastReview() {
     review.busy = false;
   }
   review.decided.pop();
+  review.choosing = false;
   review.cola.splice(review.idx, 0, d);
   review.done = Math.max(0, review.done - 1);
   review.total++;
@@ -54,6 +59,7 @@ const recentLink =
 export async function showReview() {
   main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
   review.done = 0;
+  review.choosing = false;
   review.after = null;
   // Starting again from the first brings back everything skipped anyway.
   review.skipped = [];
@@ -75,6 +81,7 @@ async function fetchQueue() {
 /** Moves on to the next record, fetching another batch if this one is over. */
 export async function nextReview() {
   review.idx++;
+  review.choosing = false;
   if (review.idx >= review.cola.length && review.total > 0) await fetchQueue();
   renderReview();
 }
@@ -127,7 +134,7 @@ export function renderReview() {
           <p class="rev-path">${esc(d.unit_title ?? '')}</p>
 
           <dl class="rev-data">
-            <dt>${tr('Record type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? tr('not recognised'))}</dd>
+            <dt>${tr('Type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? tr('not recognised'))}</dd>
             ${d.place ? `<dt>${tr('Place')}</dt><dd>${esc(d.place)}</dd>` : ''}
             ${
               // A census that names only its town has no people to show:
@@ -149,11 +156,12 @@ export function renderReview() {
               : ''
           }
 
+          ${review.choosing ? kindChoice() : `
           <div class="rev-actions">
             <button id="rev-accept" class="rev-yes">${tr('Accept')} <kbd>${tr('Enter')}</kbd></button>
             <button id="rev-correct">${tr('Correct')} <kbd>C</kbd></button>
             <button id="rev-dismiss">${tr('Not a record')} <kbd>N</kbd></button>
-          </div>
+          </div>`}
           <p class="rev-help">
             <kbd>←</kbd> ${tr('back to the last skipped /')} <kbd>→</kbd> ${tr('skip without deciding /')} <kbd>V</kbd> ${tr('view the document')}
           </p>
@@ -163,7 +171,30 @@ export function renderReview() {
   previewPdfs(review.cola.slice(review.idx));
 }
 
-async function decideReview(action) {
+/**
+ * What the document is, if it is not a record: a book, a press clipping, a
+ * photograph. Its file name then becomes its title instead of its people.
+ */
+const kindChoice = () => `
+  <div class="rev-kinds" role="group" aria-labelledby="rev-kinds-question">
+    <p id="rev-kinds-question" class="rev-kinds-question">${tr('Not a record. What is it, then?')}</p>
+    <div class="rev-kinds-list">
+      ${NON_RECORD_TYPES.map(
+        (t, i) => `<button data-rev-kind="${t}">${esc(RECORD_TYPES[t])} <kbd>${i + 1}</kbd></button>`,
+      ).join('')}
+    </div>
+    <button id="rev-kinds-cancel" class="rev-batch">${tr('Cancel')} <kbd>Esc</kbd></button>
+  </div>`;
+
+/** Opens or closes the question of what the document is. */
+function askKind(on) {
+  if (review.busy || review.choosing === on) return;
+  review.choosing = on;
+  renderReview();
+  if (on) main.querySelector('[data-rev-kind]')?.focus();
+}
+
+async function decideReview(action, kind) {
   const d = review.cola[review.idx];
   if (!d || review.busy) return;
 
@@ -183,7 +214,7 @@ async function decideReview(action) {
       const r = await fetch(path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documents: [d.id] }),
+        body: JSON.stringify({ documents: [d.id], ...(kind ? { record_type: kind } : {}) }),
       });
       if (!r.ok) return;
       review.done++;
@@ -214,13 +245,17 @@ function backReview() {
   if (review.busy) return;
   const d = review.skipped.pop();
   if (!d) return;
+  review.choosing = false;
   review.cola.splice(review.idx, 0, d);
   renderReview();
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#rev-accept')) void decideReview('accept');
-  else if (e.target.closest('#rev-dismiss')) void decideReview('dismiss');
+  const kind = e.target.closest('[data-rev-kind]');
+  if (kind) void decideReview('dismiss', kind.dataset.revKind);
+  else if (e.target.closest('#rev-kinds-cancel')) askKind(false);
+  else if (e.target.closest('#rev-accept')) void decideReview('accept');
+  else if (e.target.closest('#rev-dismiss')) askKind(true);
   else if (e.target.closest('#rev-correct')) void decideReview('correct');
   else if (e.target.closest('#rev-open')) {
     const d = review.cola[review.idx];
@@ -376,6 +411,17 @@ document.addEventListener('keydown', (e) => {
   // key would decide on a record that is not on screen.
   if (!main.querySelector('.review, .review-end')) return;
 
+  // While asking what the document is, a number answers and Esc takes the
+  // question back; nothing else decides on the record.
+  if (review.choosing) {
+    const kind = NON_RECORD_TYPES[Number(e.key) - 1];
+    if (kind) void decideReview('dismiss', kind);
+    else if (e.key === 'Escape') askKind(false);
+    else return;
+    e.preventDefault();
+    return;
+  }
+
   switch (e.key) {
     case 'Enter':
       void decideReview('accept');
@@ -386,7 +432,7 @@ document.addEventListener('keydown', (e) => {
       break;
     case 'n':
     case 'N':
-      void decideReview('dismiss');
+      askKind(true);
       break;
     case 'ArrowRight':
       void decideReview('skip');

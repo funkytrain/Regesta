@@ -949,6 +949,21 @@ main {
   padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 2px;
   color: var(--ink-faint); background: var(--bg);
 }
+/* «Not a record» asks what the document is instead. */
+.rev-kinds { display: flex; flex-direction: column; gap: .5rem; }
+.rev-kinds-question { margin: 0; font-size: .9rem; font-weight: 500; }
+.rev-kinds-list { display: flex; flex-direction: column; gap: .3rem; }
+.rev-kinds-list button {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: .6rem; padding: .4rem .8rem; font-size: .9rem;
+}
+.rev-kinds kbd {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .7rem;
+  padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--ink-faint); background: var(--bg);
+}
+.rev-kinds #rev-kinds-cancel { align-self: flex-start; }
+
 .rev-help { margin: .8rem 0 0; font-size: .75rem; color: var(--ink-faint); }
 .rev-help kbd {
   font-family: "IBM Plex Mono", monospace; font-size: .7rem;
