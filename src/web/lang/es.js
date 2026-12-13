@@ -18,7 +18,6 @@ export default {
   'What is missing': 'Qué falta',
   Duplicates: 'Duplicados',
   Folders: 'Carpetas',
-  'Record types': 'Actos',
   Tags: 'Etiquetas',
   'Collapse the browser (E)': 'Plegar el explorador (E)',
   'Collapse the browser': 'Plegar el explorador',
@@ -89,7 +88,9 @@ export default {
   /* ---------- Tipos de acto ---------- */
 
   'Record type': 'Tipo de acto',
-  'All record types': 'Todos los actos',
+  Types: 'Tipos',
+  'All types': 'Todos los tipos',
+  'Acts and records': 'Actos',
   Birth: 'Nacimiento',
   Baptism: 'Bautismo',
   Marriage: 'Matrimonio',
@@ -118,6 +119,25 @@ export default {
   'Notarial records': 'Escrituras notariales',
   Lawsuits: 'Pleitos',
   'not recognised': 'sin reconocer',
+
+  /* ---------- Lo que no es un acto ---------- */
+
+  'Other documents': 'Otros documentos',
+  Photograph: 'Fotografía',
+  Book: 'Libro',
+  'Article or magazine': 'Artículo o revista',
+  'Press clipping': 'Recorte de prensa',
+  'Research paper': 'Trabajo de investigación',
+  Letter: 'Carta',
+  'Other document': 'Otro documento',
+  Photographs: 'Fotografías',
+  Books: 'Libros',
+  'Articles and magazines': 'Artículos y revistas',
+  'Press clippings': 'Recortes de prensa',
+  'Research papers': 'Trabajos de investigación',
+  Letters: 'Cartas',
+  'Not a record. What is it, then?': 'No es un acto. ¿Qué es entonces?',
+  'Not a type of document that is not a record': 'No es un tipo de documento que no sea un acto',
 
   '16th century': 'Siglo XVI',
   '17th century': 'Siglo XVII',

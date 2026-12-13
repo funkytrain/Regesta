@@ -2,6 +2,7 @@
 
 import type { DB } from './db.js';
 import { matchKey } from '../indexer/filename-parser.js';
+import { typeSql } from './effective.js';
 
 /** Which person is linked to which document, by either of the two routes. */
 export const PERSON_DOCUMENTS = `
@@ -45,7 +46,7 @@ export function linkPerson(
 ): boolean {
   const doc = db
     .prepare(
-      `SELECT COALESCE(de.record_type, p.record_type) AS record_type,
+      `SELECT ${typeSql('de')} AS record_type,
               COALESCE(de.date, CAST(p.year AS TEXT)) AS date
        FROM document d
        LEFT JOIN suggestion p ON p.document_id = d.id

@@ -193,5 +193,25 @@ describe('the interface', () => {
         await page.unroute(/\/file\/\d+/);
       }
     });
+
+    test('«Not a record» asks what the document is instead', async () => {
+      await go('#/review');
+      const first = await onScreen();
+      await page.keyboard.press('n');
+      await page.waitForSelector('.rev-kinds');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#rev-accept');
+
+      await page.keyboard.press('n');
+      await page.keyboard.press('2');
+      await page.waitForFunction((first) =>
+        document.querySelector('.rev-file')?.textContent !== first, first);
+      const d = app.db.prepare(
+        `SELECT des.record_type, p.status FROM document d
+         JOIN suggestion p ON p.document_id = d.id
+         JOIN description des ON des.document_id = d.id WHERE d.name = ?`,
+      ).get(first) as { record_type: string; status: string };
+      assert.deepEqual({ ...d }, { record_type: 'book', status: 'rejected' });
+    });
   });
 });

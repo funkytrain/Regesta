@@ -53,8 +53,23 @@ export const RECORD_TYPES = {
   notarial: tr('Notarial record'),
   lawsuit: tr('Lawsuit'),
   other: tr('Other'),
+  photograph: tr('Photograph'),
+  book: tr('Book'),
+  article: tr('Article or magazine'),
+  press_clipping: tr('Press clipping'),
+  research: tr('Research paper'),
+  letter: tr('Letter'),
+  other_document: tr('Other document'),
   unknown: tr('Unclassified'),
 };
+
+/**
+ * What a document can be when it is not a record. Choosing one settles the
+ * review as «not a record». The server keeps the same list.
+ */
+export const NON_RECORD_TYPES = [
+  'photograph', 'book', 'article', 'press_clipping', 'research', 'letter', 'other_document',
+];
 
 export const WARNINGS = {
   no_year: tr('no year'),
