@@ -214,6 +214,20 @@ CREATE TABLE IF NOT EXISTS place_variant (
   UNIQUE (place_id, spelling)
 );
 
+-- What was decided about a place found in the name of a folder or a file:
+-- written into the description ('accepted') or turned down ('rejected'), so
+-- that it is not offered again. `batch` groups what was decided in one go,
+-- to be undone in one go.
+CREATE TABLE IF NOT EXISTS place_link (
+  document_id  INTEGER PRIMARY KEY REFERENCES document(id) ON DELETE CASCADE,
+  place        TEXT NOT NULL,
+  status       TEXT NOT NULL,              -- accepted, rejected
+  batch        TEXT,
+  decided_at   TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_place_link_batch ON place_link(batch);
+
 -- Joins a person to an entry stating what part they played. The `certainty`
 -- field exists because in genealogy many attributions are probable rather
 -- than certain, and without recording that, a hypothesis ends up read as a

@@ -401,6 +401,12 @@ ese sí se propone como persona. Un título largo
 (`PADRON DE RIQUEZA DE VALVERDE, CON NOTA DE…`) no se ofrece ni como
 lugar ni como personas, y queda para revisar a mano.
 
+Tras el año, separado por una coma, puede venir dónde está la partida:
+`BAUTISMO TOMAS VIDAL ROCA 1632, VALVERDE - SAN JUAN` propone el lugar
+*VALVERDE - SAN JUAN*. El libro y el folio que se citen (`LM 1684-1703`,
+`F. 86r`) no se toman por personas, y los años de un libro no son la fecha de la
+partida.
+
 Lo que no es un nombre se deja fuera de las personas: las notas entre
 paréntesis (`(ANTIGUA)`), los tratamientos (`D.`, `DOÑA`), las palabras que
 describen el documento (`FIRMA`, `SOBRESEIMIENTO EXPEDIENTE`) y la página
@@ -490,6 +496,38 @@ al describir. Tiene dos listas, que funcionan igual.
 
 Encima de los lugares, *nombres que pueden estar escritos de varias formas* junta
 los que suenan parecido, como `Ues` e `Ybi`. Pulsa una pareja para marcarla.
+
+### Por vincular
+
+La tercera pestaña propone un lugar para los documentos que aún no tienen
+ninguno. Lo saca del nombre de su carpeta y del de su fichero, comparándolos con
+los lugares que ya conoces: los de esta lista, los que has escrito en las fichas
+y, si [Gramps](#gramps) está conectado, los de tu árbol (salen marcados *en tu
+árbol*).
+
+Cada propuesta lleva su grado de certeza y el porqué:
+
+- **Seguro**: la carpeta o el fichero se llaman así (`Pueblos/VALVERDE`), el
+  lugar va tras una palabra como *parroquia de* o *registro civil de*, o la
+  carpeta y el fichero coinciden.
+- **Probable**: se nombra entre otras palabras, o es el tema de un título.
+- **Dudoso**: puede ser un apellido (`BAUTISMO ANA VALVERDE`), el lugar de un
+  archivo (`ARCHIVO DIOCESANO DE VALVERDE`), una provincia o comarca, o se
+  nombra más de un lugar.
+
+Las propuestas de carpeta van juntas: **Carpetas** decide de una vez todos los
+documentos de una carpeta. Lo que el fichero contradice, o lo que solo dice el
+fichero, va aparte en **Uno a uno**, con **Ver** para abrir el documento.
+
+- **Vincular** escribe el lugar en los documentos y lo añade a la lista de
+  lugares, enlazado con el árbol si viene de él.
+- **No es este lugar** deja de proponerlo para esos documentos.
+- **Vincular los N seguros** acepta de golpe todo lo seguro.
+- **Deshacer la tanda** quita lo último que vinculaste de una vez, salvo en los
+  documentos en que hayas cambiado el lugar después.
+
+Solo se escribe el lugar en documentos que no tenían ninguno: lo que ya habías
+puesto no se toca nunca. Con **Mostrar** ves solo un grado de certeza.
 
 ---
 

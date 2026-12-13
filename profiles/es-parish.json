@@ -101,6 +101,26 @@
 
   "pageWords": ["PAG.", "PAG", "PÁG.", "PÁG", "PAGINA", "PÁGINA"],
 
+  "bookWords": ["LM", "LB", "LD", "LC", "LIBRO", "LIB."],
+
+  "folioWords": ["F.", "FOL.", "FOLIO", "FS.", "FF."],
+
+  "placeMarkers": [
+    "PARROQUIA DE", "PARROQUIA", "IGLESIA DE", "IGLESIA", "REGISTRO CIVIL DE",
+    "REGISTRO CIVIL", "R.C.", "JUZGADO DE", "AYUNTAMIENTO DE", "CEMENTERIO DE",
+    "NOTARIA DE", "NOTARÍA DE", "NOT.", "PROT.", "EN"
+  ],
+
+  "archiveWords": [
+    "ARCHIVO", "ARCHIVOS", "ARCH.", "DIOCESANO", "HISTORICO", "HISTÓRICO",
+    "BIBLIOTECA", "VISITA", "VISITAS"
+  ],
+
+  "regionWords": [
+    "PROVINCIA", "COMARCA", "DIOCESIS", "DIÓCESIS", "OBISPADO", "REGION",
+    "REGIÓN", "PARTIDO JUDICIAL", "REINO"
+  ],
+
   "placeWords": [
     "OBISPADO", "DIOCESIS", "DIÓCESIS", "PARROQUIA", "PROVINCIA", "PARTIDO",
     "CUARTEL", "BARRIO", "DISTRITO", "ARRABAL", "ALDEA", "VILLA", "CIUDAD",

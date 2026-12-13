@@ -13,6 +13,7 @@ import { readSetting, writeSetting, inTransaction } from './db.js';
 import { allowedRoots, isAllowedFolder } from './folders.js';
 import { indexDocument } from './search-index.js';
 import { placeIndex, placeKey, registerPlaces } from './places.js';
+import { registerPlaceLinks } from './place-links.js';
 import { registerProvenances } from './provenances.js';
 import { registerEntries } from './entries.js';
 import { registerExport } from './export-api.js';
@@ -53,6 +54,7 @@ export interface ApiContext {
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
   registerPlaces(app, db);
+  registerPlaceLinks(app, db, ctx.gramps);
   registerProvenances(app, db);
   registerScheme(app, db);
   registerEntries(app, ctx);

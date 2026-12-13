@@ -123,6 +123,30 @@ export interface ArchiveProfile {
   /** Words that announce a page number at the end: 'CITA MOZO 1923 PAG 6'. */
   pageWords?: string[];
   /**
+   * Words that cite the register a record is in, before its number or the
+   * years it covers: 'LM' in 'MATRIMONIO … 1695, LM 1684-1703'. Those years
+   * are the book's, not the record's.
+   */
+  bookWords?: string[];
+  /** Words that cite a folio, before its number: 'F.' in '…, F. 86r'. */
+  folioWords?: string[];
+  /**
+   * Words after which a folder or a file names the place of the record:
+   * 'PARROQUIA DE', 'REGISTRO CIVIL DE', 'EN'. A known place right after one
+   * is linked with certainty.
+   */
+  placeMarkers?: string[];
+  /**
+   * Words of archives and visits to them: 'ARCHIVO', 'DIOCESANO'. A place
+   * after one is where the archive is, not what the document is about.
+   */
+  archiveWords?: string[];
+  /**
+   * Words of areas larger than a town: 'PROVINCIA', 'COMARCA'. A folder
+   * holding one names a province, though it carries the name of its capital.
+   */
+  regionWords?: string[];
+  /**
    * Words that only name places: 'OBISPADO', 'PARISH'. In a census, a text
    * before the year holding one is all place, and no person is split off it:
    * 'CENSO BELMONTE OBISPADO CASTROVIEJO 1769'.
@@ -199,6 +223,11 @@ export function validateProfile(raw: unknown, source: string): ArchiveProfile {
     'documentWords',
     'streetWords',
     'pageWords',
+    'bookWords',
+    'folioWords',
+    'placeMarkers',
+    'archiveWords',
+    'regionWords',
     'placeWords',
     'titleWords',
   ] as const) {
@@ -302,6 +331,10 @@ interface Compiled {
   streetWord: RegExp | null;
   /** A page number announced by a word, at the end ('PAG 6'). */
   pageWord: RegExp | null;
+  /** A register cited with its number or its years ('LM 1684-1703'). */
+  bookRef: RegExp | null;
+  /** A folio cited with its number ('F. 86r'). */
+  folioRef: RegExp | null;
   /** A word that only names a place, anywhere. */
   placeWord: RegExp | null;
   /** A word of a publication or a note, anywhere ('CATÁLOGO'). */
@@ -363,6 +396,8 @@ export function compiled(p: ArchiveProfile = profile()): Compiled {
   const documentWords = phrase(p.documentWords);
   const streetWords = phrase(p.streetWords);
   const pageWords = phrase(p.pageWords);
+  const bookWords = phrase(p.bookWords);
+  const folioWords = phrase(p.folioWords);
   const placeWords = phrase(p.placeWords);
   const titleWords = phrase(p.titleWords);
   const end = '(?![\\p{L}\\p{M}\\p{N}_])';
@@ -386,6 +421,12 @@ export function compiled(p: ArchiveProfile = profile()): Compiled {
     documentEnd: documentWords ? new RegExp(`(?:\\s+(?:${documentWords}))+$`, 'iu') : null,
     streetWord: streetWords ? new RegExp(`(?:^|\\s)(?:${streetWords})(?=\\s|$)`, 'iu') : null,
     pageWord: pageWords ? new RegExp(`\\s(?:${pageWords})\\s*(\\d{1,4})$`, 'iu') : null,
+    bookRef: bookWords
+      ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${bookWords})\\s*\\d{1,4}(?:\\s*[-–]\\s*\\d{1,4})?(?![\\p{N}])`, 'giu')
+      : null,
+    folioRef: folioWords
+      ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${folioWords})\\s*\\d{1,4}\\s*[rv]?(?![\\p{L}\\p{N}])`, 'giu')
+      : null,
     placeWord: placeWords ? new RegExp(`(?:^|\\s)(?:${placeWords})(?=\\s|$)`, 'iu') : null,
     titleWord: titleWords
       ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${titleWords})(?![\\p{L}\\p{M}\\p{N}])`, 'iu')
