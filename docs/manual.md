@@ -375,18 +375,27 @@ it from the names of their folder and file, compared with the places you
 already know: those on this list, those you have written in records and, if
 [Gramps](#gramps) is connected, those in your tree (marked *in your tree*).
 
+With Gramps connected it also looks at your tree. If the file names an act the
+tree has, with the same people, the same kind and the same year
+(`BAPTISM MARY BROWN 1802` and Mary Brown's baptism in 1802), it proposes the
+place where the tree says it was. That places too the certificates you keep
+all together in a folder with no place in its name.
+
 Each proposal says how sure it is, and why:
 
 - **Sure**: the folder or the file is called that (`Parishes/KINGSFORD`), the
-  place follows words such as *parish of* or *register office*, or the folder
-  and the file agree.
+  place follows words such as *parish of* or *register office*, your tree has
+  the act with its place, or two of these agree.
 - **Likely**: it is named among other words, or it is the subject of a title.
 - **Doubtful**: it may be a surname (`BAPTISM ANN KINGSFORD`), where an archive
-  is (`ARCHIVES OF KINGSFORD`), a county or a region, or more than one place
-  is named.
+  is (`ARCHIVES OF KINGSFORD`), a county or a region, your tree has several
+  people of that name baptised, married or buried in different places, or more
+  than one place is named.
 
 Proposals from a folder go together: **Folders** decides all the documents of a
-folder at once. What the file contradicts, or what only the file says, comes
+folder at once. What the tree places is grouped by folder and place: the
+baptisms of a folder of certificates that the tree puts in Kingsford are a
+single decision. What the file contradicts, or what only the file says, comes
 apart under **One by one**, with **View** to open the document.
 
 - **Link it** writes the place in the documents and adds it to the list of

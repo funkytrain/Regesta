@@ -505,19 +505,28 @@ los lugares que ya conoces: los de esta lista, los que has escrito en las fichas
 y, si [Gramps](#gramps) está conectado, los de tu árbol (salen marcados *en tu
 árbol*).
 
+Con Gramps conectado mira además tu árbol. Si el fichero nombra un acto que el
+árbol tiene, con las mismas personas, el mismo tipo y el mismo año
+(`BAUTISMO ANA GIL ROCA 1802` y el bautismo de Ana Gil Roca en 1802), propone el
+lugar en que el árbol dice que fue. Así se sitúan también los certificados que
+guardas todos juntos en una carpeta sin nombre de lugar.
+
 Cada propuesta lleva su grado de certeza y el porqué:
 
 - **Seguro**: la carpeta o el fichero se llaman así (`Pueblos/VALVERDE`), el
-  lugar va tras una palabra como *parroquia de* o *registro civil de*, o la
-  carpeta y el fichero coinciden.
+  lugar va tras una palabra como *parroquia de* o *registro civil de*, tu árbol
+  tiene el acto con su lugar, o coinciden dos de estas fuentes.
 - **Probable**: se nombra entre otras palabras, o es el tema de un título.
 - **Dudoso**: puede ser un apellido (`BAUTISMO ANA VALVERDE`), el lugar de un
-  archivo (`ARCHIVO DIOCESANO DE VALVERDE`), una provincia o comarca, o se
-  nombra más de un lugar.
+  archivo (`ARCHIVO DIOCESANO DE VALVERDE`), una provincia o comarca, en tu
+  árbol hay varias personas con ese nombre bautizadas, casadas o enterradas en
+  lugares distintos, o se nombra más de un lugar.
 
 Las propuestas de carpeta van juntas: **Carpetas** decide de una vez todos los
-documentos de una carpeta. Lo que el fichero contradice, o lo que solo dice el
-fichero, va aparte en **Uno a uno**, con **Ver** para abrir el documento.
+documentos de una carpeta. Lo que sitúa el árbol se agrupa por carpeta y lugar:
+los bautismos de una carpeta de certificados que el árbol pone en Valverde son
+una sola decisión. Lo que el fichero contradice, o lo que solo dice el fichero,
+va aparte en **Uno a uno**, con **Ver** para abrir el documento.
 
 - **Vincular** escribe el lugar en los documentos y lo añade a la lista de
   lugares, enlazado con el árbol si viene de él.

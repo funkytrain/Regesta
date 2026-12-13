@@ -28,6 +28,9 @@ const REASONS = {
   archive: tr('It may be where an archive is'),
   region: tr('It may be a province or a region'),
   several: tr('More than one place is named'),
+  event: tr('Your tree has this act, and says where it was'),
+  confirmed: tr('Your tree agrees with the folder or the file'),
+  namesakes: tr('Namesakes in your tree, in different places'),
 };
 
 const documentCount = (n) => plural(n, '{0} document', '{0} documents');
@@ -155,7 +158,7 @@ export async function showPlaceLinks(root, nav, changed) {
   const choice = (li) => {
     if (li.dataset.document) return { documents: [Number(li.dataset.document)] };
     const f = data.folders[Number(li.dataset.folderI)];
-    return { folders: [{ folder: f.folder, place: f.place }] };
+    return { folders: [{ folder: f.folder, place: f.place, via: f.via, level: f.level }] };
   };
 
   root.addEventListener('click', (e) => {
