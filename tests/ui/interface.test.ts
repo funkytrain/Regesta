@@ -133,6 +133,30 @@ describe('the interface', () => {
       await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
     });
 
+    test('finds inside a text with the operators of the search box', async () => {
+      await openDocument('carta.txt');
+      await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
+      await page.click('#viewer-find');
+      await page.fill('#df-term', 'G%SPAR O mol?na -cuantos');
+      await page.waitForFunction(() => document.querySelectorAll('#text-body mark[data-find]').length === 2);
+      assert.deepEqual(await page.locator('#text-body mark[data-find]').allTextContents(), ['Gaspar', 'Molina']);
+      await page.fill('#df-term', 'ca%a');
+      await page.waitForFunction(() => document.querySelectorAll('#text-body mark[data-find]').length === 1);
+      assert.deepEqual(await page.locator('#text-body mark[data-find]').allTextContents(), ['carta']);
+      await page.click('#viewer-close');
+    });
+
+    test('finds inside a PDF with wildcards', async () => {
+      await openDocument('libro.pdf');
+      await page.click('#viewer-find');
+      await page.fill('#df-term', 'TESTAM%O');
+      await page.waitForSelector('.pdf-mark.active');
+      assert.equal(await page.locator('.pdf-mark').count(), 1);
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      assert.match(await sheet.textContent() ?? '', /180 \/ 200/);
+      await page.click('#viewer-close');
+    });
+
     test('shows a saved web page', async () => {
       await openDocument('pagina.html');
       await page.frameLocator('#html-frame').locator('h1').waitFor();

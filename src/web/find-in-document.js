@@ -6,6 +6,12 @@
  * found again by eye. This module recovers it: it highlights every match,
  * lets you step through them and scrolls the view to the first.
  *
+ * What is typed is read as in the search box: `%` or `*` stand for any
+ * letters, `?` or `_` for one, `O`, `OR` or `|` between words marks either,
+ * and text in quotes is found as it is. A word left out (`-word`) has nothing
+ * to show inside a document, so it is passed over. Without any of these, the
+ * text is found as it is typed, spaces included.
+ *
  * There are two distinct cases. In text and Word files the content is made of
  * document nodes and matches are marked by wrapping them. In a PDF the
  * content is painted on a canvas, so PDF.js is asked for the position of each
@@ -22,6 +28,58 @@ function normalise(s) {
     .toLowerCase();
 }
 
+const LETTER = '[\\p{L}\\p{N}]';
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A word with wildcards as a pattern of whole words: 'gar%a' is not inside 'garzas'. */
+function wildcard(word) {
+  const body = [...normalise(word)]
+    .map((c) => (c === '%' || c === '*' ? `${LETTER}*` : c === '?' || c === '_' ? LETTER : /[\p{L}\p{N}]/u.test(c) ? escape(c) : ''))
+    .join('');
+  return `(?<!${LETTER})${body}(?!${LETTER})`;
+}
+
+/** Whether what was typed asks for more than finding it as it is. */
+const hasOperators = (term) => /[%*?_|"]/.test(term) || /(^|\s)-\S/.test(term) || /\s(o|or)\s/i.test(term);
+
+/**
+ * Where the text fits what was typed: [start, end) pairs over the text as
+ * normalised. Null if nothing was typed that can be found.
+ */
+export function matcher(term) {
+  const typed = normalise(term ?? '').trim();
+  if (!typed) return null;
+
+  const parts = [];
+  if (!hasOperators(term)) {
+    parts.push(escape(typed));
+  } else {
+    let leftOut = false;
+    for (const m of term.matchAll(/"([^"]*)"|\||[^\s"|]+/g)) {
+      const isPhrase = m[1] !== undefined;
+      const text = m[1] ?? m[0];
+      if (!isPhrase && (['o', 'or', '|'].includes(text.toLowerCase()) || text === 'AND')) continue;
+      if (!isPhrase && text.startsWith('-')) {
+        // '-' alone leaves out the phrase that follows.
+        leftOut = text === '-';
+        continue;
+      }
+      if (leftOut) {
+        leftOut = false;
+        continue;
+      }
+      const flat = normalise(text).trim();
+      if (!/[\p{L}\p{N}]/u.test(flat)) continue;
+      parts.push(!isPhrase && /[%*?_]/.test(text) ? wildcard(text) : escape(flat));
+    }
+  }
+  if (parts.length === 0) return null;
+
+  const pattern = new RegExp(parts.join('|'), 'gu');
+  return (flat) =>
+    [...flat.matchAll(pattern)].filter((m) => m[0].length > 0).map((m) => [m.index, m.index + m[0].length]);
+}
+
 /* ---------- Text, Word and web pages: marking over the nodes ---------- */
 
 /**
@@ -32,8 +90,8 @@ export function markInNodes(container, term) {
   clearMarks(container);
   if (!term) return [];
 
-  const needle = normalise(term);
-  if (!needle) return [];
+  const find = matcher(term);
+  if (!find) return [];
 
   // Text nodes are collected first: modifying them while walking the tree
   // would invalidate the walk.
@@ -48,30 +106,24 @@ export function markInNodes(container, term) {
   const marks = [];
   for (const node of nodes) {
     const text = node.nodeValue;
-    const flat = normalise(text);
-
-    let from = 0;
-    let found = flat.indexOf(needle, from);
-    if (found === -1) continue;
+    const found = find(normalise(text));
+    if (found.length === 0) continue;
 
     const fragment = doc.createDocumentFragment();
     let cursor = 0;
 
-    while (found !== -1) {
-      if (found > cursor) {
-        fragment.appendChild(doc.createTextNode(text.slice(cursor, found)));
+    for (const [start, end] of found) {
+      if (start > cursor) {
+        fragment.appendChild(doc.createTextNode(text.slice(cursor, start)));
       }
       const mark = doc.createElement('mark');
       mark.dataset.find = '';
       // Sliced from the original text, not the normalised one, so the accents
       // and capitals stay exactly as they are in the document.
-      mark.textContent = text.slice(found, found + needle.length);
+      mark.textContent = text.slice(start, end);
       fragment.appendChild(mark);
       marks.push(mark);
-
-      cursor = found + needle.length;
-      from = cursor;
-      found = flat.indexOf(needle, from);
+      cursor = end;
     }
 
     if (cursor < text.length) {
@@ -113,8 +165,8 @@ export function clearMarks(container) {
  * place whatever size it is shown at.
  */
 export function markOnPage(content, viewport, sheet, term) {
-  const needle = normalise(term ?? '');
-  if (!needle) return [];
+  const find = matcher(term);
+  if (!find) return [];
 
   const across = (n) => `${(n / viewport.width) * 100}%`;
   const down = (n) => `${(n / viewport.height) * 100}%`;
@@ -122,8 +174,8 @@ export function markOnPage(content, viewport, sheet, term) {
 
   for (const chunk of content.items) {
     if (!('str' in chunk) || !chunk.str) continue;
-    const flat = normalise(chunk.str);
-    if (!flat.includes(needle)) continue;
+    const found = find(normalise(chunk.str));
+    if (found.length === 0) continue;
 
     // The fragment matrix composed with the viewport one: it carries the PDF
     // coordinates over to those of the page. In it, m[4] and m[5] are the
@@ -134,20 +186,17 @@ export function markOnPage(content, viewport, sheet, term) {
     const height = Math.hypot(m[2], m[3]);
     const perCharacter = chunk.width / Math.max(1, chunk.str.length);
 
-    let pos = flat.indexOf(needle);
-    while (pos !== -1) {
+    for (const [pos, end] of found) {
       const mark = document.createElement('div');
       mark.className = 'pdf-mark';
       mark.style.left = across(left + pos * perCharacter);
       // The PDF vertical origin sits at the baseline; the one of the page at
       // the top, so the line height has to be subtracted.
       mark.style.top = down(bottom - height);
-      mark.style.width = across(needle.length * perCharacter);
+      mark.style.width = across((end - pos) * perCharacter);
       mark.style.height = down(height);
       sheet.appendChild(mark);
       marks.push(mark);
-
-      pos = flat.indexOf(needle, pos + needle.length);
     }
   }
 

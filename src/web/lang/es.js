@@ -898,6 +898,7 @@ export default {
   'More than one place is named': 'Se nombra más de un lugar',
   '{0} fits no word in your documents': '{0} no coincide con ninguna palabra de tus documentos',
   '{0} found: {1}': '{0} encontró: {1}',
+  '% any letters · ? one letter · O between two words: either': '% letras cualesquiera · ? una sola letra · O entre dos palabras: una u otra',
   'and more': 'y más',
   'Your tree has this act, and says where it was': 'Tu árbol tiene este acto y dice dónde fue',
   'Your tree agrees with the folder or the file': 'Tu árbol coincide con la carpeta o el fichero',
