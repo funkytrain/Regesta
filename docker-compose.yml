@@ -7,8 +7,8 @@
 
 services:
   regesta:
-    build: .
-    image: regesta:latest
+    # build: .
+    image: ghcr.io/funkytrain/regesta:latest
     container_name: regesta
     restart: unless-stopped
 

@@ -792,7 +792,7 @@ solo.
 
 **Los duplicados y las fichas por revisar no paran de crecer**
 Las versiones anteriores indexaban las copias de la carpeta `#snapshot` de
-Synology, un juego más con cada instantánea. Vuelve a compilar la imagen: en el
+Synology, un juego más con cada instantánea. Actualiza o vuelve a compilar la imagen: en el
 primer arranque Regesta quita esas copias y anota cuántas en el registro, y
 conserva las que lleven trabajo tuyo.
 
@@ -800,7 +800,7 @@ conserva las que lleven trabajo tuyo.
 El sistema se ha quedado sin avisos de ficheros. Regesta omite las carpetas
 `#snapshot`, `@eaDir` y `#recycle` de Synology y, si aun así se agotan, deja de
 vigilar y confía en el repaso periódico. Si sigues viéndolo, usas una
-versión anterior: vuelve a compilar la imagen (lo explica el README).
+versión anterior: actualiza o vuelve a compilar la imagen (lo explica el README).
 
 **La búsqueda no encuentra texto dentro de un PDF**
 Puede ser un escaneo sin capa de texto: una imagen dentro de un PDF. Eso
