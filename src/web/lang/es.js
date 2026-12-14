@@ -433,6 +433,12 @@ export default {
   'Not reviewed yet: the name comes from the file name, so check it against the image.':
     'Sin revisar: el nombre sale del nombre del archivo, así que compruébalo con la imagen.',
   '{0} namesakes with a nearby date': '{0} homónimos con una fecha cercana',
+  'the only one in the tree with that name, and the document gives no date to check it against':
+    'es la única persona del árbol con ese nombre, y el documento no da fecha con la que comprobarlo',
+  'the tree has them as "{0}", and the document gives no date to check it against':
+    'en el árbol figura como «{0}», y el documento no da fecha con la que comprobarlo',
+  '{0} people in the tree with that name, and the document gives no date to tell them apart':
+    '{0} personas del árbol con ese nombre, y el documento no da fecha con la que distinguirlas',
   '{0}, but the tree does not have them married to who the document says':
     '{0}, pero en el árbol no consta que se casara con quien dice el documento',
   'both spouses in the same {0} of {1}': 'los dos cónyuges en el mismo evento ({0}) de {1}',

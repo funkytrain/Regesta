@@ -50,7 +50,7 @@ after(async () => {
 function document(
   name: string,
   person: string,
-  year: number,
+  year: number | null,
   recordType: string,
   opciones: { person2?: string; status?: string } = {},
 ): number {
@@ -108,6 +108,27 @@ describe('queue de matches', () => {
     await aceptarSeguras();
     const { data } = await queue();
     assert.ok(data.results.some((r: any) => r.document === id), 'still waiting');
+  });
+
+  test('a record with no year is offered by name, as probable and apart from the bulk link', async () => {
+    const id = document('sin-ano.jpg', 'ABELARDO MARTINEZ MOLTO', null, 'baptism');
+    const { data } = await queue();
+    const row = data.results.find((r: any) => r.document === id);
+    assert.ok(row, 'the undated record is offered');
+    assert.equal(row.year, null);
+    const c = row.people[0].candidates[0];
+    assert.equal(c.gramps_id, 'I1');
+    assert.notEqual(c.certainty, 'certain');
+
+    await aceptarSeguras();
+    const after = await queue();
+    assert.ok(after.data.results.some((r: any) => r.document === id), 'still waiting');
+  });
+
+  test('a record with no year and of a type with no events is not offered', async () => {
+    const id = document('sin-ano-censo.jpg', 'ABELARDO MARTINEZ MOLTO', null, 'census');
+    const { data } = await queue();
+    assert.equal(data.results.some((r: any) => r.document === id), false);
   });
 
   test('a rejected reading never enters the queue', async () => {

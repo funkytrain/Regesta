@@ -21,7 +21,8 @@ interface MatchRow {
   extension: string | null;
   unit_title: string | null;
   record_type: string | null;
-  year: number;
+  /** None when the document gives no date: then only the name is crossed. */
+  year: number | null;
   /** The year read from the file name, which is what the queue is sorted by. */
   read_year: number | null;
   role: string;
@@ -125,7 +126,7 @@ function matchPending(
       described.length > 0 || f.people !== null
         ? described
         : [f.name_1, f.name_2].filter((n): n is string => !!n);
-    if (!f.year || names.length === 0) continue;
+    if (names.length === 0) continue;
 
     // Only a marriage with two names is a couple, where both leading to the
     // same event is what firms the match up. Anyone else named together
@@ -134,14 +135,17 @@ function matchPending(
     let event: string | null = null;
     if (names.length === 2 && f.record_type === 'marriage') {
       const [n1, n2] = names as [string, string];
-      const r = idx.forCouple(n1, n2, f.year, f.record_type);
+      const r = idx.forCouple(n1, n2, f.year || null, f.record_type);
       blocks = [
         { name: n1, candidates: r.first },
         { name: n2, candidates: r.second },
       ];
       event = r.event;
     } else {
-      blocks = names.map((n) => ({ name: n, candidates: idx.for(n, f.year!, f.record_type) }));
+      blocks = names.map((n) => ({
+        name: n,
+        candidates: f.year ? idx.for(n, f.year, f.record_type) : idx.forUndated(n, f.record_type),
+      }));
     }
     if (blocks.every((b) => b.candidates.length === 0)) continue;
 
