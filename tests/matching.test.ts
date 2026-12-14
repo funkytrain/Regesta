@@ -15,8 +15,11 @@ import type { GrampsReader } from '../src/server/gramps.ts';
 
 type Event = ReturnType<GrampsReader['eventsWithPerson']>[number];
 
-/** Fake tree: all it needs to do is enumerate events. */
-function tree(events: Array<Partial<Event>>): GrampsReader {
+/** Fake tree: all it needs to do is enumerate events, and whoever has none. */
+function tree(
+  events: Array<Partial<Event>>,
+  people: Array<{ gramps_id: string; name: string }> = [],
+): GrampsReader {
   const complete = events.map((e) => ({
     event_id: 'E0',
     type: 'Bautismo',
@@ -29,7 +32,7 @@ function tree(events: Array<Partial<Event>>): GrampsReader {
     citations: 0,
     ...e,
   })) as Event[];
-  return { eventsWithPerson: () => complete } as unknown as GrampsReader;
+  return { eventsWithPerson: () => complete, people: () => people } as unknown as GrampsReader;
 }
 
 describe('matching - a single candidate', () => {
@@ -133,6 +136,44 @@ describe('matching - the record type narrows it', () => {
 
   test('with no record type both are offered, undecided', () => {
     assert.equal(i.for('PEDRO GIL', 1800, null).length, 2);
+  });
+});
+
+describe('matching - what cannot be told for certain', () => {
+  const burial = { person_id: 'I1', person: 'Juan Perez Gil', year: 1780, event_id: 'E1', type_code: 13, type: 'Death' };
+  const baptism = { ...burial, event_id: 'E2', type_code: 15, type: 'Baptism' };
+
+  test('a baptism is not certain because a namesake died that year', () => {
+    const [c] = new MatchIndex(tree([burial])).for('JUAN PEREZ GIL', 1780, 'baptism');
+    assert.equal(c?.certainty, 'probable', 'offered, but for a person to confirm');
+    assert.match(c!.reason, /death/);
+  });
+
+  test('nor is a record whose type says nothing about the event', () => {
+    for (const type of ['notarial', 'unknown', null]) {
+      const [c] = new MatchIndex(tree([burial])).for('JUAN PEREZ GIL', 1780, type);
+      assert.equal(c?.certainty, 'probable', String(type));
+    }
+  });
+
+  test('a namesake the tree gives no dates for cannot be ruled out', () => {
+    const asEvent = { person_id: 'I2', person: 'Juan Perez Gil', year: null };
+    const withoutEvents = { gramps_id: 'I3', name: 'Juan Perez Gil' };
+    for (const i of [
+      new MatchIndex(tree([baptism, asEvent])),
+      new MatchIndex(tree([baptism], [withoutEvents])),
+    ]) {
+      const [c] = i.for('JUAN PEREZ GIL', 1780, 'baptism');
+      assert.equal(c?.certainty, 'probable');
+      assert.match(c!.reason, /no dates/);
+    }
+  });
+
+  test('nobody is taken for their own namesake', () => {
+    const i = new MatchIndex(
+      tree([baptism, { ...baptism, year: null, event_id: 'E3' }], [{ gramps_id: 'I1', name: 'Juan Perez Gil' }]),
+    );
+    assert.equal(i.for('JUAN PEREZ GIL', 1780, 'baptism')[0]?.certainty, 'certain');
   });
 });
 

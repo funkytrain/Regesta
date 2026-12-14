@@ -46,36 +46,119 @@ export interface GrampsEvent {
 /**
  * Gramps event types, by their numeric code.
  *
- * The values are those of `gramps.gen.lib.eventtype`. They were verified
- * against a real tree: 12 is Birth and 15 is Baptism, not what the alphabetic
- * order of the interface would suggest.
+ * Copied from `gramps/gen/lib/eventtype.py` in the Gramps source, which is
+ * the only authority: the numbers follow no visible order, and guessing them
+ * turned divorces into marriages. 0 is a type of the user's own, whose name
+ * comes with the event.
  */
+export const EVENT = {
+  MARRIAGE: 1,
+  MARRIAGE_SETTLEMENT: 2,
+  MARRIAGE_LICENCE: 3,
+  MARRIAGE_CONTRACT: 4,
+  MARRIAGE_BANNS: 5,
+  ENGAGEMENT: 6,
+  DIVORCE: 7,
+  DIVORCE_FILING: 8,
+  ANNULMENT: 9,
+  ALTERNATE_MARRIAGE: 10,
+  ADOPTED: 11,
+  BIRTH: 12,
+  DEATH: 13,
+  ADULT_CHRISTENING: 14,
+  BAPTISM: 15,
+  BAR_MITZVAH: 16,
+  BAS_MITZVAH: 17,
+  BLESSING: 18,
+  BURIAL: 19,
+  CAUSE_OF_DEATH: 20,
+  CENSUS: 21,
+  CHRISTENING: 22,
+  CONFIRMATION: 23,
+  CREMATION: 24,
+  DEGREE: 25,
+  EDUCATION: 26,
+  ELECTED: 27,
+  EMIGRATION: 28,
+  FIRST_COMMUNION: 29,
+  IMMIGRATION: 30,
+  GRADUATION: 31,
+  MEDICAL_INFORMATION: 32,
+  MILITARY_SERVICE: 33,
+  NATURALIZATION: 34,
+  NOBILITY_TITLE: 35,
+  NUMBER_OF_MARRIAGES: 36,
+  OCCUPATION: 37,
+  ORDINATION: 38,
+  PROBATE: 39,
+  PROPERTY: 40,
+  RELIGION: 41,
+  RESIDENCE: 42,
+  RETIREMENT: 43,
+  WILL: 44,
+  STILLBIRTH: 45,
+} as const;
+
 const EVENT_TYPES: Record<number, string> = {
-  '-1': 'Custom', 0: 'Unknown',
-  1: 'Marriage', 2: 'Marriage Banns', 3: 'Marriage Contract',
-  4: 'Marriage License', 5: 'Marriage Settlement', 6: 'Civil Union',
-  7: 'Religious Marriage', 8: 'Divorce', 9: 'Divorce Filing',
-  10: 'Annulment', 11: 'Alternate Marriage',
-  12: 'Birth', 13: 'Death', 14: 'Adopted',
-  15: 'Baptism', 16: 'Adult Christening', 17: 'Bar Mitzvah',
-  18: 'Bas Mitzvah', 19: 'Burial', 20: 'Cause Of Death',
-  21: 'Census', 22: 'Christening', 23: 'Confirmation',
-  24: 'Adult Christening', 25: 'Cremation', 26: 'Degree',
-  27: 'Education', 28: 'Elected', 29: 'Emigration',
-  30: 'First Communion', 31: 'Immigration', 32: 'Graduation',
-  33: 'Retirement', 34: 'Naturalization', 35: 'Nobility Title',
-  36: 'Number of Marriages', 37: 'Occupation', 38: 'Ordination',
-  39: 'Probate', 40: 'Property', 41: 'Religion',
-  42: 'Residence', 43: 'Will', 44: 'Blessing',
-  45: 'Burial', 46: 'Physical Description', 47: 'Military Service',
-  48: 'Inheritance',
+  '-1': 'Unknown',
+  [EVENT.MARRIAGE]: 'Marriage',
+  [EVENT.MARRIAGE_SETTLEMENT]: 'Marriage Settlement',
+  [EVENT.MARRIAGE_LICENCE]: 'Marriage License',
+  [EVENT.MARRIAGE_CONTRACT]: 'Marriage Contract',
+  [EVENT.MARRIAGE_BANNS]: 'Marriage Banns',
+  [EVENT.ENGAGEMENT]: 'Engagement',
+  [EVENT.DIVORCE]: 'Divorce',
+  [EVENT.DIVORCE_FILING]: 'Divorce Filing',
+  [EVENT.ANNULMENT]: 'Annulment',
+  [EVENT.ALTERNATE_MARRIAGE]: 'Alternate Marriage',
+  [EVENT.ADOPTED]: 'Adopted',
+  [EVENT.BIRTH]: 'Birth',
+  [EVENT.DEATH]: 'Death',
+  [EVENT.ADULT_CHRISTENING]: 'Adult Christening',
+  [EVENT.BAPTISM]: 'Baptism',
+  [EVENT.BAR_MITZVAH]: 'Bar Mitzvah',
+  [EVENT.BAS_MITZVAH]: 'Bas Mitzvah',
+  [EVENT.BLESSING]: 'Blessing',
+  [EVENT.BURIAL]: 'Burial',
+  [EVENT.CAUSE_OF_DEATH]: 'Cause Of Death',
+  [EVENT.CENSUS]: 'Census',
+  [EVENT.CHRISTENING]: 'Christening',
+  [EVENT.CONFIRMATION]: 'Confirmation',
+  [EVENT.CREMATION]: 'Cremation',
+  [EVENT.DEGREE]: 'Degree',
+  [EVENT.EDUCATION]: 'Education',
+  [EVENT.ELECTED]: 'Elected',
+  [EVENT.EMIGRATION]: 'Emigration',
+  [EVENT.FIRST_COMMUNION]: 'First Communion',
+  [EVENT.IMMIGRATION]: 'Immigration',
+  [EVENT.GRADUATION]: 'Graduation',
+  [EVENT.MEDICAL_INFORMATION]: 'Medical Information',
+  [EVENT.MILITARY_SERVICE]: 'Military Service',
+  [EVENT.NATURALIZATION]: 'Naturalization',
+  [EVENT.NOBILITY_TITLE]: 'Nobility Title',
+  [EVENT.NUMBER_OF_MARRIAGES]: 'Number of Marriages',
+  [EVENT.OCCUPATION]: 'Occupation',
+  [EVENT.ORDINATION]: 'Ordination',
+  [EVENT.PROBATE]: 'Probate',
+  [EVENT.PROPERTY]: 'Property',
+  [EVENT.RELIGION]: 'Religion',
+  [EVENT.RESIDENCE]: 'Residence',
+  [EVENT.RETIREMENT]: 'Retirement',
+  [EVENT.WILL]: 'Will',
+  [EVENT.STILLBIRTH]: 'Stillbirth',
 };
 
-/** Roles of a participant in an event. */
+/**
+ * Roles of a participant in an event, from `gramps/gen/lib/eventroletype.py`.
+ * As above, 0 is one of the user's own.
+ */
 const ROLES: Record<number, string> = {
-  1: 'Primary', 2: 'Bride/Groom', 3: 'Witness', 4: 'Family',
-  5: 'Groom', 6: 'Bride', 7: 'Godfather', 8: 'Godmother',
-  9: 'Celebrant', 10: 'Informant', 11: 'Clerk',
+  '-1': 'Unknown',
+  1: 'Primary', 2: 'Clergy', 3: 'Celebrant', 4: 'Aide',
+  5: 'Bride', 6: 'Groom', 7: 'Witness', 8: 'Family',
+  9: 'Informant', 10: 'Godparent', 11: 'Father', 12: 'Mother',
+  13: 'Parent', 14: 'Child', 15: 'Multiple birth', 16: 'Friend',
+  17: 'Neighbor', 18: 'Officiator',
 };
 
 /**
@@ -118,6 +201,13 @@ function readBlob(value: unknown): unknown {
   }
 }
 
+interface Links {
+  /** Handles of the events of each person, by the handle of the person. */
+  events: Map<string, Set<string>>;
+  /** Who appears in each event and in what role, by the handle of the event. */
+  participants: Map<string, GrampsEvent['participants']>;
+}
+
 export class GrampsReader {
   private db: DatabaseSync | null = null;
   /** Columns present in each table, so the reader adapts to the version. */
@@ -127,6 +217,9 @@ export class GrampsReader {
    * its content only changes when the copy is refreshed, so it is cached.
    */
   private eventCache: ReturnType<GrampsReader['computeEventsWithPerson']> | null = null;
+
+  /** Who takes part in what. Cached for the same reason. */
+  private links: Links | null = null;
 
   constructor(private readonly copyPath: string) {}
 
@@ -152,6 +245,7 @@ export class GrampsReader {
       // The copy may be a different one: anything computed over the
       // previous copy no longer holds.
       this.eventCache = null;
+      this.links = null;
       return true;
     } catch {
       this.db = null;
@@ -350,33 +444,132 @@ export class GrampsReader {
   }
 
   /**
+   * Everyone in the tree by name, including those with nothing dated: they
+   * appear in no event, yet they are namesakes like any other.
+   */
+  people(): Array<{ gramps_id: string; name: string }> {
+    if (!this.open() || !this.cols('person').has('given_name')) return [];
+    try {
+      const rows = this.db!.prepare('SELECT gramps_id, given_name, surname FROM person').all() as Array<{
+        gramps_id: string;
+        given_name: string | null;
+        surname: string | null;
+      }>;
+      return rows.map((p) => ({
+        gramps_id: p.gramps_id,
+        name: [p.given_name, p.surname].filter(Boolean).join(' '),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The places of the tree, with the other names each is known by. They are
+   * what the names of folders and files are compared with, to link a
+   * document to the place it is about.
+   */
+  places(): Array<{ gramps_id: string; name: string; also: string[] }> {
+    if (!this.open() || !this.hasTable('place')) return [];
+    try {
+      const rows = this.db!.prepare('SELECT gramps_id, json_data FROM place').all() as Array<{
+        gramps_id: string;
+        json_data: unknown;
+      }>;
+      return rows.flatMap((r) => {
+        const o = readBlob(r.json_data) as {
+          title?: string;
+          name?: { value?: string };
+          alt_names?: Array<{ value?: string }>;
+        } | null;
+        const name = o?.name?.value || o?.title;
+        if (!name) return [];
+        const also = (o?.alt_names ?? []).map((a) => a.value ?? '').filter((a) => a && a !== name);
+        return [{ gramps_id: r.gramps_id, name, also }];
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Events of a person, with their participants, notes and citations.
    *
    * This is what is shown beside the document: if this record is a given
    * person's baptism, see what Gramps says about that baptism and who else
-   * appears in it.
+   * appears in it. The undated ones go last.
    */
   eventsOfPerson(handle: string): GrampsEvent[] {
     if (!this.open() || !this.hasTable('event')) return [];
 
-    try {
-      // The person-event relation lives in the person blob.
-      const p = this.db!.prepare('SELECT json_data FROM person WHERE handle = ?').get(handle) as
-        | { json_data: unknown }
-        | undefined;
-      const obj = readBlob(p?.json_data) as { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
-      const refs = obj?.event_ref_list ?? [];
+    const events = [...(this.linksOf().events.get(handle) ?? [])]
+      .slice(0, 60)
+      .map((h) => this.event(h))
+      .filter((e): e is GrampsEvent => e !== null);
+    const order = (e: GrampsEvent): string => (/^\d{4}/.test(e.date ?? '') ? e.date! : '9999');
+    return events.sort((x, y) => (order(x) < order(y) ? -1 : order(x) > order(y) ? 1 : 0));
+  }
 
-      const events: GrampsEvent[] = [];
-      for (const ref of refs.slice(0, 40)) {
-        if (!ref?.ref) continue;
-        const e = this.event(ref.ref);
-        if (e) events.push(e);
+  private linksOf(): Links {
+    this.links ??= this.computeLinks();
+    return this.links;
+  }
+
+  /**
+   * Who takes part in what, in both directions. The tree has no table for it:
+   * each person lists their own events, and each family those of the couple --
+   * marriages above all, which no person mentions.
+   */
+  private computeLinks(): Links {
+    const links: Links = { events: new Map(), participants: new Map() };
+    const names = new Map<string, { gramps_id: string; name: string }>();
+
+    const add = (person: string, event: string, role: string): void => {
+      const who = names.get(person);
+      if (!who) return;
+      const theirs = links.events.get(person) ?? new Set();
+      links.events.set(person, theirs);
+      if (theirs.has(event)) return;
+      theirs.add(event);
+      const people = links.participants.get(event) ?? [];
+      links.participants.set(event, people);
+      people.push({ ...who, role });
+    };
+
+    try {
+      type Refs = { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
+
+      const rows = this.db!.prepare(
+        `SELECT handle, gramps_id, json_data${this.cols('person').has('given_name') ? ', given_name, surname' : ''}
+         FROM person`,
+      ).all() as Array<{
+        handle: string; gramps_id: string; json_data: unknown; given_name?: string; surname?: string;
+      }>;
+      for (const f of rows) {
+        names.set(f.handle, {
+          gramps_id: f.gramps_id,
+          name: [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id,
+        });
+        for (const r of (readBlob(f.json_data) as Refs)?.event_ref_list ?? []) {
+          if (r?.ref) add(f.handle, r.ref, roleName(r.role));
+        }
       }
-      return events;
+
+      if (!this.hasTable('family')) return links;
+      for (const f of this.db!.prepare('SELECT json_data FROM family').all() as Array<{ json_data: unknown }>) {
+        const o = readBlob(f.json_data) as
+          | (Refs & { father_handle?: string | null; mother_handle?: string | null })
+          | null;
+        for (const r of o?.event_ref_list ?? []) {
+          for (const spouse of [o?.father_handle, o?.mother_handle]) {
+            if (r?.ref && spouse) add(spouse, r.ref, 'Spouse');
+          }
+        }
+      }
     } catch {
-      return [];
+      /* whatever could be read is used */
     }
+    return links;
   }
 
   /** An event with all its context. */
@@ -402,47 +595,12 @@ export class GrampsReader {
         // The `place` column is more direct than digging through the blob.
         place: this.placeName((f.place ?? o?.place) as string | undefined),
         description: (o?.description as string) || null,
-        participants: this.participants(handle),
+        participants: (this.linksOf().participants.get(handle) ?? []).slice(0, 25),
         notes: this.notesOf(o?.note_list as string[] | undefined),
         citations: this.citationsOf(o?.citation_list as string[] | undefined),
       };
     } catch {
       return null;
-    }
-  }
-
-  /** Who appears in an event and in what role. */
-  private participants(eventHandle: string): Array<{ gramps_id: string; name: string; role: string }> {
-    if (!this.hasTable('person')) return [];
-
-    try {
-      // There is no join table: one has to look at which people reference
-      // the event. The walk is capped so large trees are not penalised.
-      const rows = this.db!.prepare(
-        `SELECT p.gramps_id, p.json_data${this.cols('person').has('given_name') ? ', p.given_name, p.surname' : ''}
-         FROM person p WHERE p.json_data LIKE ? LIMIT 25`,
-      ).all(`%${eventHandle}%`) as Array<{
-        gramps_id: string;
-        json_data: unknown;
-        given_name?: string;
-        surname?: string;
-      }>;
-
-      const out: Array<{ gramps_id: string; name: string; role: string }> = [];
-      for (const f of rows) {
-        const o = readBlob(f.json_data) as { event_ref_list?: Array<{ ref?: string; role?: unknown }> } | null;
-        const ref = o?.event_ref_list?.find((r) => r?.ref === eventHandle);
-        if (!ref) continue;
-
-        out.push({
-          gramps_id: f.gramps_id,
-          name: [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id,
-          role: roleName(ref.role),
-        });
-      }
-      return out;
-    } catch {
-      return [];
     }
   }
 
@@ -535,6 +693,8 @@ export class GrampsReader {
     date: string | null;
     year: number | null;
     place: string | null;
+    /** The place's Gramps ID, to know it is the tree's own. */
+    place_id: string | null;
     person_id: string;
     person: string;
     citations: number;
@@ -546,8 +706,19 @@ export class GrampsReader {
       // few, and querying them one by one would be far slower.
       const events = new Map<
         string,
-        { gramps_id: string; type: string; code: number; date: string | null; place: string | null; citations: number }
+        {
+          gramps_id: string; type: string; code: number; date: string | null;
+          place: string | null; place_id: string | null; citations: number;
+        }
       >();
+
+      const placeIds = new Map<string, string>();
+      if (this.hasTable('place')) {
+        for (const p of this.db!.prepare('SELECT handle, gramps_id FROM place').all() as Array<{
+          handle: string;
+          gramps_id: string;
+        }>) placeIds.set(p.handle, p.gramps_id);
+      }
 
       const eventCols = this.cols('event');
       for (const f of this.db!.prepare(
@@ -562,6 +733,7 @@ export class GrampsReader {
           code: rawType?.value ?? -1,
           date: dateText(o?.date),
           place: this.placeName((f.place ?? o?.place) as string | undefined),
+          place_id: placeIds.get((f.place ?? o?.place) as string) ?? null,
           citations: (o?.citation_list as string[] | undefined)?.length ?? 0,
         });
       }
@@ -574,6 +746,7 @@ export class GrampsReader {
         date: string | null;
         year: number | null;
         place: string | null;
+        place_id: string | null;
         person_id: string;
         person: string;
         citations: number;
@@ -607,6 +780,7 @@ export class GrampsReader {
             date: e.date,
             year: e.date ? Number(e.date.slice(0, 4)) || null : null,
             place: e.place,
+            place_id: e.place_id,
             person_id: f.gramps_id,
             person: fullName,
             citations: e.citations,
@@ -645,6 +819,7 @@ export class GrampsReader {
                 date: e.date,
                 year: e.date ? Number(e.date.slice(0, 4)) || null : null,
                 place: e.place,
+                place_id: e.place_id,
                 person_id: c.gramps_id,
                 person: c.name,
                 citations: e.citations,
@@ -666,11 +841,11 @@ export class GrampsReader {
 function typeName(tipo: unknown): string {
   if (Array.isArray(tipo)) {
     const [code, text] = tipo as [number, string];
-    return EVENT_TYPES[code] ?? text ?? 'Event';
+    return EVENT_TYPES[code] || text || 'Event';
   }
   if (typeof tipo === 'object' && tipo !== null) {
     const o = tipo as { value?: number; string?: string };
-    return EVENT_TYPES[o.value ?? -1] ?? o.string ?? 'Event';
+    return EVENT_TYPES[o.value ?? -1] || o.string || 'Event';
   }
   return 'Event';
 }
@@ -678,11 +853,11 @@ function typeName(tipo: unknown): string {
 function roleName(role: unknown): string {
   if (Array.isArray(role)) {
     const [code, text] = role as [number, string];
-    return ROLES[code] ?? text ?? 'Participant';
+    return ROLES[code] || text || 'Participant';
   }
   if (typeof role === 'object' && role !== null) {
     const o = role as { value?: number; string?: string };
-    return ROLES[o.value ?? -1] ?? o.string ?? 'Participant';
+    return ROLES[o.value ?? -1] || o.string || 'Participant';
   }
   return 'Participant';
 }

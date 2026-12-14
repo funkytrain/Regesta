@@ -6,21 +6,43 @@
  */
 
 import { binarizeImage } from './threshold.js';
+import { markInNodes, clearMarks } from './find-in-document.js';
+import { PdfViewer, loadPdfJs, pdfSource } from './pdf-viewer.js';
+import { parseDate, formatDate, guessOrder, DATE_ORDERS } from './dates.js';
+import { saveLater, saveNow } from './autosave.js';
+import { hasFocus, holdFocus, releaseFocus, repaint } from './keyboard.js';
+import { esc, fetchJson, noteSaving, wrong } from './common.js';
 import {
-  markInNodes,
-  clearMarks,
-  markOnPage,
-  pagesWithTerm,
-} from './find-in-document.js';
+  fileSize,
+  isDoubtfulYear,
+  keyIsTaken,
+  main,
+  readableYear,
+  readPreference,
+  NON_RECORD_TYPES,
+  RECORD_TYPES,
+  state,
+  viewer,
+  WARNINGS,
+  writePreference,
+} from './state.js';
+import { showClassification, unitOptions } from './scheme.js';
+import { nextReview, renderReview, review, showReview } from './review.js';
+import { showPeople } from './people.js';
+import { showGaps } from './gaps.js';
+import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
+import { showPlaces } from './places.js';
 import {
   renderFolders,
   renderRecordTypes,
+  renderPlaces,
+  renderPeople,
   renderTags,
+  setFaceted,
   toggleBranch,
+  centuryName,
 } from './browser.js';
 
-const main = document.getElementById('main');
-const viewer = document.getElementById('viewer');
 const visorImg = document.getElementById('viewer-img');
 const visorTitulo = document.getElementById('viewer-title');
 const visorFicha = document.getElementById('viewer-record');
@@ -29,36 +51,9 @@ const visorZoom = document.getElementById('viewer-zoom');
 /** How many documents are requested per page. 0 means all of them. */
 const PER_PAGE_OPTIONS = [30, 60, 120, 240, 0];
 
-function readPreference(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : Number(v);
-  } catch {
-    // In a private window storage can fail; that is no reason for the
-    // application to stop working.
-    return fallback;
-  }
-}
-
-function writePreference(key, value) {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    /* with no storage, the preference only lasts this session */
-  }
-}
-
-const state = {
-  section: 'home',
-  query: '',
-  page: 1,
-  perPage: readPreference('regesta.perPage', 60),
-  results: [],
-  indiceAbierto: -1,
-  zoom: 1,
-  // Offset of the image within the canvas, in screen pixels.
-  desplazado: { x: 0, y: 0 },
-};
+/** Documents ticked in the grid, for batch editing. Survives changing page. */
+const selection = new Set();
+let lastSelectedIndex = -1;
 
 /**
  * Reading adjustments. They are applied over the image on screen through
@@ -82,82 +77,10 @@ const DEFAULT_ADJUSTMENTS = {
 };
 let adjustments = { ...DEFAULT_ADJUSTMENTS };
 
-const RECORD_TYPES = {
-  birth: 'Birth',
-  baptism: 'Baptism',
-  marriage: 'Marriage',
-  burial: 'Burial',
-  marriage_licence: 'Marriage licence',
-  confirmation: 'Confirmation',
-  nuptial_blessing: 'Nuptial blessing',
-  index: 'Index',
-  record: 'Record',
-  census: 'Census or roll',
-  notarial: 'Notarial record',
-  lawsuit: 'Lawsuit',
-  other: 'Other',
-  unknown: 'Unclassified',
-};
-
-const WARNINGS = {
-  no_year: 'no year',
-  year_out_of_range: 'impossible year',
-  unrecognised_type: 'record type not recognised',
-  no_name: 'no name',
-  typo_in_type: 'typo in the record type',
-  flagged_by_user: 'flagged by you',
-};
-
-async function fetchJson(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${r.status} fetching ${url}`);
-  return r.json();
-}
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  );
-}
-
-function formatNumber(n) {
-  return new Intl.NumberFormat().format(n ?? 0);
-}
-
-/**
- * A year read from the file name is only presented as a date if it can be
- * one. Archives hold page numbers and bundle reference codes that the reader
- * picks up as years; showing those under "Year" would pass them off as good
- * data.
- */
-function isDoubtfulYear(year) {
-  return year !== null && year !== undefined && (year < 1400 || year > new Date().getFullYear());
-}
-
-function readableYear(year) {
-  if (year === null || year === undefined) return '—';
-  if (isDoubtfulYear(year)) {
-    return `<span class="doubtful-value">${year}</span> <span class="tag">not a date</span>`;
-  }
-  return String(year);
-}
-
-function fileSize(bytes) {
-  if (!bytes) return '';
-  const u = ['B', 'kB', 'MB', 'GB'];
-  let i = 0;
-  let v = bytes;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
-}
-
 /* ---------- Pantallas ---------- */
 
 async function showHome() {
-  main.innerHTML = '<p class="loading">Loading…</p>';
+  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
   const r = await fetchJson('/api/summary');
 
   const tipos = r.byType
@@ -172,12 +95,12 @@ async function showHome() {
     .join('');
 
   const formatNames = {
-    image: 'Images',
+    image: tr('Images'),
     pdf: 'PDF',
-    text: 'Text',
-    html: 'Web pages',
-    document: 'Word',
-    otro: 'Other',
+    text: tr('Text'),
+    html: tr('Web pages'),
+    document: tr('Word'),
+    other: tr('Other'),
   };
   const formatos = (r.byFormat ?? [])
     .filter((f) => f.format !== 'other' || f.n > 0)
@@ -191,38 +114,38 @@ async function showHome() {
     .join('');
 
   main.innerHTML = `
-    <h1>Your archive</h1>
+    <h1>${tr('Your archive')}</h1>
     <div id="folder-panel"></div>
     <div id="watching"></div>
     <div id="gramps-state"></div>
     <div class="figures">
       <div class="figure">
         <div class="n">${formatNumber(r.documents)}</div>
-        <div class="et">Documents</div>
+        <div class="et">${tr('Documents')}</div>
       </div>
       <div class="figure">
         <div class="n">${r.range?.first_year ?? '—'}–${r.range?.last_year ?? '—'}</div>
-        <div class="et">Years covered</div>
+        <div class="et">${tr('Years covered')}</div>
       </div>
       <button class="figure ${r.toReview ? 'warns' : ''}" data-go="review">
         <div class="n">${formatNumber(r.toReview)}</div>
-        <div class="et">Records to review</div>
+        <div class="et">${tr('Records to review')}</div>
       </button>
       <button class="figure ${r.duplicates ? 'warns' : ''}" data-go="duplicates">
         <div class="n">${formatNumber(r.duplicates)}</div>
-        <div class="et">Duplicate groups</div>
+        <div class="et">${tr('Duplicate groups')}</div>
       </button>
     </div>
 
-    <h2>By record type</h2>
+    <h2>${tr('By record type')}</h2>
     <div class="figures">${tipos}</div>
 
-    <h2>By format</h2>
+    <h2>${tr('By format')}</h2>
     <div class="figures">${formatos}</div>
 
     <div id="export-panel"></div>
 
-    <h2>Latest documents</h2>
+    <h2>${tr('Latest documents')}</h2>
     <div class="grid" id="latest"></div>
   `;
 
@@ -261,8 +184,8 @@ async function renderWatching() {
   if (!v.available) {
     slot.innerHTML = `
       <p class="watching apagada">
-        Folder watching is not active: new documents will
-        be indexed by running <code>npm run index</code>.
+        ${tr(`Folder watching is not active: new documents will
+        be indexed by running <code>npm run index</code>.`)}
       </p>`;
     return;
   }
@@ -270,32 +193,49 @@ async function renderWatching() {
   const since = (iso) => {
     if (!iso) return null;
     const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-    if (min < 1) return 'just now';
-    if (min < 60) return `${min} min ago`;
+    if (min < 1) return tr('just now');
+    if (min < 60) return tr('{0} min ago', min);
     const h = Math.round(min / 60);
-    return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+    return h < 24 ? tr('{0} h ago', h) : tr('{0} d ago', Math.round(h / 24));
   };
 
   const detail = v.sweeping
-    ? 'sweeping the folders…'
+    ? tr('sweeping the folders…')
     : v.pending > 0
-      ? `${v.pending} new file${v.pending === 1 ? '' : 's'} queued`
+      ? plural(v.pending, '{0} new file queued', '{0} new files queued')
       : v.lastChange
-        ? `last change ${since(v.lastChange)}`
-        : 'no changes since start-up';
+        ? tr('last change {0}', since(v.lastChange))
+        : tr('no changes since start-up');
+
+  // Until it is done, searching inside the documents does not find everything.
+  const text = v.text?.reading
+    ? plural(
+        v.text.pending,
+        'Reading the text of {0} document so that it can be searched…',
+        'Reading the text of {0} documents so that it can be searched…',
+      )
+    : v.text?.unreadable
+      ? plural(
+          v.text.unreadable,
+          'The text of {0} document could not be read: a damaged file, or locked with a password.',
+          'The text of {0} documents could not be read: damaged files, or locked with a password.',
+        )
+      : '';
 
   slot.innerHTML = `
     <p class="watching ${v.sweeping ? 'working' : ''}">
       <span class="dot"></span>
-      Watching the folder - ${esc(detail)}
-      <button id="btn-sweep" ${v.sweeping ? 'disabled' : ''}>Check for new documents</button>
-    </p>`;
+      ${tr('Watching the folder - {0}', esc(detail))}
+      <button id="btn-sweep" ${v.sweeping ? 'disabled' : ''}>${tr('Check for new documents')}</button>
+    </p>
+    ${text ? `<p class="gramps-pista">${text}</p>` : ''}`;
 }
 
 /* ---------- Side browser ---------- */
 
 const brBody = document.getElementById('br-body');
 let arbolActivo = readTextPreference('regesta.tree', 'folders');
+if (!document.querySelector(`.br-tabs [data-tree="${CSS.escape(arbolActivo)}"]`)) arbolActivo = 'folders';
 
 function readTextPreference(key, fallback) {
   try {
@@ -305,42 +245,122 @@ function readTextPreference(key, fallback) {
   }
 }
 
-/** Which branch of the browser is selected, so it can be highlighted. */
-function currentSelection() {
-  if (state.unit) return { type: 'unit', id: Number(state.unit) };
-  if (state.tag) return { type: 'tag', id: Number(state.tag) };
-  if (state.type) return { type: 'record', id: state.type, century: state.century ?? null };
-  return null;
+/** The tags being filtered by. The state and the address hold them as '3,5'. */
+function selectedTags() {
+  return state.tag ? String(state.tag).split(',') : [];
 }
 
-async function renderBrowser() {
-  for (const b of document.querySelectorAll('.br-tabs button')) {
-    b.classList.toggle('active', b.dataset.tree === arbolActivo);
+/** Which branch of the tree on view is selected, so it can be highlighted. */
+function currentSelection() {
+  if (arbolActivo === 'folders') return state.unit && { type: 'unit', id: Number(state.unit) };
+  if (arbolActivo === 'places') return state.place && { type: 'place', id: state.place };
+  if (arbolActivo === 'people') return state.person && { type: 'person', id: state.person };
+  if (arbolActivo === 'tags') return state.tag && { type: 'tag', ids: selectedTags().map(Number) };
+  return state.type && { type: 'record', id: state.type, century: state.century ?? null };
+}
+
+/**
+ * The tab bar scrolls sideways when the tabs do not fit. This keeps the
+ * active one in view and shows a fade while there is more to the right.
+ */
+function updateTabsOverflow(revealActive = false) {
+  const bar = document.querySelector('.br-tabs');
+  if (!bar) return;
+  if (revealActive) {
+    // Not scrollIntoView(): Tab would start from there, past the top of the page.
+    const tab = bar.querySelector('button.active');
+    if (tab) {
+      const left = tab.offsetLeft - bar.offsetLeft;
+      bar.scrollLeft = Math.min(left, Math.max(bar.scrollLeft, left + tab.offsetWidth + 40 - bar.clientWidth));
+    }
   }
+  const more = bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 4;
+  bar.classList.toggle('has-more', more);
+}
+
+{
+  const bar = document.querySelector('.br-tabs');
+  bar?.addEventListener('scroll', () => updateTabsOverflow());
+  window.addEventListener('resize', () => updateTabsOverflow());
+  // A mouse wheel only scrolls vertically: over the tabs it moves them sideways.
+  bar?.addEventListener(
+    'wheel',
+    (e) => {
+      if (bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      bar.scrollLeft += e.deltaY;
+    },
+    { passive: false },
+  );
+}
+
+/**
+ * The filters in force, to ask the lists of the browser to count under them.
+ * They apply only while the results are on screen: that is when they are in
+ * force, and it is what `urlFor` writes in the address too.
+ */
+function facetQuery() {
+  if (state.section !== 'search') return '';
+  const p = new URLSearchParams();
+  for (const [name, field] of [
+    ['q', 'query'], ['type', 'type'], ['century', 'century'], ['unit', 'unit'],
+    ['tag', 'tag'], ['format', 'format'], ['person', 'person'], ['place', 'place'],
+    ['from', 'from'], ['to', 'to'], ['review', 'review'],
+  ]) {
+    if (state[field]) p.set(name, state[field]);
+  }
+  const query = p.toString();
+  return query ? `?${query}` : '';
+}
+
+export async function renderBrowser() {
+  for (const b of document.querySelectorAll('.br-tabs [data-tree]')) {
+    b.classList.toggle('active', b.dataset.tree === arbolActivo);
+    b.setAttribute('aria-pressed', String(b.dataset.tree === arbolActivo));
+  }
+
+  updateTabsOverflow(true);
 
   try {
     const sel = currentSelection();
-    if (arbolActivo === 'folders') {
-      brBody.innerHTML = renderFolders(await fetchJson('/api/tree/folders'), sel);
-    } else if (arbolActivo === 'record-types') {
-      brBody.innerHTML = renderRecordTypes(await fetchJson('/api/tree/record-types'), sel);
-    } else {
-      brBody.innerHTML = renderTags(await fetchJson('/api/tags'), sel);
-    }
+    const q = facetQuery();
+    const tab = arbolActivo;
+    const path =
+      {
+        folders: '/api/tree/folders',
+        'record-types': '/api/tree/record-types',
+        places: '/api/tree/places',
+        people: '/api/people/linked',
+      }[tab] ?? '/api/tags';
+    const data = await fetchJson(path + q);
+    // A tab chosen while this was loading is not painted over.
+    if (tab !== arbolActivo) return;
+    setFaceted(q !== '');
+    const render = {
+      folders: renderFolders,
+      'record-types': renderRecordTypes,
+      places: renderPlaces,
+      people: renderPeople,
+    }[tab] ?? renderTags;
+    repaint(brBody, render(data, sel));
   } catch {
-    brBody.innerHTML = '<p class="br-empty">The browser could not be loaded.</p>';
+    brBody.innerHTML = `<p class="br-empty">${tr('The browser could not be loaded.')}</p>`;
   }
 }
 
 /** Clears the filters before applying a new one from the browser. */
-function clearFilters() {
+export function clearFilters() {
   state.query = '';
   state.type = null;
   state.unit = null;
-  state.unitTitle = '';
   state.tag = null;
   state.century = null;
+  state.format = null;
+  state.person = null;
+  state.place = null;
   state.review = null;
+  state.from = null;
+  state.to = null;
   state.page = 1;
   document.getElementById('q').value = '';
 }
@@ -373,24 +393,24 @@ async function renderFolder() {
   slot.innerHTML = `
     <div class="gramps-panel">
       <p class="gramps-title">
-        Indexed folder
-        <button id="folder-change" class="gramps-mini">Change</button>
+        ${tr('Indexed folder')}
+        <button id="folder-change" class="gramps-mini">${tr('Change')}</button>
       </p>
-      <p class="gramps-cifras"><code>${esc(c.root ?? 'not configured')}</code></p>
-      <p class="gramps-pista">${formatNumber(c.documents)} documents indexed</p>
+      <p class="gramps-cifras"><code>${esc(c.root ?? tr('not configured'))}</code></p>
+      <p class="gramps-pista">${tr('{0} documents indexed', formatNumber(c.documents))}</p>
 
       <form class="gramps-form" id="form-folder" hidden>
         <select id="folder-path">
-          ${options || '<option value="">(the container cannot see any folder)</option>'}
+          ${options || `<option value="">${tr('(the container cannot see any folder)')}</option>`}
         </select>
-        <button type="submit">Use this folder</button>
+        <button type="submit">${tr('Use this folder')}</button>
       </form>
       <p class="gramps-pista" id="folder-help" hidden>
-        Only folders mounted into the container appear here. To add
+        ${tr(`Only folders mounted into the container appear here. To add
         another, mount it in <code>docker-compose.yml</code> and restart the
         container. When you switch, what was indexed from the previous folder is
         marked as missing but <strong>is not deleted</strong>: its description
-        stays there if you go back to it.
+        stays there if you go back to it.`)}
       </p>
       <p class="gramps-error" id="folder-error"></p>
     </div>`;
@@ -416,14 +436,15 @@ document.addEventListener('submit', async (e) => {
 
   if (
     !confirm(
-      `Index "${path}"?\n\n` +
-        'What was indexed from the previous folder will be flagged missing, but its ' +
-        'description is not deleted: if you switch back, it is still there.',
+      tr(
+        'Index "{0}"?\n\nWhat was indexed from the previous folder will be flagged missing, but its description is not deleted: if you switch back, it is still there.',
+        path,
+      ),
     )
   )
     return;
 
-  error.textContent = 'Changing folder and sweeping it…';
+  error.textContent = tr('Changing folder and sweeping it…');
   try {
     const r = await fetch('/api/folder', {
       method: 'POST',
@@ -432,12 +453,12 @@ document.addEventListener('submit', async (e) => {
     });
     const data = await r.json();
     if (!r.ok) {
-      error.textContent = data.error ?? 'Could not change it';
+      error.textContent = wrong(data) ?? tr('Could not change it');
       return;
     }
     // A sweep over thousands of files takes minutes: it is awaited and only
     // then refreshed, rather than showing a half-finished count.
-    error.textContent = 'Folder changed. Indexing its contents…';
+    error.textContent = tr('Folder changed. Indexing its contents…');
 
     const esperar = setInterval(async () => {
       try {
@@ -450,7 +471,7 @@ document.addEventListener('submit', async (e) => {
       }
     }, 3000);
   } catch {
-    error.textContent = 'Could not change it';
+    error.textContent = tr('Could not change it');
   }
 });
 
@@ -474,38 +495,48 @@ async function renderExport() {
   if (!slot.isConnected) return;
 
   const when = r.last
-    ? `Last export: ${new Date(r.last).toLocaleString()}`
-    : 'You have not exported anything yet';
+    ? tr('Last export: {0}', new Date(r.last).toLocaleString(locale))
+    : tr('You have not exported anything yet');
+
+  const b = r.backup;
+  const backups = b
+    ? `<p class="gramps-pista">
+        ${tr('Automatic backups, the last {0} days, in {1}', formatNumber(b.keep), esc(b.dir))} ·
+        ${b.last ? tr('latest: {0}', new Date(b.last).toLocaleString(locale)) : tr('none yet')}
+      </p>
+      ${b.error ? `<p class="gramps-error">${tr('The last automatic backup failed: {0}', esc(b.error))}</p>` : ''}`
+    : `<p class="gramps-pista">${tr('Automatic backups are turned off.')}</p>`;
 
   slot.innerHTML = `
     <div class="gramps-panel">
       <p class="gramps-title">
-        Readable copy of your cataloguing
-        <button id="export-now" class="gramps-mini">Export now</button>
+        ${tr('Readable copy of your cataloguing')}
+        <button id="export-now" class="gramps-mini">${tr('Export now')}</button>
       </p>
       <p class="gramps-nota">
-        Dumps what you have described to CSV and plain text, in the data folder
+        ${tr(`Dumps what you have described to CSV and plain text, in the data folder
         beside the database. Readable with any spreadsheet or editor, without
-        Regesta. The original documents are not copied: they stay where they are.
+        Regesta. The original documents are not copied: they stay where they are.`)}
       </p>
       <p class="gramps-cifras">
-        ${formatNumber(r.described)} described / ${formatNumber(r.entries)} entries /
-        ${formatNumber(r.tags)} tags / ${formatNumber(r.provenances)} provenances
+        ${tr(`{0} described / {1} entries /
+        {2} tags / {3} provenances`, formatNumber(r.described), formatNumber(r.entries), formatNumber(r.tags), formatNumber(r.provenances))}
       </p>
       <p class="gramps-pista">${esc(when)}</p>
       <p class="gramps-pista">
-        Or download a single table:
+        ${tr('Or download a single table:')}
         ${[
-          ['documents', 'Documents'],
-          ['entries', 'Entries'],
-          ['tags', 'Tags'],
-          ['provenances', 'Provenances'],
-          ['classification', 'Scheme'],
+          ['documents', tr('Documents')],
+          ['entries', tr('Entries')],
+          ['tags', tr('Tags')],
+          ['provenances', tr('Provenances')],
+          ['classification', tr('Scheme')],
         ]
           .map(([c, t]) => `<a href="/api/export/csv/${c}" download>${t}</a>`)
           .join(' · ')}
       </p>
       <p class="gramps-error" id="export-state"></p>
+      ${backups}
     </div>`;
 }
 
@@ -515,17 +546,17 @@ document.addEventListener('click', async (e) => {
   const button = e.target.closest('#export-now');
   const notice = document.getElementById('export-state');
   button.disabled = true;
-  button.textContent = 'Exporting…';
+  button.textContent = tr('Exporting…');
   if (notice) notice.textContent = '';
 
   try {
     const r = await fetch('/api/export', { method: 'POST' });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error ?? 'failed');
+    if (!r.ok) throw new Error(wrong(d) ?? tr('Could not export'));
 
     if (notice) {
       notice.className = 'gramps-pista';
-      notice.textContent = `Done: ${d.files} tables and ${formatNumber(d.texts)} text files in ${d.target}`;
+      notice.textContent = tr('Done: {0} tables and {1} text files in {2}', d.files, formatNumber(d.texts), d.target);
     }
     setTimeout(() => void renderExport(), 2500);
   } catch (err) {
@@ -534,7 +565,7 @@ document.addEventListener('click', async (e) => {
       notice.textContent = String(err.message ?? err);
     }
     button.disabled = false;
-    button.textContent = 'Export now';
+    button.textContent = tr('Export now');
   }
 });
 
@@ -554,20 +585,20 @@ async function renderGrampsStatus() {
   if (!g.configured) {
     slot.innerHTML = `
       <div class="gramps-panel">
-        <p class="gramps-title">Gramps tree</p>
+        <p class="gramps-title">${tr('Gramps tree')}</p>
         <p class="gramps-nota">
-          Connect it to see, beside each document, what Gramps knows: its
+          ${tr(`Connect it to see, beside each document, what Gramps knows: its
           identifiers, the events, who takes part and the citations already
           recorded. <strong>Read-only</strong>, and over a copy: it never
-          writes to your tree.
+          writes to your tree.`)}
         </p>
         <form class="gramps-form" id="form-gramps">
-          <input id="gramps-path" placeholder="Path to the Gramps sqlite.db"
+          <input id="gramps-path" placeholder="${tr('Path to the Gramps sqlite.db')}"
                  value="${esc(g.rutaSugerida ?? '')}" autocomplete="off">
-          <button type="submit">Connect</button>
+          <button type="submit">${tr('Connect')}</button>
         </form>
         <p class="gramps-pista">
-          It is usually at <code>%APPDATA%\\gramps\\grampsdb\\&lt;tree&gt;\\sqlite.db</code>
+          ${tr('It is usually at <code>%APPDATA%\\gramps\\grampsdb\\&lt;tree&gt;\\sqlite.db</code>')}
         </p>
         <p class="gramps-error" id="gramps-error"></p>
       </div>`;
@@ -578,20 +609,20 @@ async function renderGrampsStatus() {
   slot.innerHTML = `
     <div class="gramps-panel">
       <p class="gramps-title">
-        Gramps tree
-        <button id="gramps-refresh" class="gramps-mini">Refresh the copy</button>
+        ${tr('Gramps tree')}
+        <button id="gramps-refresh" class="gramps-mini">${tr('Refresh the copy')}</button>
       </p>
       ${
         g.available
           ? `<p class="gramps-cifras">
-               ${formatNumber(r.people)} people - ${formatNumber(r.families)} families -
-               ${formatNumber(r.events)} events - ${formatNumber(r.citations)} citations
+               ${tr(`{0} people - {1} families -
+               {2} events - {3} citations`, formatNumber(r.people), formatNumber(r.families), formatNumber(r.events), formatNumber(r.citations))}
              </p>`
-          : '<p class="gramps-error">The copy cannot be read. Connect it again.</p>'
+          : `<p class="gramps-error">${tr('The copy cannot be read. Connect it again.')}</p>`
       }
       <p class="gramps-pista">
-        Copy made ${g.copied_at ? new Date(g.copied_at).toLocaleString() : '—'} ·
-        read-only
+        ${tr(`Copy made {0} ·
+        read-only`, g.copied_at ? new Date(g.copied_at).toLocaleString(locale) : '—')}
       </p>
       <p class="gramps-error" id="gramps-error"></p>
     </div>`;
@@ -606,7 +637,7 @@ document.addEventListener('submit', async (e) => {
   const path = field.value.trim();
   if (!path) return;
 
-  error.textContent = 'Copying and checking…';
+  error.textContent = tr('Copying and checking…');
   try {
     const r = await fetch('/api/gramps/connect', {
       method: 'POST',
@@ -615,12 +646,12 @@ document.addEventListener('submit', async (e) => {
     });
     const data = await r.json();
     if (!r.ok) {
-      error.textContent = data.error ?? 'Could not connect';
+      error.textContent = wrong(data) ?? tr('Could not connect');
       return;
     }
     await renderGrampsStatus();
   } catch {
-    error.textContent = 'Could not connect';
+    error.textContent = tr('Could not connect');
   }
 });
 
@@ -628,7 +659,7 @@ document.addEventListener('click', async (e) => {
   if (!e.target.closest('#gramps-refresh')) return;
   const button = e.target.closest('#gramps-refresh');
   button.disabled = true;
-  button.textContent = 'Copying…';
+  button.textContent = tr('Copying…');
   try {
     await fetch('/api/gramps/refresh', { method: 'POST' });
   } catch {
@@ -637,58 +668,169 @@ document.addEventListener('click', async (e) => {
   await renderGrampsStatus();
 });
 
+/** Identifies the latest search: an earlier one that arrives late is dropped. */
+let currentSearch = 0;
+
 async function showSearch() {
-  main.innerHTML = '<p class="loading">Searching…</p>';
+  const mine = ++currentSearch;
+  // Everything is repainted: whoever is going through it with the keyboard
+  // stays where they were.
+  const focused = main.contains(document.activeElement) ? document.activeElement.id : null;
+  main.innerHTML = `<p class="loading">${tr('Searching…')}</p>`;
 
   // 0 in the selector means 'all': a high cap is requested instead.
   const pedidos = state.perPage === 0 ? 50000 : state.perPage;
   const p = new URLSearchParams({ page: String(state.page), perPage: String(pedidos) });
-  if (state.query) p.set('q', state.query);
-  if (state.type) p.set('type', state.type);
-  if (state.unit) p.set('unit', state.unit);
-  if (state.format) p.set('format', state.format);
-  if (state.tag) p.set('tag', state.tag);
-  if (state.century) p.set('century', state.century);
-  if (state.review) p.set('review', '1');
+  for (const [name, field] of URL_FILTERS) if (state[field]) p.set(name, state[field]);
 
   const r = await fetchJson(`/api/search?${p}`);
+  if (mine !== currentSearch || state.section !== 'search') return;
   state.results = r.results;
 
   const pages = Math.max(1, Math.ceil(r.total / r.perPage));
-  const desc = state.query
-    ? `<strong>${formatNumber(r.total)}</strong> documents for "${esc(state.query)}"`
-    : state.type
-      ? `<strong>${formatNumber(r.total)}</strong> documents of type ${esc(RECORD_TYPES[state.type] ?? state.type)}`
-      : state.unitTitle
-        ? `<strong>${formatNumber(r.total)}</strong> documents in ${esc(state.unitTitle)}`
-        : state.format
-          ? `<strong>${formatNumber(r.total)}</strong> ${esc(
-              (FORMATS.find(([v]) => v === state.format) ?? ['', ''])[1].toLowerCase(),
-            )}`
-          : `<strong>${formatNumber(r.total)}</strong> documents`;
+  const filters = activeFilters(r.names);
 
   main.innerHTML = `
     <div class="results-bar">
-      <p class="search-summary">${desc}</p>
+      <p class="search-summary">${plural(r.total, '<strong>{0}</strong> document', '<strong>{0}</strong> documents')}</p>
       <div class="list-controls">
+        ${typeFilter()}
         ${formatFilter()}
+        ${yearsFilter()}
         ${perPageSelector()}
       </div>
     </div>
-    <div class="grid">${r.results.map(card).join('') || '<p>Nothing found.</p>'}</div>
+    ${filterChips(filters)}
+    ${expansions(r.expanded)}
+    <div class="grid">${
+      r.results.map(card).join('') ||
+      `<p>${filters.length > 1 ? tr('Nothing found that fits all the filters.') : tr('Nothing found.')}</p>`
+    }</div>
     ${pagination(r.page, pages)}
   `;
+  if (focused !== null) (document.getElementById(focused) ?? main).focus({ preventScroll: true });
   watchPdfThumbnails();
 }
 
+/** What the list is being filtered by, as [field, text] or [field, text, tag]. */
+function activeFilters(names) {
+  const years =
+    state.from && state.to
+      ? `${state.from}–${state.to}`
+      : state.from
+        ? tr('from {0}', state.from)
+        : state.to
+          ? tr('until {0}', state.to)
+          : null;
+
+  return [
+    ['query', state.query ? `“${state.query.replace(/^"|"$/g, '')}”` : null],
+    ['type', state.type && (RECORD_TYPES[state.type] ?? state.type)],
+    ['century', state.century && centuryName(state.century)],
+    ['years', years],
+    ['unit', state.unit && (names.unit ?? tr('a folder that no longer exists'))],
+    ['place', state.place],
+    ['person', state.person && (names.person ?? tr('a person who no longer exists'))],
+    ...names.tags.map((t) => ['tag', t.name ?? tr('a deleted tag'), t.id]),
+    ['format', state.format && (FORMATS.find(([v]) => v === state.format)?.[1] ?? state.format)],
+    ['review', state.review ? tr('to review') : null],
+  ].filter(([, text]) => text);
+}
+
+/**
+ * What each pattern with wildcards was taken to mean: the spellings there
+ * are of a name are worth seeing, and one that fits nothing says why
+ * nothing was found.
+ */
+function expansions(expanded = []) {
+  if (expanded.length === 0) return '';
+  const line = ({ pattern, words, more }) =>
+    words.length === 0
+      ? tr('{0} fits no word in your documents', `<strong>${esc(pattern)}</strong>`)
+      : tr('{0} found: {1}', `<strong>${esc(pattern)}</strong>`,
+          esc(words.join(', ')) + (more ? ` ${tr('and more')}` : ''));
+  return `<div class="search-expanded">${expanded.map((e) => `<p>${line(e)}</p>`).join('')}</div>`;
+}
+
+/** The filters in use, each of them a button that takes it away. */
+function filterChips(filters) {
+  if (filters.length === 0) return '';
+  const chips = filters.map(
+    ([field, text, tag]) =>
+      `<button class="filter-chip" data-drop-filter="${field}"${tag ? ` data-tag="${esc(tag)}"` : ''}
+               title="${tr('Remove this filter')}">${esc(text)} <span aria-hidden="true">✕</span></button>`,
+  );
+  if (filters.length > 1) {
+    chips.push(`<button class="filter-clear" data-drop-filter="all">${tr('Clear all')}</button>`);
+  }
+  return `<div class="filter-chips">${chips.join('')}</div>`;
+}
+
+/**
+ * Changes some filters and lists what is left. Those already in use are kept,
+ * so that the list is narrowed down step by step; but only while looking at
+ * it: from any other screen they are out of sight, and it starts afresh.
+ */
+function filterBy(changes) {
+  if (state.section !== 'search') clearFilters();
+  Object.assign(state, changes);
+  document.getElementById('q').value = state.query;
+  goTo('search');
+  void renderBrowser();
+}
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-drop-filter]');
+  if (!chip) return;
+  const field = chip.dataset.dropFilter;
+  if (field === 'all') {
+    clearFilters();
+    filterBy({});
+  } else if (field === 'tag') {
+    const left = selectedTags().filter((id) => id !== chip.dataset.tag);
+    filterBy({ tag: left.join(',') || null });
+  } else if (field === 'years') {
+    filterBy({ from: null, to: null });
+  } else {
+    filterBy({ [field]: field === 'query' ? '' : null });
+  }
+});
+
 const FORMATS = [
-  ['', 'All formats'],
-  ['image', 'Images'],
+  ['', tr('All formats')],
+  ['image', tr('Images')],
   ['pdf', 'PDF'],
-  ['text', 'Text'],
-  ['html', 'Web pages'],
-  ['document', 'Word'],
+  ['text', tr('Text')],
+  ['html', tr('Web pages')],
+  ['document', tr('Word')],
 ];
+
+/** Record-type filter. The side browser has it too, with how many of each. */
+function typeFilter() {
+  const option = ([v, tag]) =>
+    `<option value="${v}"${v === (state.type ?? '') ? ' selected' : ''}>${tag}</option>`;
+  const all = Object.entries(RECORD_TYPES);
+  const options = `${option(['', tr('All types')])}
+    <optgroup label="${tr('Acts and records')}">${all.filter(([v]) => !NON_RECORD_TYPES.includes(v)).map(option).join('')}</optgroup>
+    <optgroup label="${tr('Other documents')}">${all.filter(([v]) => NON_RECORD_TYPES.includes(v)).map(option).join('')}</optgroup>`;
+
+  return `
+    <label class="per-page">
+      <select id="sel-type" aria-label="${tr('Type')}">${options}</select>
+    </label>`;
+}
+
+function yearsFilter() {
+  const field = (id, value, label) =>
+    `<input id="${id}" value="${esc(value ?? '')}" placeholder="${tr('year')}" aria-label="${label}"
+            inputmode="numeric" maxlength="4" autocomplete="off">`;
+  return `
+    <span class="per-page years-filter">
+      ${field('year-from', state.from, tr('From the year'))}
+      <span>–</span>
+      ${field('year-to', state.to, tr('Until the year'))}
+    </span>`;
+}
 
 /** File-format filter, separate from the record-type filter. */
 function formatFilter() {
@@ -699,7 +841,7 @@ function formatFilter() {
 
   return `
     <label class="per-page">
-      <select id="sel-formato" aria-label="File format">${options}</select>
+      <select id="sel-formato" aria-label="${tr('File format')}">${options}</select>
     </label>`;
 }
 
@@ -708,15 +850,15 @@ function perPageSelector() {
   const options = PER_PAGE_OPTIONS.map(
     (n) =>
       `<option value="${n}"${n === state.perPage ? ' selected' : ''}>${
-        n === 0 ? 'all' : n
+        n === 0 ? tr('all') : n
       }</option>`,
   ).join('');
 
   return `
     <label class="per-page">
-      <span>Show</span>
-      <select id="sel-per-page" aria-label="Documents per page">${options}</select>
-      <span>per page</span>
+      <span>${tr('Show')}</span>
+      <select id="sel-per-page" aria-label="${tr('Documents per page')}">${options}</select>
+      <span>${tr('per page')}</span>
     </label>`;
 }
 
@@ -724,11 +866,36 @@ function pagination(current, pages) {
   if (pages <= 1) return '';
   return `
     <div class="pagination">
-      <button ${current <= 1 ? 'disabled' : ''} data-page="${current - 1}">Previous</button>
-      <span>Page ${current} of ${formatNumber(pages)}</span>
-      <button ${current >= pages ? 'disabled' : ''} data-page="${current + 1}">Next</button>
+      <button id="page-before" ${current <= 1 ? 'disabled' : ''} data-page="${current - 1}">${tr('Previous')}</button>
+      <span>${tr('Page {0} of {1}', current, formatNumber(pages))}</span>
+      <button id="page-after" ${current >= pages ? 'disabled' : ''} data-page="${current + 1}">${tr('Next')}</button>
     </div>`;
 }
+
+/** '1802', or '1802–1840' for something that covers a period. */
+function yearSpan(year, endDate) {
+  const end = /^\d{4}|\d{4}$/.exec(endDate ?? '')?.[0];
+  if (!end || String(year) === end) return String(year ?? '');
+  return `${year ?? '?'}–${end}`;
+}
+
+/**
+ * The people of a document on one line, for the card. Under a title the
+ * people are not the heading, so they appear here; linked people are added
+ * to the ones typed in. CSS cuts it with an ellipsis if it is long.
+ */
+function whoLine(d) {
+  const names = [];
+  if (d.title && d.person) names.push(d.person);
+  if (d.title && d.person_2) names.push(d.person_2);
+  for (const l of d.linked ?? []) {
+    if (!names.some((n) => n.toLowerCase() === l.name.toLowerCase())) names.push(l.name);
+  }
+  return names.length ? `<div class="doc-who" title="${esc(names.join(' · '))}">${esc(names.join(' · '))}</div>` : '';
+}
+
+/** The folder a document is in, without the file name. */
+const folderOf = (path) => (path ?? '').replace(/[\\/][^\\/]*$/, '');
 
 function card(d, i) {
   // Documents with no thumbnail (PDF, text, Word) show their format instead
@@ -745,19 +912,25 @@ function card(d, i) {
   const brand = avisos.length ? `<span class="tag">${esc(WARNINGS[avisos[0]] ?? avisos[0])}</span>` : '';
 
   const person = d.person ?? d.name;
-  const withSpouse = d.person_2 ? `${esc(person)} <span style="opacity:.6">and</span> ${esc(d.person_2)}` : esc(person);
+  const withSpouse = d.person_2 ? `${esc(person)} <span style="opacity:.6">${tr('and')}</span> ${esc(d.person_2)}` : esc(person);
 
   return `
-    <button class="doc" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
+    <div class="doc${selection.has(d.id) ? ' selected' : ''}" data-doc="${d.id}" data-i="${i}"${d.described ? ' data-described="1"' : ''}>
+      <button type="button" class="doc-select" data-select="${d.id}" role="checkbox"
+              aria-checked="${selection.has(d.id)}" aria-label="${tr('Select {0}', esc(d.title ?? person))}"
+              title="${tr('Select (X; with Shift, a range)')}"></button>
+      <button type="button" class="doc-open" id="open-${d.id}">
       <div class="doc-img">${img}</div>
       <div class="doc-foot">
-        <div class="doc-person">${withSpouse}</div>
+        <div class="doc-person">${d.title ? esc(d.title) : withSpouse}</div>
         <div class="doc-meta">
           <span class="doc-type">${esc(RECORD_TYPES[d.record_type] ?? '')}</span>
-          <span class="doc-year${isDoubtfulYear(d.year) ? ' doubtful-value' : ''}">${d.year ?? ''}</span>
+          <span class="doc-year${isDoubtfulYear(d.year) ? ' doubtful-value' : ''}">${yearSpan(d.year, d.end_date)}</span>
+          ${d.place ? `<span class="doc-place">${esc(d.place)}</span>` : ''}
           ${d.page ? `<span>p. ${d.page}</span>` : ''}
           ${brand}
         </div>
+        ${whoLine(d)}
         ${
           d.tags?.length
             ? `<div class="doc-tags">${d.tags
@@ -766,35 +939,68 @@ function card(d, i) {
             : ''
         }
       </div>
+      </button>
       ${preview(d)}
-    </button>`;
+    </div>`;
 }
 
 /**
  * Preview that appears on hover.
  *
- * It only shows what does NOT fit on the card: the full untruncated name, the
- * second spouse, which series the document comes from and whether there are
- * copies in other folders. Repeating what is already legible under the
- * thumbnail would get in the way without adding anything.
+ * It completes the card so that the four archival questions can be answered
+ * without opening the document: what (title, type, tags, abstract), who
+ * (the people typed in and the linked ones), when and where (date, place and
+ * the folder on disk). It also carries what does not fit on the card: the
+ * series, copies in other folders and the technical data.
  */
 function preview(d) {
   const lines = [];
 
-  const nombreLargo = (d.person ?? '').length > 34 || d.person_2;
-  if (nombreLargo) {
-    lines.push(`<strong>${esc(d.person ?? d.name)}</strong>`);
-    if (d.person_2) lines.push(`<span class="pv-spouse">and ${esc(d.person_2)}</span>`);
-  }
+  // What: the title leads; without one, the people or the file name.
+  lines.push(`<strong>${esc(d.title ?? d.person ?? d.name)}</strong>`);
 
   const recordType = [
     RECORD_TYPES[d.record_type] ?? null,
-    d.year ?? null,
-    d.page ? `page ${d.page}` : null,
+    yearSpan(d.year, d.end_date) || null,
+    d.page ? tr('page {0}', d.page) : null,
   ]
     .filter(Boolean)
     .join(' · ');
   if (recordType) lines.push(`<span class="pv-record">${esc(recordType)}</span>`);
+
+  if (d.tags?.length) {
+    lines.push(
+      `<span class="pv-tags">${d.tags.map((t) => `<span class="tag-chip">${esc(t.name)}</span>`).join('')}</span>`,
+    );
+  }
+
+  if (d.abstract) lines.push(`<span class="pv-abstract">${esc(d.abstract)}</span>`);
+
+  // Who: the typed-in people (the heading already, if there is no title) and
+  // the linked ones, each with where it comes from.
+  const typed = d.title ? [d.person, d.person_2].filter(Boolean) : d.person_2 ? [d.person_2] : [];
+  const who = [
+    ...typed.map((n) => `<span>${esc(n)}</span>`),
+    ...(d.linked ?? []).map(
+      (l) =>
+        `<span>${esc(l.name)} ${
+          l.gramps_id
+            ? '<span class="gp-badge">Gramps</span>'
+            : `<span class="gp-badge gp-badge-local">${tr('Local')}</span>`
+        }</span>`,
+    ),
+  ];
+  if (who.length) lines.push(`<span class="pv-who">${who.join('')}</span>`);
+
+  // Where: the catalogued place, and the folder the file is in.
+  const folder = folderOf(d.path);
+  if (d.place || folder) {
+    lines.push(
+      `<span class="pv-where">${d.place ? `<b>${esc(d.place)}</b>` : ''}${
+        folder ? `<span class="pv-folder">${esc(folder)}</span>` : ''
+      }</span>`,
+    );
+  }
 
   if (d.unit_title) lines.push(`<span class="pv-series">${esc(d.unit_title)}</span>`);
 
@@ -809,7 +1015,11 @@ function preview(d) {
 
   if (d.copies > 0) {
     lines.push(
-      `<span class="pv-warning">${d.copies} identical cop${d.copies === 1 ? 'y' : 'ies'} in another folder</span>`,
+      `<span class="pv-warning">${plural(
+        d.copies,
+        '{0} identical copy in another folder',
+        '{0} identical copies in another folder',
+      )}</span>`,
     );
   }
 
@@ -828,7 +1038,7 @@ function preview(d) {
     // any metadata. It is fetched on hover, not when painting the list.
     const family = familyOf(d);
     if (family === 'text' || family === 'word' || family === 'html') {
-      lines.push(`<span class="pv-taste" data-preview="${d.id}">Loading the content…</span>`);
+      lines.push(`<span class="pv-taste" data-preview="${d.id}">${tr('Loading the content…')}</span>`);
     }
   }
 
@@ -867,13 +1077,13 @@ const miniaturasPdf = new Set();
  * time a PDF appears in the grid its thumbnail is generated and sent to the
  * server, which keeps it for every time after that.
  */
-async function makePdfThumbnail(id, slot) {
+async function makePdfThumbnail(id, slot, onReady) {
   if (miniaturasPdf.has(id)) return;
   miniaturasPdf.add(id);
 
   try {
     const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument({ url: `/file/${id}` }).promise;
+    const pdf = await pdfjs.getDocument(pdfSource(id)).promise;
     const page = await pdf.getPage(1);
 
     const base = page.getViewport({ scale: 1 });
@@ -900,6 +1110,7 @@ async function makePdfThumbnail(id, slot) {
     if (!r.ok) return;
 
     const { path } = await r.json();
+    if (path) onReady?.(path);
     if (path && slot?.isConnected) {
       slot.outerHTML = `<img src="/thumb/${path}" alt="" loading="lazy">`;
     }
@@ -916,20 +1127,39 @@ async function makePdfThumbnail(id, slot) {
 const colaMiniaturas = [];
 let colaEnMarcha = false;
 
-function queuePdfThumbnail(id, slot) {
+function queuePdfThumbnail(id, slot, onReady) {
   if (miniaturasPdf.has(id) || colaMiniaturas.some((t) => t.id === id)) return;
-  colaMiniaturas.push({ id, slot });
+  colaMiniaturas.push({ id, slot, onReady });
   if (!colaEnMarcha) void processThumbnailQueue();
 }
 
 async function processThumbnailQueue() {
   colaEnMarcha = true;
   while (colaMiniaturas.length > 0) {
-    const { id, slot } = colaMiniaturas.shift();
-    // If the card has scrolled off screen, the work is not worth doing.
-    if (slot?.isConnected) await makePdfThumbnail(id, slot);
+    const { id, slot, onReady } = colaMiniaturas.shift();
+    // If the card has scrolled off screen, the work is not worth doing. One
+    // with no card at all is a preparation for a screen that has not come yet.
+    if (!slot || slot.isConnected) await makePdfThumbnail(id, slot, onReady);
   }
   colaEnMarcha = false;
+}
+
+/**
+ * Draws the first page of the PDFs a one-at-a-time screen (the review, the
+ * identification) is about to show.
+ *
+ * `items` are the documents in the order they will come, as `{ id, thumbnail,
+ * extension }`. The first is on screen, in the `[data-mini-pdf]` placeholder;
+ * the next two are prepared ahead so they are there when their turn comes.
+ */
+export function previewPdfs(items) {
+  const slot = main.querySelector('[data-mini-pdf]');
+  items.slice(0, 3).forEach((d, i) => {
+    if (d.thumbnail || (d.extension ?? '').toLowerCase() !== '.pdf') return;
+    queuePdfThumbnail(d.id, i === 0 ? slot : null, (path) => {
+      d.thumbnail = path;
+    });
+  });
 }
 
 /**
@@ -946,1254 +1176,39 @@ async function loadPreview(slot) {
       adelantos.set(id, fetchJson(`/api/preview/${id}`).then((r) => r.text));
     }
     const text = await adelantos.get(id);
-    slot.textContent = text || '(the document is empty)';
+    slot.textContent = text || tr('(the document is empty)');
   } catch {
     slot.remove();
   }
 }
 
-/* ---------- Classification scheme ---------- */
-
-const NIVELES = [
-  ['fonds', 'Fonds'],
-  ['section', 'Section'],
-  ['subsection', 'Subsection'],
-  ['series', 'Series'],
-  ['subseries', 'Subseries'],
-  ['item', 'Item'],
-  ['grouping', 'Grouping'],
-];
-
-const levelName = (n) => (NIVELES.find(([v]) => v === n) ?? [n, n])[1];
-
-/** What the scheme has open and selected, across repaints. */
-const scheme = { nodes: [], expanded: new Set(), chosen: null };
-
-async function showClassification() {
-  main.innerHTML = '<p class="loading">Loading…</p>';
-  scheme.nodes = await fetchJson('/api/classification');
-
-  // The roots are expanded the first time: a fully collapsed scheme looks
-  // empty, and a fully expanded one cannot be read.
-  if (scheme.expanded.size === 0) {
-    for (const n of scheme.nodes.filter((x) => x.parent_id === null)) scheme.expanded.add(n.id);
-  }
-
-  main.innerHTML = `
-    <div class="scheme-head">
-      <h1>Classification scheme</h1>
-      <button id="scheme-new-fonds" class="minor-button">+ New fonds</button>
-    </div>
-    <p class="search-summary">
-      Seeded from your folders, but yours from here on: create the
-      fonds and series your archive really has, and hang the documents off them.
-    </p>
-    <div class="scheme-two">
-      <div class="scheme-tree" id="scheme-tree"></div>
-      <aside class="scheme-record" id="scheme-record"></aside>
-    </div>`;
-
-  renderClassificationTree();
-  if (scheme.chosen) void openUnit(scheme.chosen);
-}
-
-function renderClassificationTree() {
-  const box = document.getElementById('scheme-tree');
-  if (!box) return;
-
-  const porPadre = new Map();
-  for (const n of scheme.nodes) {
-    const k = n.parent_id ?? 0;
-    if (!porPadre.has(k)) porPadre.set(k, []);
-    porPadre.get(k).push(n);
-  }
-
-  const render = (padre) => {
-    const hijos = porPadre.get(padre) ?? [];
-    if (!hijos.length) return '';
-
-    return `<ul class="tree">${hijos
-      .map((n) => {
-        const tieneHijos = (porPadre.get(n.id) ?? []).length > 0;
-        const open = scheme.expanded.has(n.id);
-        return `<li>
-          <div class="scheme-row${scheme.chosen === n.id ? ' elegida' : ''}">
-            <button class="scheme-caret${tieneHijos ? '' : ' vacio'}"
-                    data-collapse-unit="${n.id}"
-                    aria-expanded="${open}"
-                    ${tieneHijos ? '' : 'tabindex="-1" aria-hidden="true"'}>
-              ${tieneHijos ? (open ? '▾' : '▸') : ''}
-            </button>
-            <button class="node" data-open-unit="${n.id}">
-              <span class="nivel">${esc(levelName(n.level))}</span>
-              <span>${esc(n.title)}</span>
-              ${n.reference_code ? `<span class="scheme-ref">${esc(n.reference_code)}</span>` : ''}
-              ${n.documents ? `<span class="count">${formatNumber(n.documents)}</span>` : ''}
-            </button>
-          </div>
-          ${open ? render(n.id) : ''}
-        </li>`;
-      })
-      .join('')}</ul>`;
-  };
-
-  box.innerHTML = render(0) || '<p class="loading">The scheme is empty. Create a fonds to begin.</p>';
-}
-
-/** ISAD(G) record of a unit, with whatever hangs from it. */
-async function openUnit(id) {
-  scheme.chosen = id;
-  renderClassificationTree();
-
-  const record = document.getElementById('scheme-record');
-  if (!record) return;
-  record.innerHTML = '<p class="loading">Loading…</p>';
-
-  let u;
-  try {
-    u = await fetchJson(`/api/unit/${id}`);
-  } catch {
-    record.innerHTML = '<p>That unit could not be loaded.</p>';
-    return;
-  }
-
-  const field = (k, tag, extra = '') => `
-    <label class="field">
-      <span>${esc(tag)}</span>
-      <input data-unit-field="${k}" value="${esc(u[k] ?? '')}" ${extra}>
-    </label>`;
-
-  const area = (k, tag, lines = 3) => `
-    <label class="field">
-      <span>${esc(tag)}</span>
-      <textarea data-unit-field="${k}" rows="${lines}">${esc(u[k] ?? '')}</textarea>
-    </label>`;
-
-  // Moving: any unit except itself and its own descendants, which would
-  // leave a branch hanging off itself.
-  const descendencia = new Set([id]);
-  let crecio = true;
-  while (crecio) {
-    crecio = false;
-    for (const n of scheme.nodes) {
-      if (n.parent_id !== null && descendencia.has(n.parent_id) && !descendencia.has(n.id)) {
-        descendencia.add(n.id);
-        crecio = true;
-      }
-    }
-  }
-  const posiblesPadres = scheme.nodes.filter((n) => !descendencia.has(n.id));
-
-  record.innerHTML = `
-    <button type="button" class="scheme-close" id="scheme-close" aria-label="Close">✕</button>
-    <div class="breadcrumbs">${(u.path_to_root ?? []).map((c) => esc(c.title)).join(' › ')}</div>
-    <p class="form-status" id="unit-state"></p>
-
-    <form class="record-form" id="form-unit" data-unit-record="${u.id}">
-      ${field('title', 'Title')}
-
-      <label class="field">
-        <span>Level of description</span>
-        <select data-unit-field="level">
-          ${NIVELES.map(
-            ([v, t]) => `<option value="${v}"${v === u.level ? ' selected' : ''}>${t}</option>`,
-          ).join('')}
-        </select>
-      </label>
-
-      ${field('reference_code', 'Reference code', 'placeholder="PR/StM/B"')}
-
-      <div class="field-pair">
-        ${field('start_date', 'Start date', 'placeholder="1552"')}
-        ${field('end_date', 'End date', 'placeholder="1991"')}
-      </div>
-
-      ${field('extent', 'Extent', 'placeholder="1 volume, 240 fols."')}
-      ${field('creator', 'Creator', 'placeholder="Parish of St Mary"')}
-      ${area('scope_content', 'Scope and content', 3)}
-
-      <details class="advanced-field">
-        <summary>Context, access and condition</summary>
-        ${area('admin_history', 'Administrative history', 3)}
-        ${field('access', 'Conditions of access')}
-        ${field('medium', 'Medium')}
-        ${field('condition', 'Condition')}
-      </details>
-
-      ${area('notes', 'Notes', 2)}
-
-      <label class="field">
-        <span>Hangs from</span>
-        <select id="unit-parent">
-          <option value="">- root of the scheme -</option>
-          ${posiblesPadres
-            .map(
-              (n) =>
-                `<option value="${n.id}"${n.id === u.parent_id ? ' selected' : ''}>${esc(n.title)}</option>`,
-            )
-            .join('')}
-        </select>
-      </label>
-    </form>
-
-    <div class="scheme-actions">
-      <button class="minor-button" data-create-child="${u.id}">+ Unit inside</button>
-      <button class="minor-button" data-view-unit-docs="${u.id}">
-        View its ${formatNumber(u.documents)} documents
-      </button>
-      <button class="minor-button peligro" data-remove-unit="${u.id}">Delete</button>
-    </div>
-
-    <p class="adjustments-note">
-      Deleting a unit never deletes documents: whatever hangs from it moves up
-      to the level above.
-    </p>`;
-}
-
-/** Saves a unit field shortly after typing stops. */
-const guardadoUnidad = new Map();
-
-function saveUnitField(id, field, value) {
-  clearTimeout(guardadoUnidad.get(field));
-  guardadoUnidad.set(
-    field,
-    setTimeout(async () => {
-      const notice = document.getElementById('unit-state');
-      try {
-        const r = await fetch(`/api/unit/${id}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error ?? 'not saved');
-
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-
-        // The tree shows title, level and reference code: it has to be
-        // refreshed so it does not keep showing the old values while editing.
-        if (['title', 'level', 'reference_code'].includes(field)) {
-          const n = scheme.nodes.find((x) => x.id === id);
-          if (n) {
-            n[field] = value || null;
-            renderClassificationTree();
-          }
-        }
-      } catch (e) {
-        if (notice) {
-          notice.textContent = e.message;
-          notice.className = 'form-status error';
-        }
-      }
-    }, 600),
-  );
-}
-
-/** Closes the side panel and clears the selection in the tree. */
-function closeSchemeRecord() {
-  scheme.chosen = null;
-  const record = document.getElementById('scheme-record');
-  if (record) record.innerHTML = '';
-  renderClassificationTree();
-}
-
-/** Creation form inside the side panel, with no browser dialogs. */
-function askUnitTitle(parentId) {
-  const record = document.getElementById('scheme-record');
-  if (!record) return;
-
-  record.innerHTML = `
-    <form class="record-form" id="form-new-unit">
-      <label class="field">
-        <span>${parentId ? 'Title of the new unit' : 'Title of the new fonds'}</span>
-        <input id="new-unit-title" autocomplete="off" required>
-      </label>
-      <p class="form-status error" id="new-unit-error"></p>
-      <div class="scheme-actions">
-        <button type="submit" class="minor-button">Create</button>
-        <button type="button" class="minor-button" id="new-unit-cancel">Cancel</button>
-      </div>
-    </form>`;
-
-  const form = document.getElementById('form-new-unit');
-  const input = document.getElementById('new-unit-title');
-  const cancel = () => {
-    if (parentId) void openUnit(parentId);
-    else closeSchemeRecord();
-  };
-
-  input.focus();
-  document.getElementById('new-unit-cancel').addEventListener('click', cancel);
-  form.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') cancel();
-  });
-  form.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = input.value.trim();
-    if (title) void createUnit(parentId, title);
-  });
-}
-
-async function createUnit(parentId, title) {
-  // The default level follows the parent's: inside a fonds usually comes a
-  // section, and inside a section a series.
-  const padre = scheme.nodes.find((n) => n.id === parentId);
-  const fallback = !padre
-    ? 'fonds'
-    : padre.level === 'fonds'
-      ? 'section'
-      : padre.level === 'section'
-        ? 'series'
-        : padre.level === 'series'
-          ? 'subseries'
-          : 'item';
-
-  try {
-    const r = await fetch('/api/unit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title: title.trim(), level: fallback, parent_id: parentId ?? null }),
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error ?? 'it was not created');
-
-    if (parentId) scheme.expanded.add(parentId);
-    scheme.chosen = d.id;
-    scheme.nodes = await fetchJson('/api/classification');
-    renderClassificationTree();
-    await openUnit(d.id);
-    void renderBrowser();
-  } catch (e) {
-    const notice = document.getElementById('new-unit-error');
-    if (notice) notice.textContent = `Could not create it: ${e.message}`;
-    else alert(`Could not create it: ${e.message}`);
-  }
-}
-
-// Scheme actions.
-document.addEventListener('click', async (e) => {
-  const plegar = e.target.closest('[data-collapse-unit]');
-  if (plegar) {
-    const id = Number(plegar.dataset.collapseUnit);
-    if (scheme.expanded.has(id)) scheme.expanded.delete(id);
-    else scheme.expanded.add(id);
-    renderClassificationTree();
-    return;
-  }
-
-  const open = e.target.closest('[data-open-unit]');
-  if (open) {
-    const id = Number(open.dataset.openUnit);
-    // Clicking the open unit again closes the panel.
-    if (scheme.chosen === id && document.querySelector('#form-unit')) closeSchemeRecord();
-    else await openUnit(id);
-    return;
-  }
-
-  if (e.target.closest('#scheme-close')) {
-    closeSchemeRecord();
-    return;
-  }
-
-  if (e.target.closest('#scheme-new-fonds')) {
-    askUnitTitle(null);
-    return;
-  }
-
-  const hija = e.target.closest('[data-create-child]');
-  if (hija) {
-    askUnitTitle(Number(hija.dataset.createChild));
-    return;
-  }
-
-  const verDocs = e.target.closest('[data-view-unit-docs]');
-  if (verDocs) {
-    const id = Number(verDocs.dataset.viewUnitDocs);
-    const n = scheme.nodes.find((x) => x.id === id);
-    state.query = '';
-    state.type = null;
-    state.tag = null;
-    state.century = null;
-    state.unit = String(id);
-    state.unitTitle = n?.title ?? '';
-    state.page = 1;
-    goTo('search');
-    return;
-  }
-
-  const remove = e.target.closest('[data-remove-unit]');
-  if (remove) {
-    const id = Number(remove.dataset.removeUnit);
-    const n = scheme.nodes.find((x) => x.id === id);
-    if (
-      !confirm(
-        `Delete "${n?.title ?? 'this unit'}" from the scheme?\n\n` +
-          'The documents and units hanging from it are not deleted:\n' +
-          'they move up a level.',
-      )
-    ) {
-      return;
-    }
-
-    try {
-      const r = await fetch(`/api/unit/${id}`, { method: 'DELETE' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? 'it was not deleted');
-
-      scheme.chosen = null;
-      scheme.nodes = await fetchJson('/api/classification');
-      renderClassificationTree();
-      const record = document.getElementById('scheme-record');
-      if (record) record.innerHTML = '';
-      void renderBrowser();
-    } catch (err) {
-      alert(`Could not remove it: ${err.message}`);
-    }
-  }
-});
-
-// Automatic saving of the unit record.
-document.addEventListener('input', (e) => {
-  const field = e.target.closest('[data-unit-field]');
-  const form = field?.closest('#form-unit');
-  if (!form) return;
-  saveUnitField(Number(form.dataset.unitRecord), field.dataset.unitField, field.value);
-});
-
-document.addEventListener('change', async (e) => {
-  const sel = e.target.closest('select[data-unit-field]');
-  if (sel) {
-    const form = sel.closest('#form-unit');
-    if (form) saveUnitField(Number(form.dataset.unitRecord), sel.dataset.unitField, sel.value);
-    return;
-  }
-
-  // Move the unit to another point of the scheme.
-  const padre = e.target.closest('#unit-parent');
-  if (!padre) return;
-
-  const form = padre.closest('.scheme-record')?.querySelector('#form-unit');
-  if (!form) return;
-  const id = Number(form.dataset.unitRecord);
-  const notice = document.getElementById('unit-state');
-
-  try {
-    const r = await fetch(`/api/unit/${id}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ parent_id: padre.value === '' ? null : Number(padre.value) }),
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error ?? 'it was not moved');
-
-    if (padre.value) scheme.expanded.add(Number(padre.value));
-    scheme.nodes = await fetchJson('/api/classification');
-    renderClassificationTree();
-    if (notice) {
-      notice.textContent = 'Moved';
-      notice.className = 'form-status ok';
-    }
-    void renderBrowser();
-  } catch (err) {
-    if (notice) {
-      notice.textContent = err.message;
-      notice.className = 'form-status error';
-    }
-  }
-});
-
-
-/* ---------- Quick review of the suggested records ---------- */
-
-/**
- * The indexer reads each file name and proposes a record. Most are correct,
- * so reviewing them is mostly confirming: the document and its record are
- * shown, and it is accepted or corrected with a single key.
- */
-// `correcting` holds the document taken to the viewer to be corrected, and
-// `corrected` whether it actually got described: together they decide whether
-// the record leaves the queue on return or stays pending.
-// `decided` are the records accepted or dismissed in this session, oldest to
-// newest: the last one is the one «Undo» reverts.
-const review = {
-  cola: [], idx: 0, total: 0, done: 0, corrigiendo: null, corregido: false, decided: [],
-};
-
-/** Puts the last decided record back in the queue. */
-async function undoLastReview() {
-  const d = review.decided[review.decided.length - 1];
-  if (!d) return;
-  try {
-    const r = await fetch('/api/review/undo', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ documents: [d.id] }),
-    });
-    if (!r.ok) return;
-  } catch {
-    return;
-  }
-  review.decided.pop();
-  review.cola.splice(review.idx, 0, d);
-  review.done = Math.max(0, review.done - 1);
-  review.total++;
-  renderReview();
-}
-
-const undoButton = () =>
-  review.decided.length
-    ? '<button id="rev-undo" class="rev-batch">↶ Undo the last one <kbd>Z</kbd></button>'
-    : '';
-
-const recentLink =
-  '<button id="rev-recent" class="rev-batch">See what was reviewed recently</button>';
-
-async function showReview() {
-  main.innerHTML = '<p class="loading">Loading…</p>';
-  review.done = 0;
-  review.corrigiendo = null;
-  review.corregido = false;
-  await fetchQueue(true);
-  renderReview();
-}
-
-async function fetchQueue(reset = false) {
-  const r = await fetchJson(`/api/review/queue?limit=25${reset ? '' : ''}`);
-  review.cola = r.results;
-  review.idx = 0;
-  review.total = r.total;
-}
-
-function renderReview() {
-  const d = review.cola[review.idx];
-
-  if (!d) {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${review.total === 0 ? 'Nothing left to review' : 'Batch finished'}</h1>
-        <p class="search-summary">
-          ${review.done > 0 ? `You have reviewed ${formatNumber(review.done)} records. ` : ''}
-          ${review.total > 0 ? `${formatNumber(review.total)} left to review.` : ''}
-        </p>
-        ${review.total > 0 ? '<button id="rev-seguir">Fetch the next batch</button>' : ''}
-        <p>${undoButton()} ${recentLink}</p>
-      </div>`;
-    return;
-  }
-
-  const avisos = JSON.parse(d.warnings ?? '[]');
-  const img = d.thumbnail
-    ? `<img src="/thumb/${esc(d.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((d.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
-
-  main.innerHTML = `
-    <div class="review">
-      <div class="rev-header">
-        <span class="rev-progreso">
-          ${formatNumber(review.total)} to review / ${review.idx + 1} of this batch
-        </span>
-        ${undoButton()}
-        ${recentLink}
-        ${
-          (d.confidence ?? 0) >= 0.9
-            ? '<button id="rev-batch" class="rev-batch">Accept all the reliable ones at once</button>'
-            : ''
-        }
-        <span class="rev-confidence">Reading reliability: ${Math.round((d.confidence ?? 0) * 100)} %</span>
-      </div>
-
-      <div class="rev-body">
-        <button class="rev-image" id="rev-open" title="Open in the viewer (V)">${img}</button>
-
-        <div class="rev-record">
-          <p class="rev-file">${esc(d.name)}</p>
-          <p class="rev-path">${esc(d.unit_title ?? '')}</p>
-
-          <dl class="rev-data">
-            <dt>Record type</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? 'not recognised')}</dd>
-            <dt>People</dt>
-            <dd>${esc(d.person ?? '—')}${d.person_2 ? ` <span style="opacity:.6">and</span> ${esc(d.person_2)}` : ''}</dd>
-            <dt>Year</dt><dd>${readableYear(d.year)}</dd>
-            ${d.page ? `<dt>Page</dt><dd>${d.page}</dd>` : ''}
-          </dl>
-
-          ${
-            avisos.length
-              ? `<p class="rev-warnings">${avisos
-                  .map((a) => `<span class="tag">${esc(WARNINGS[a] ?? a)}</span>`)
-                  .join(' ')}</p>`
-              : ''
-          }
-
-          <div class="rev-actions">
-            <button id="rev-accept" class="rev-yes">Accept <kbd>Enter</kbd></button>
-            <button id="rev-correct">Correct <kbd>C</kbd></button>
-            <button id="rev-dismiss">Not a record <kbd>N</kbd></button>
-          </div>
-          <p class="rev-help">
-            <kbd>→</kbd> skip without deciding / <kbd>V</kbd> view the document
-          </p>
-        </div>
-      </div>
-    </div>`;
-}
-
-async function decideReview(action) {
-  const d = review.cola[review.idx];
-  if (!d) return;
-
-  if (action === 'correct') {
-    // Correcting means describing: the viewer opens with the form already
-    // in place. Closing it resumes the queue, and the record counts as
-    // settled if something was really described (the server decides on
-    // save).
-    review.corrigiendo = d.id;
-    await openDocument(d.id, -1);
-    document.querySelector('[data-tab="describe"]')?.click();
-    return;
-  }
-
-  if (action !== 'skip') {
-    const path = action === 'accept' ? '/api/review/accept' : '/api/review/dismiss';
-    try {
-      const r = await fetch(path, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documents: [d.id] }),
-      });
-      if (!r.ok) return;
-      review.done++;
-      review.total = Math.max(0, review.total - 1);
-      review.decided.push(d);
-    } catch {
-      return; // offline: do not advance, so the decision is not lost
-    }
-  }
-
-  review.idx++;
-  if (review.idx >= review.cola.length) {
-    // The next batch is fetched automatically if there is work left.
-    if (review.total > 0) await fetchQueue();
-  }
-  renderReview();
-}
-
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#rev-accept')) void decideReview('accept');
-  else if (e.target.closest('#rev-dismiss')) void decideReview('dismiss');
-  else if (e.target.closest('#rev-correct')) void decideReview('correct');
-  else if (e.target.closest('#rev-open')) {
-    const d = review.cola[review.idx];
-    if (d) void openDocument(d.id, -1);
-  } else if (e.target.closest('#rev-seguir')) void showReview();
-  else if (e.target.closest('#rev-batch')) void acceptReliableBatch();
-  else if (e.target.closest('#rev-undo')) void undoLastReview();
-  else if (e.target.closest('#rev-recent')) void showRecentReview();
-  else if (e.target.closest('#rev-back')) {
-    // showReview resets the counter, but not what was decided in the session.
-    void showReview();
-  }
-});
-
-/* ---------- What was reviewed recently ---------- */
-
-const ago = (stamp) => {
-  const t = new Date(`${stamp.replace(' ', 'T')}Z`);
-  const min = Math.round((Date.now() - t.getTime()) / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  if (min < 1440) return `${Math.round(min / 60)} h ago`;
-  return t.toLocaleDateString();
-};
-
-async function showRecentReview() {
-  main.innerHTML = '<p class="loading">Loading…</p>';
-  let r;
-  try {
-    r = await fetchJson('/api/review/recent');
-  } catch {
-    main.innerHTML = '<p>Could not load what was reviewed.</p>';
-    return;
-  }
-
-  const batches = r.batches
-    .map(
-      (b) => `<li class="rec-row">
-        <div class="rec-text">
-          <strong>Accepted in one go: ${formatNumber(b.n)} records</strong>
-          <span class="rec-meta">${ago(b.decided_at)}</span>
-        </div>
-        <button class="minor-button" data-rec-batch="${esc(b.batch)}">Undo the batch</button>
-      </li>`,
-    )
-    .join('');
-
-  const rows = r.individual
-    .map(
-      (x) => `<li class="rec-row">
-        <div class="rec-text">
-          <strong>${esc(x.person ?? x.name)}</strong>
-          <span class="rec-meta">
-            ${esc(RECORD_TYPES[x.record_type] ?? 'not recognised')} · ${readableYear(x.year)} ·
-            ${x.status === 'accepted' ? 'accepted' : 'dismissed'} ${ago(x.decided_at)}
-          </span>
-          <span class="rec-meta">${esc(x.name)}</span>
-        </div>
-        <button class="minor-button" data-rec-correct="${x.id}">Correct</button>
-        <button class="minor-button" data-rec-undo="${x.id}">Back to the queue</button>
-      </li>`,
-    )
-    .join('');
-
-  main.innerHTML = `
-    <div class="rev-recent">
-      <div class="scheme-head">
-        <h1>Recently reviewed</h1>
-        <button id="rev-back" class="minor-button">← Back to the review</button>
-      </div>
-      <p class="search-summary">
-        «Back to the queue» undoes the decision and the record reappears to be reviewed.
-        «Correct» opens the document to describe it by hand.
-      </p>
-      ${batches || rows ? `<ul class="rec-list">${batches}${rows}</ul>` : '<p>Nothing yet.</p>'}
-    </div>`;
-}
-
-document.addEventListener('click', async (e) => {
-  const batch = e.target.closest('[data-rec-batch]');
-  const one = e.target.closest('[data-rec-undo]');
-  const correct = e.target.closest('[data-rec-correct]');
-
-  if (correct) {
-    await openDocument(Number(correct.dataset.recCorrect), -1);
-    document.querySelector('[data-tab="describe"]')?.click();
-    return;
-  }
-  if (!batch && !one) return;
-
-  const body = batch
-    ? { batch: batch.dataset.recBatch }
-    : { documents: [Number(one.dataset.recUndo)] };
-  try {
-    const r = await fetch('/api/review/undo', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) throw new Error();
-    // What is undone here is no longer «the last one» of the session.
-    review.decided = [];
-  } catch {
-    alert('Could not undo it.');
-    return;
-  }
-  void showRecentReview();
-});
-
-/**
- * Accepts in one go every record that was read well.
- *
- * The indexer gets the vast majority right; reviewing one by one what is
- * already correct is wasted work. The doubtful ones still go through review.
- */
-async function acceptReliableBatch() {
-  if (!confirm(
-      'Every record read with high reliability will be accepted as good.\n\n' +
-        'You can undo it later from «See what was reviewed recently».',
-    )) return;
-
-  main.innerHTML = '<p class="loading">Accepting records…</p>';
-  const batch = `l${Date.now().toString(36)}`;
-
-  try {
-    let accepted = 0;
-    // It is done in batches so thousands of ids are not sent at once.
-    for (;;) {
-      const r = await fetchJson('/api/review/queue?limit=50');
-      const fiables = r.results.filter((x) => (x.confidence ?? 0) >= 0.9).map((x) => x.id);
-      if (fiables.length === 0) break;
-
-      const resp = await fetch('/api/review/accept', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ documents: fiables, batch }),
-      });
-      if (!resp.ok) break;
-      accepted += fiables.length;
-    }
-    review.decided = []; // the batch is undone whole from the list
-
-    review.done += accepted;
-    await showReview();
-  } catch {
-    await showReview();
-  }
-}
-
-// Review shortcuts, only while that screen is in front.
-document.addEventListener('keydown', (e) => {
-  if (state.section !== 'review' || !viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
-
-  switch (e.key) {
-    case 'Enter':
-      void decideReview('accept');
-      break;
-    case 'c':
-    case 'C':
-      void decideReview('correct');
-      break;
-    case 'n':
-    case 'N':
-      void decideReview('dismiss');
-      break;
-    case 'ArrowRight':
-      void decideReview('skip');
-      break;
-    case 'z':
-    case 'Z':
-      void undoLastReview();
-      break;
-    case 'v':
-    case 'V': {
-      const d = review.cola[review.idx];
-      if (d) void openDocument(d.id, -1);
-      break;
-    }
-    default:
-      return;
-  }
-  e.preventDefault();
-});
-
-/* ---------- People: matching against the tree ---------- */
-
-/**
- * Identifies in Gramps whoever gives each document its name.
- *
- * This is the sibling of the review, but one step further in: there you
- * confirm *what* the document says, here *who* it is about. What decides
- * between two namesakes is always the date, so each candidate is shown with
- * the year of the fact that supports it.
- */
-const matches = { queue: [], idx: 0, done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map() };
-
-async function showMatches() {
-  main.innerHTML = '<p class="loading">Matching against the tree…</p>';
-  matches.done = 0;
-  matches.idx = 0;
-  matches.chosen.clear();
-
-  try {
-    const r = await fetchJson('/api/matches/queue?limit=25');
-    matches.queue = r.results ?? [];
-    matches.total = r.total ?? matches.queue.length;
-    matches.certain_count = r.certain_count ?? 0;
-    matches.reviewed = r.reviewed ?? 0;
-  } catch (e) {
-    main.innerHTML = `<div class="review-end"><h1>Cannot match</h1>
-      <p class="search-summary">${esc(e.message)}. Connect the Gramps tree from Home.</p></div>`;
-    return;
-  }
-  renderMatch();
-}
-
-function renderMatch() {
-  const s = matches.queue[matches.idx];
-
-  if (!s) {
-    const remaining = matches.total > matches.queue.length;
-
-    // Only reviewed records are offered here. With none reviewed, "nothing
-    // left" would read as if the work were done when it has not started.
-    if (!remaining && matches.done === 0) {
-      main.innerHTML = `
-        <div class="review-end">
-          <h1>${matches.reviewed ? 'No matches in the tree' : 'Nothing to match yet'}</h1>
-          <p class="search-summary">
-            ${
-              matches.reviewed
-                ? `None of your ${formatNumber(matches.reviewed)} reviewed records matches a
-                   person in your Gramps tree by name and date, or they are already linked.`
-                : `This screen proposes people from your Gramps tree for the records
-                   you have reviewed, and you have not reviewed any yet.`
-            }
-            Review more records in <strong>Review</strong> and the ones the tree can
-            identify will appear here.
-          </p>
-          <button id="sug-go-review">Go to Review</button>
-        </div>`;
-      return;
-    }
-
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>${remaining ? 'Batch finished' : 'Nothing left to identify'}</h1>
-        <p class="search-summary">
-          ${matches.done > 0 ? `You have identified ${formatNumber(matches.done)} people. ` : ''}
-          ${remaining
-            ? `${formatNumber(matches.total - matches.queue.length)} left to match.`
-            : 'As you review more records, the ones the tree can identify will appear here.'}
-        </p>
-        ${remaining ? '<button id="sug-next">Fetch the next batch</button>' : ''}
-      </div>`;
-    return;
-  }
-
-  const img = s.thumbnail
-    ? `<img src="/thumb/${esc(s.thumbnail)}" alt="">`
-    : `<div class="no-img"><span class="no-img-ext">${esc((s.extension ?? '').replace('.', '').toUpperCase())}</span></div>`;
-
-  main.innerHTML = `
-    <div class="review">
-      <div class="rev-header">
-        <span class="rev-progreso">
-          ${formatNumber(matches.total)} to identify / ${matches.idx + 1} of this batch
-        </span>
-        ${matches.certain_count > 1 ? `<button id="sug-lote" class="rev-batch">Link the ${formatNumber(matches.certain_count)} certain ones</button>` : ''}
-        ${s.couple ? '<span class="rev-confidence">Both spouses match</span>' : ''}
-      </div>
-
-      <div class="rev-body">
-        <button class="rev-image" id="sug-open" title="Open in the viewer (V)">${img}</button>
-
-        <div class="rev-record">
-          <p class="rev-file">${esc(s.file)}</p>
-          <p class="rev-path">${esc(s.unit_title ?? '')}</p>
-
-          <dl class="rev-data">
-            <dt>Record type</dt><dd>${esc(RECORD_TYPES[s.record_type] ?? 'not recognised')}</dd>
-            <dt>Year</dt><dd>${readableYear(s.year)}</dd>
-            <dt>Role</dt><dd>${esc(s.role)}</dd>
-          </dl>
-
-          ${s.people.map((p, i) => personBlock(p, i)).join('')}
-
-          <div class="rev-actions">
-            <button id="sug-accept" class="rev-yes">Link <kbd>Enter</kbd></button>
-            <button id="sug-skip">Not now <kbd>→</kbd></button>
-          </div>
-          <p class="rev-help">
-            What you link can be changed later, from the entry.
-          </p>
-        </div>
-      </div>
-    </div>`;
-}
-
-/** A spouse or the subject, with their candidates from the tree. */
-function personBlock(p, idx) {
-  if (p.candidates.length === 0) {
-    return `<div class="sug-person">
-      <p class="sug-read">${esc(p.name)}</p>
-      <p class="sug-empty">Not in the tree, or recorded under another spelling</p>
-    </div>`;
-  }
-
-  const key = String(idx);
-  if (!matches.chosen.has(key)) {
-    // An uncertain candidate comes unticked: if it did not, pressing Enter
-    // would be enough to accept an identification the matching itself does
-    // not support.
-    const first = p.candidates[0];
-    matches.chosen.set(key, first.certainty === 'uncertain' ? '' : first.gramps_id);
-  }
-  const chosen = matches.chosen.get(key);
-
-  const options = p.candidates
-    .map(
-      (c) => `
-      <label class="sug-option ${c.gramps_id === chosen ? 'elegida' : ''}">
-        <input type="radio" name="sug-${idx}" value="${esc(c.gramps_id)}"
-               data-person="${idx}" ${c.gramps_id === chosen ? 'checked' : ''}>
-        <span class="sug-name">${esc(c.name)}</span>
-        <span class="tag cert-${esc(c.certainty)}">${esc(c.certainty)}</span>
-        <span class="sug-reason">${esc(c.event_type)} of ${c.year} · ${esc(c.reason)}</span>
-      </label>`,
-    )
-    .join('');
-
-  return `<div class="sug-person">
-    <p class="sug-read">${esc(p.name)}</p>
-    <div class="sug-options">${options}</div>
-    <label class="sug-none">
-      <input type="radio" name="sug-${idx}" value="" data-person="${idx}"
-             ${chosen === '' ? 'checked' : ''}>
-      None of these
-    </label>
-  </div>`;
-}
-
-/** Saves the chosen links and moves on to the next document. */
-async function decideMatch(action) {
-  const s = matches.queue[matches.idx];
-  if (!s) return;
-
-  if (action === 'link') {
-    const links = [];
-    s.people.forEach((p, i) => {
-      const grampsId = matches.chosen.get(String(i));
-      if (!grampsId) return;
-      const c = p.candidates.find((x) => x.gramps_id === grampsId);
-      if (!c) return;
-      links.push({
-        document: s.document,
-        gramps_id: c.gramps_id,
-        name: c.name,
-        role: s.role,
-        certainty: c.certainty,
-      });
-    });
-
-    if (links.length > 0) {
-      try {
-        const r = await fetch('/api/matches/accept', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ links }),
-        });
-        if (!r.ok) throw new Error('not saved');
-        matches.done += links.length;
-      } catch {
-        return; // offline: do not advance, so the decision is not lost
-      }
-    }
-  }
-
-  matches.chosen.clear();
-  matches.idx++;
-  renderMatch();
-}
-
-/**
- * Links in one stroke everything about which no doubt is possible.
- *
- * The server resolves it over the whole archive, not over the batch on
- * screen: pressing the button once per batch would be exactly the repetitive
- * work this screen exists to save.
- */
-async function acceptCertainMatches() {
-  if (matches.certain_count === 0) return;
-  if (
-    !confirm(
-      `${formatNumber(matches.certain_count)} documents whose identification admits no doubt will be linked:\n` +
-        'a unique name in the tree and a matching date.\n\n' +
-        'You can undo any of them from its entry.',
-    )
-  ) {
-    return;
-  }
-
-  main.innerHTML = '<p class="loading">Linking…</p>';
-  try {
-    const r = await fetch('/api/matches/accept-certain', { method: 'POST' });
-    if (!r.ok) throw new Error('it could not be linked');
-    matches.done += (await r.json()).saved ?? 0;
-  } catch {
-    /* it reloads either way: what was saved will show, what was not stays queued */
-  }
-  await showMatches();
-}
-
-document.addEventListener('change', (e) => {
-  const option = e.target.closest('[data-person]');
-  if (!option) return;
-  matches.chosen.set(option.dataset.person, option.value);
-  for (const l of document.querySelectorAll(`[name="sug-${option.dataset.person}"]`)) {
-    l.closest('.sug-option')?.classList.toggle('elegida', l.checked);
-  }
-});
-
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#sug-accept')) void decideMatch('link');
-  else if (e.target.closest('#sug-skip')) void decideMatch('skip');
-  else if (e.target.closest('#sug-next')) void showMatches();
-  else if (e.target.closest('#sug-go-review')) void goTo('review');
-  else if (e.target.closest('#sug-lote')) void acceptCertainMatches();
-  else if (e.target.closest('#sug-open')) {
-    const s = matches.queue[matches.idx];
-    if (s) void openDocument(s.document, -1);
-  }
-});
-
-// Matching shortcuts, only while that screen is in front.
-document.addEventListener('keydown', (e) => {
-  if (state.section !== 'people' || !viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
-
-  switch (e.key) {
-    case 'Enter':
-      void decideMatch('link');
-      break;
-    case 'ArrowRight':
-      void decideMatch('skip');
-      break;
-    case 'v':
-    case 'V': {
-      const s = matches.queue[matches.idx];
-      if (s) void openDocument(s.document, -1);
-      break;
-    }
-    default:
-      return;
-  }
-  e.preventDefault();
-});
-
-/* ---------- Lagunas documentales ---------- */
-
-/**
- * Which facts in the tree have no document backing them up.
- *
- * This is the one screen that looks not at what is held but at what is
- * missing: it turns the archive into a work plan for the next visit.
- */
-async function showGaps() {
-  main.innerHTML = '<p class="loading">Crossing the tree with the archive…</p>';
-
-  let r;
-  try {
-    r = await fetchJson('/api/gaps');
-  } catch {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>The Gramps tree is needed</h1>
-        <p class="search-summary">
-          This screen crosses the facts in your tree with the documents you
-          hold. Connect it from <strong>Home</strong>.
-        </p>
-      </div>`;
-    return;
-  }
-
-  if (r.total === 0) {
-    main.innerHTML = `
-      <div class="review-end">
-        <h1>Nothing to cross yet</h1>
-        <p class="search-summary">
-          Link documents to people in the tree from each document's record,
-          and what is left to find will appear here.
-        </p>
-      </div>`;
-    return;
-  }
-
-  const pct = r.total > 0 ? Math.round((r.covered / r.total) * 100) : 0;
-
-  main.innerHTML = `
-    <h1>What is left to find</h1>
-    <p class="search-summary">
-      Of ${formatNumber(r.total)} documentable facts in your tree, you have a record for
-      <strong>${formatNumber(r.covered)}</strong> (${pct} %).
-      <strong>${formatNumber(r.gaps.length)}</strong>${r.truncated ? ' or more' : ''} are missing.
-    </p>
-
-    <div class="coverage-bar" role="img"
-         aria-label="${pct} per cent of the facts documented">
-      <div class="bc-fill" style="width:${pct}%"></div>
-    </div>
-
-    <div class="figures" style="margin-top:1.2rem">
-      ${r.byType
-        .map(
-          (t) => `
-        <button class="figure" data-gap-type="${esc(t.type)}">
-          <div class="n">${formatNumber(t.n)}</div>
-          <div class="et">${esc(RECORD_TYPES[t.type] ?? t.type)} with no document</div>
-        </button>`,
-        )
-        .join('')}
-    </div>
-
-    <h2 style="margin-top:2rem">Still to find</h2>
-    <p class="search-summary" style="margin-bottom:.8rem">
-      Facts from the last 25 years are not listed: archives apply
-      closure periods and those entries cannot be requested yet.
-    </p>
-    <div class="list" id="lista-gaps">
-      ${r.gaps.slice(0, 200).map(gapRow).join('')}
-    </div>
-    ${
-      r.gaps.length > 200
-        ? `<p class="search-summary" style="margin-top:1rem">
-             Showing the 200 most recent of ${formatNumber(r.gaps.length)}.
-           </p>`
-        : ''
-    }`;
-}
-
-function gapRow(l) {
-  return `
-    <div class="row row-laguna">
-      <div class="gap-record">${esc(RECORD_TYPES[l.expected_record] ?? l.expected_record)}</div>
-      <div>
-        <div class="gap-person">${esc(l.person)}</div>
-        <div class="path">
-          ${l.date ? esc(l.date) : 'no date'}
-          ${l.place ? ` · ${esc(l.place)}` : ''}
-          ${l.citations > 0 ? ` · <span class="gap-citations">${l.citations} citation(s) in Gramps</span>` : ''}
-        </div>
-      </div>
-      <button data-search-gap="${esc(l.person)}" title="Search the archive">Search</button>
-    </div>`;
-}
-
-// Clicking a gap searches for that person in the archive: the document may
-// be indexed but not yet linked.
-document.addEventListener('click', (e) => {
-  const search = e.target.closest('[data-search-gap]');
-  if (search) {
-    clearFilters();
-    state.query = search.dataset.searchGap;
-    document.getElementById('q').value = state.query;
-    goTo('search');
-    return;
-  }
-
-  const byType = e.target.closest('[data-gap-type]');
-  if (byType) {
-    const lines = document.querySelectorAll('.row-laguna');
-    const buscado = RECORD_TYPES[byType.dataset.gapType] ?? byType.dataset.gapType;
-    for (const f of lines) {
-      const recordType = f.querySelector('.gap-record')?.textContent.trim();
-      f.hidden = recordType !== buscado;
-    }
-  }
-});
-
 async function showDuplicates() {
-  main.innerHTML = '<p class="loading">Loading…</p>';
+  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
   const groups = await fetchJson('/api/duplicates');
 
   if (!groups.length) {
     main.innerHTML = `
-      <h1>Duplicates</h1>
+      <h1>${tr('Duplicates')}</h1>
       <p class="search-summary">
-        No repeated files: every document in the archive has unique content.
+        ${tr('No repeated files: every document in the archive has unique content.')}
       </p>`;
     return;
   }
 
   main.innerHTML = `
-    <h1>Duplicates</h1>
-    <p class="search-summary">${formatNumber(groups.length)} groups of files with identical content.</p>
+    <h1>${tr('Duplicates')}</h1>
+    <p class="search-summary">${tr('{0} groups of files with identical content.', formatNumber(groups.length))}</p>
     ${groups
       .map(
         (g) => `<div class="dup-group">
-          <h3>${g.copies} copies of the same content</h3>
+          <h3>${tr('{0} copies of the same content', g.copies)}</h3>
           <div class="list">
             ${g.files
               .map(
                 (f) => `<div class="row">
                   ${f.thumbnail ? `<img src="/thumb/${esc(f.thumbnail)}" alt="">` : '<div></div>'}
                   <div><div>${esc(f.name)}</div><div class="path">${esc(f.path)}</div></div>
-                  <button data-doc="${f.id}">View</button>
+                  <button data-doc="${f.id}">${tr('View')}</button>
                 </div>`,
               )
               .join('')}
@@ -2202,6 +1217,13 @@ async function showDuplicates() {
       )
       .join('')}`;
 }
+
+document.addEventListener('click', (e) => {
+  const view = e.target.closest('[data-places-view]');
+  if (!view) return;
+  state.placesView = view.dataset.placesView;
+  goTo('places');
+});
 
 /* ---------- Visor ---------- */
 
@@ -2213,7 +1235,23 @@ async function showDuplicates() {
  */
 const viewerHistory = [];
 
-async function openDocument(id, idx, options = {}) {
+/**
+ * Identifier of the latest opening. A large file can take seconds, and an
+ * opening that has been overtaken must not paint anything over the newer one:
+ * what is typed in the record is saved to the document it was painted for.
+ */
+let currentOpening = 0;
+
+export async function openDocument(id, idx, options = {}) {
+  const opening = ++currentOpening;
+
+  // Opening adds one step to the history, so that Back closes the viewer;
+  // moving from one document to the next stays within that step.
+  if (!options.fromUrl) {
+    if (state.documentoAbierto) history.replaceState(history.state, '', urlFor(id));
+    else history.pushState({ viewer: true }, '', urlFor(id));
+  }
+
   // Where we came from is noted, except when going back (which pops it).
   if (!options.goingBack && !viewer.hidden && state.documentoAbierto &&
       state.documentoAbierto !== id) {
@@ -2224,7 +1262,10 @@ async function openDocument(id, idx, options = {}) {
   const atras = document.getElementById('viewer-back');
   if (atras) atras.hidden = viewerHistory.length === 0;
 
+  // What was being typed may be about this very document.
+  await saveNow();
   const d = await fetchJson(`/api/document/${id}`);
+  if (opening !== currentOpening) return;
   state.indiceAbierto = idx ?? -1;
   state.zoom = 1;
   state.desplazado = { x: 0, y: 0 };
@@ -2234,10 +1275,34 @@ async function openDocument(id, idx, options = {}) {
   applyFilters();
 
   visorTitulo.textContent = d.name;
+  visorImg.alt = d.name;
   docFinder.family = familyOf(d);
   closeDocFinder();
+  closeEntry();
+
+  // The record is painted before the file loads, so it never shows the
+  // previous document's data under this one's title.
+  visorFicha.classList.remove('editing');
+  visorFicha.innerHTML = `
+    <div class="record-head">
+      <button type="button" id="record-edit">${tr('Edit')}</button>
+      <p class="form-status" id="form-status" role="status"></p>
+    </div>
+    <div id="record-read">${readPanel(d)}</div>
+    <div id="record-write" hidden>${descriptionForm(d)}</div>
+    <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
+    <div class="record-tags" id="record-tags" data-document="${d.id}"></div>
+    <div id="record-file">${filePanel(d)}</div>`;
+  // Opened to be described, the form is open as soon as it is painted:
+  // waiting for the file would leave it closed for as long as a large PDF
+  // takes to load, and opening it then would undo a «Done» pressed meanwhile.
+  if (options.editing) setEditing(true);
+
+  void renderRecordTags(d.id, d.tags ?? []);
+  void renderGramps(d.id, d.linked ?? []);
 
   await showByFormat(d);
+  if (opening !== currentOpening) return;
 
   // If we got here searching for something, the viewer opens straight at the
   // first match: landing at the start of the document would mean hunting by
@@ -2248,44 +1313,99 @@ async function openDocument(id, idx, options = {}) {
     docFinder.family !== 'image' &&
     docFinder.family !== 'other'
   ) {
-    const term = state.query.replace(/^"|"$/g, '');
-    openDocFinder(term);
+    const result = state.results.find((r) => r.id === d.id);
+    // Then what was typed, operators and all: the finder reads them too.
+    for (const term of [...matchedIn(result?.snippet), state.query]) {
+      await openDocFinder(term);
+      if (opening !== currentOpening || docFinder.marks.length > 0) break;
+    }
   }
-
-  visorFicha.innerHTML = `
-    <nav class="record-pestanas">
-      <button class="active" data-tab="data">Data</button>
-      <button data-tab="describe">
-        Describe${d.description ? ' <span class="described-dot"></span>' : ''}
-      </button>
-    </nav>
-
-    <div data-panel-record="data">${dataPanel(d)}</div>
-
-    <div data-panel-record="describe" hidden>${descriptionForm(d)}</div>`;
-
-  void renderRecordTags(d.id, d.tags ?? []);
-
-  viewer.hidden = false;
-  document.body.style.overflow = 'hidden';
 }
 
-/** Contents of the Data tab: what is known about the document right now. */
-function dataPanel(d) {
-  const avisos = JSON.parse(d.warnings ?? '[]');
+/**
+ * What the document says where it matched the search, to find it in there: it
+ * may not be what was typed, but another spelling ('Ysabel') or with words in
+ * between ('María Antonia García'). First the whole passage and, should it be
+ * split in two in the document, its first word.
+ */
+function matchedIn(snippet) {
+  const marks = [...(snippet ?? '').matchAll(/\[[^\]]*\]/g)];
+  if (marks.length === 0) return [];
+
+  // The passage is the shortest stretch with as many matches as words: those
+  // required, not the operators nor the words left out.
+  const words = state.query
+    .split(/[\s|]+/)
+    .filter((w) => w && !['AND', 'OR', 'O'].includes(w.toUpperCase()) && !w.startsWith('-')).length || 1;
+  const n = Math.min(words, marks.length);
+  const stretches = marks
+    .slice(0, marks.length - n + 1)
+    .map((m, i) => snippet.slice(m.index, marks[i + n - 1].index + marks[i + n - 1][0].length))
+    .sort((a, b) => a.length - b.length);
+  return [...new Set([stretches[0], marks[0][0]].map((t) => t.replace(/[[\]]/g, '')))];
+}
+
+/** What is known about the document right now: described, or read from its name. */
+function readPanel(d) {
+  const v = d.description ?? {};
   const breadcrumbs = (d.path_to_root ?? []).map((c) => esc(c.title)).join(' › ');
+  const people = [d.person, d.person_2].filter(Boolean).join(` ${tr('and')} `);
+
+  const list = (pairs) => {
+    const rows = pairs
+      .filter(([, value]) => value)
+      .map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)
+      .join('');
+    return rows ? `<dl>${rows}</dl>` : '';
+  };
+  const text = (label, value) =>
+    value ? `<h4>${label}</h4><p class="record-text">${esc(value)}</p>` : '';
+
+  const date = v.date || (d.year ? String(d.year) : '');
 
   return `
     ${breadcrumbs ? `<div class="breadcrumbs">${breadcrumbs}</div>` : ''}
-    <h3>${esc(d.person ?? d.name)}</h3>
-    ${d.person_2 ? `<p style="margin-top:-.4rem;color:var(--ink-soft)">and ${esc(d.person_2)}</p>` : ''}
+    <h3>${esc(v.title || people || d.name)}</h3>
+    ${v.title && people ? `<p class="record-people">${esc(people)}</p>` : ''}
     <dl>
-      <dt>Record type</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
-      <dt>Year</dt><dd>${readableYear(d.year)}</dd>
-      ${d.page ? `<dt>Page</dt><dd>${d.page}</dd>` : ''}
-      <dt>File</dt><dd>${esc(d.name)}</dd>
-      <dt>Size</dt><dd>${fileSize(d.bytes)}${d.width ? ` / ${d.width}x${d.height}` : ''}</dd>
-      <dt>Path</dt><dd style="font-size:.8rem;color:var(--ink-faint)">${esc(d.path)}</dd>
+      <dt>${tr('Type')}</dt><dd>${esc(RECORD_TYPES[d.record_type] ?? '—')}</dd>
+      <dt>${tr('Date')}</dt><dd>${
+        v.date || v.end_date
+          ? esc([showDate(date), showDate(v.end_date)].filter(Boolean).join(' – '))
+          : readableYear(d.year)
+      }</dd>
+      ${d.page ? `<dt>${tr('Page')}</dt><dd>${d.page}</dd>` : ''}
+    </dl>
+    ${list([[tr('Place'), v.place], [tr('Folio'), v.folio]])}
+    ${text(tr('Abstract'), v.abstract)}
+    ${text(tr('Transcription'), v.transcription)}
+    ${text(tr('Notes'), v.notes)}
+    ${list([
+      [tr('Creator'), v.creator],
+      [tr('Reference'), v.reference_code],
+      [tr('Medium'), v.medium],
+      [tr('Condition'), v.condition],
+      [tr('Provenance'), v.provenance_name],
+    ])}
+    ${
+      d.recorded?.length
+        ? `<h4>${tr('People recorded in it')}</h4>
+           <ul class="record-recorded">${d.recorded
+             .map((p) => `<li>${esc(p.name)} <span>${esc(roleLabel(p.role))}</span></li>`)
+             .join('')}</ul>`
+        : ''
+    }`;
+}
+
+/** About the file itself, which is not edited. */
+function filePanel(d) {
+  const avisos = JSON.parse(d.warnings ?? '[]');
+
+  return `
+    <dl>
+      <dt>${tr('File')}</dt><dd>${esc(d.name)}</dd>
+      <dt>${tr('Size')}</dt><dd>${fileSize(d.bytes)}${d.width ? ` / ${d.width}x${d.height}` : ''}</dd>
+      <dt>${tr('Path')}</dt><dd style="font-size:.8rem;color:var(--ink-faint)">${esc(d.path)}</dd>
     </dl>
     ${
       avisos.length
@@ -2297,26 +1417,35 @@ function dataPanel(d) {
     ${
       d.duplicates?.length
         ? `<p style="margin-top:.9rem;font-size:.85rem">
-             <strong>${d.duplicates.length}</strong> identical copy/copies in other folders.</p>`
+             ${plural(
+               d.duplicates.length,
+               '<strong>{0}</strong> identical copy in other folders.',
+               '<strong>{0}</strong> identical copies in other folders.',
+             )}</p>`
         : ''
     }
-    <div class="record-tags" id="record-tags" data-document="${d.id}"></div>
+    ${
+      d.image_pages > 1
+        ? `<p class="gramps-pista">${tr(`This file holds {0} pages and only the first is
+             shown. Open the original to see the rest.`, d.image_pages)}</p>`
+        : ''
+    }
     <p style="margin-top:1.2rem">
-      <a class="original-link" href="/file/${d.id}" target="_blank" rel="noopener">Open the original in a new tab</a>
+      <a class="original-link" href="/file/${d.id}" target="_blank" rel="noopener">${tr('Open the original in a new tab')}</a>
     </p>
     <details style="margin-top:1rem">
-      <summary style="cursor:pointer;font-size:.85rem;color:var(--ink-soft)">Keyboard shortcuts</summary>
+      <summary style="cursor:pointer;font-size:.85rem;color:var(--ink-soft)">${tr('Keyboard shortcuts')}</summary>
       <dl style="margin-top:.5rem;grid-template-columns:62px 1fr;font-size:.8rem">
-        <dt>← →</dt><dd>previous and next document</dd>
-        <dt>+ −</dt><dd>zoom in and out</dd>
-        <dt>0</dt><dd>fit to the window</dd>
-        <dt>F</dt><dd>search inside the document</dd>
-        <dt>Enter</dt><dd>next match (Shift: previous)</dd>
-        <dt>L</dt><dd>reading mode</dd>
-        <dt>I</dt><dd>invert</dd>
-        <dt>A</dt><dd>adjustments panel</dd>
-        <dt>R</dt><dd>reset</dd>
-        <dt>Esc</dt><dd>close</dd>
+        <dt>← →</dt><dd>${tr('previous and next document')}</dd>
+        <dt>+ −</dt><dd>${tr('zoom in and out')}</dd>
+        <dt>0</dt><dd>${tr('fit to the window')}</dd>
+        <dt>F</dt><dd>${tr('search inside the document')}</dd>
+        <dt>${tr('Enter')}</dt><dd>${tr('next match (Shift: previous)')}</dd>
+        <dt>L</dt><dd>${tr('reading mode')}</dd>
+        <dt>I</dt><dd>${tr('invert')}</dd>
+        <dt>A</dt><dd>${tr('adjustments panel')}</dd>
+        <dt>R</dt><dd>${tr('reset')}</dd>
+        <dt>Esc</dt><dd>${tr('close')}</dd>
       </dl>
     </details>`;
 }
@@ -2326,7 +1455,7 @@ let catalogueChanged = false;
 
 /**
  * A correction changes how the document is classified, dated and sorted: the
- * Data tab, the side browser and the list behind the viewer must all say so.
+ * record, the side browser and the list behind the viewer must all say so.
  */
 async function refreshAfterSave(docId) {
   catalogueChanged = true;
@@ -2339,10 +1468,10 @@ async function refreshAfterSave(docId) {
 
   try {
     const d = await fetchJson(`/api/document/${docId}`);
-    const panel = document.querySelector('[data-panel-record="data"]');
+    const panel = document.getElementById('record-read');
     if (!panel || state.documentoAbierto !== docId) return;
-    panel.innerHTML = dataPanel(d);
-    void renderRecordTags(d.id, d.tags ?? []);
+    panel.innerHTML = readPanel(d);
+    document.getElementById('record-file').innerHTML = filePanel(d);
   } catch {
     /* it shows on the next opening */
   }
@@ -2357,7 +1486,8 @@ function redrawBehindViewer() {
     const top = main.scrollTop;
     void showSearch().then(() => main.scrollTo({ top }));
   } else if (state.section === 'home') {
-    void showHome();
+    const focused = document.activeElement?.id;
+    void showHome().then(() => focused && document.getElementById(focused)?.focus());
   }
 }
 
@@ -2365,20 +1495,33 @@ function redrawBehindViewer() {
 
 const SELECTABLE_RECORD_TYPES = [
   ['', '—'],
-  ['birth', 'Birth'],
-  ['baptism', 'Baptism'],
-  ['marriage', 'Marriage'],
-  ['burial', 'Burial'],
-  ['marriage_licence', 'Marriage licence'],
-  ['confirmation', 'Confirmation'],
-  ['nuptial_blessing', 'Nuptial blessing'],
-  ['record', 'Register entry'],
-  ['index', 'Index'],
-  ['census', 'Census or roll'],
-  ['notarial', 'Notarial record'],
-  ['lawsuit', 'Lawsuit'],
-  ['other', 'Other'],
+  ['birth', tr('Birth')],
+  ['baptism', tr('Baptism')],
+  ['marriage', tr('Marriage')],
+  ['burial', tr('Burial')],
+  ['marriage_licence', tr('Marriage licence')],
+  ['confirmation', tr('Confirmation')],
+  ['nuptial_blessing', tr('Nuptial blessing')],
+  ['record', tr('Register entry')],
+  ['index', tr('Index')],
+  ['census', tr('Census or roll')],
+  ['notarial', tr('Notarial record')],
+  ['lawsuit', tr('Lawsuit')],
+  ['other', tr('Other')],
 ];
+
+/**
+ * The options of a document's type: the records, and then what is not one.
+ * Choosing one of the latter settles its review as «not a record».
+ */
+function typeOptions(selected) {
+  const option = ([v, text]) =>
+    `<option value="${v}"${v === selected ? ' selected' : ''}>${text}</option>`;
+  const [blank, ...records] = SELECTABLE_RECORD_TYPES;
+  return `${option(blank)}
+    <optgroup label="${tr('Acts and records')}">${records.map(option).join('')}</optgroup>
+    <optgroup label="${tr('Other documents')}">${NON_RECORD_TYPES.map((t) => option([t, RECORD_TYPES[t]])).join('')}</optgroup>`;
+}
 
 /**
  * Archival description form.
@@ -2394,7 +1537,11 @@ function descriptionForm(d) {
   const suggested = {
     record_type: v.record_type ?? d.record_type ?? '',
     people: v.people ?? [d.person, d.person_2].filter(Boolean).join(' · '),
+    // The town of a census, read from its name ('CENSO VALVERDE 1841').
+    place: v.place ?? d.place ?? '',
     date: v.date ?? (isDoubtfulYear(d.year) ? '' : (d.year ?? '')),
+    // The end of a span read from the name ('1851-1898'), like the start.
+    end_date: v.end_date ?? (v.date == null && !isDoubtfulYear(d.year) ? (d.end_date ?? '') : ''),
   };
 
   const field = (id, tag, value, extra = '') => `
@@ -2411,88 +1558,63 @@ function descriptionForm(d) {
 
   return `
     <form class="record-form" id="form-descripcion" data-document="${d.id}">
-      <p class="form-status" id="form-status"></p>
+      ${field('title', tr('Title'), v.title, `placeholder="${tr('Baptisms, book 3')}"`)}
 
       <label class="field">
-        <span>Record type</span>
-        <select id="des-record_type" data-field="record_type">
-          ${SELECTABLE_RECORD_TYPES.map(
-            ([value, text]) =>
-              `<option value="${value}"${value === suggested.record_type ? ' selected' : ''}>${text}</option>`,
-          ).join('')}
-        </select>
+        <span>${tr('Type')}</span>
+        <select id="des-record_type" data-field="record_type">${typeOptions(suggested.record_type)}</select>
       </label>
 
-      ${field('people', 'People', suggested.people, 'placeholder="Separated by ·"')}
-      ${field('date', 'Date', suggested.date, 'placeholder="1802 · 1802-05 · 1802-05-14"')}
-      ${field('place', 'Place', v.place, 'placeholder="Parish or town"')}
-      ${field('folio', 'Folio', v.folio, 'placeholder="45v"')}
-      ${area('abstract', 'Abstract', v.abstract, 2)}
-      ${area('transcription', 'Transcription', v.transcription, 5)}
+      ${field('people', tr('People'), suggested.people, `placeholder="${tr('Separated by ·')}"`)}
+      <div class="field-pair">
+        ${field('date', tr('Date'), suggested.date, 'placeholder="1802-05-14"')}
+        ${field('end_date', tr('End date'), suggested.end_date, `placeholder="${tr('If a period')}"`)}
+      </div>
+      ${field('place', tr('Place'), suggested.place, `placeholder="${tr('Parish or town')}" list="des-places-suggested" autocomplete="off"`)}
+      <datalist id="des-places-suggested"></datalist>
+      ${field('folio', tr('Folio'), v.folio, 'placeholder="45v"')}
+      ${area('abstract', tr('Abstract'), v.abstract, 2)}
+      ${area('transcription', tr('Transcription'), v.transcription, 5)}
 
       <details class="advanced-field">
-        <summary>Context and condition</summary>
-        ${field('creator', 'Creator', v.creator, 'placeholder="Parish of St Mary"')}
-        ${field('reference_code', 'Original reference', v.reference_code, 'placeholder="PR/StM/B/3"')}
-        ${field('medium', 'Medium', v.medium, 'placeholder="Paper"')}
-        ${field('condition', 'Condition', v.condition, 'placeholder="Good / faded ink"')}
+        <summary>${tr('Context and condition')}</summary>
+        ${field('creator', tr('Creator'), v.creator, `placeholder="${tr('Parish of St Mary')}"`)}
+        ${field('reference_code', tr('Original reference'), v.reference_code, 'placeholder="PR/StM/B/3"')}
+        ${field('medium', tr('Medium'), v.medium, `placeholder="${tr('Paper')}"`)}
+        ${field('condition', tr('Condition'), v.condition, `placeholder="${tr('Good / faded ink')}"`)}
       </details>
 
       <div class="field" id="field-provenance">
-        <span>Provenance</span>
+        <span>${tr('Provenance')}</span>
         <select id="des-provenance" data-procedencia="${d.id}"></select>
       </div>
+      <label class="field">
+        <span>${tr('Place in the scheme')}</span>
+        <select id="des-unit" data-unit-of="${d.id}" data-unit="${d.unit_id ?? ''}"></select>
+      </label>
 
-      <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
-
-      ${area('notes', 'Notes', v.notes, 2)}
+      ${area('notes', tr('Notes'), v.notes, 2)}
     </form>`;
 }
 
 /** Saves a field shortly after typing stops. */
-const guardadoPendiente = new Map();
-
 function saveField(docId, field, value) {
-  // Keyed by document too: otherwise typing in the next one within the delay
-  // would cancel the save of this one.
-  const key = `${docId}:${field}`;
-  clearTimeout(guardadoPendiente.get(key));
-  guardadoPendiente.set(
-    key,
-    setTimeout(async () => {
-      const notice = document.getElementById('form-status');
-      try {
-        const r = await fetch(`/api/description/${docId}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        if (!r.ok) throw new Error('not saved');
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-        markAsDescribed(docId);
-        void refreshAfterSave(docId);
-      } catch {
-        if (notice) {
-          notice.textContent = 'Could not save';
-          notice.className = 'form-status error';
-        }
-      }
-    }, 600),
-  );
+  const note = (error) => {
+    if (state.documentoAbierto === docId) noteSaving(document.getElementById('form-status'), error);
+  };
+
+  saveLater(`/api/description/${docId}`, field, value, {
+    saved: () => {
+      note();
+      markAsDescribed(docId);
+      void refreshAfterSave(docId);
+    },
+    failed: note,
+  });
 }
 
-/** Reflects in the list and the tab that the document is now described. */
+/** Reflects in the list that the document is now described. */
 function markAsDescribed(docId) {
-  const tab = document.querySelector('[data-tab="describe"]');
-  if (tab && !tab.querySelector('.described-dot')) {
-    tab.insertAdjacentHTML('beforeend', ' <span class="described-dot"></span>');
-  }
   const card = document.querySelector(`.doc[data-doc="${docId}"]`);
   if (card) card.dataset.described = '1';
 }
@@ -2503,8 +1625,33 @@ document.addEventListener('input', (e) => {
   if (!field) return;
   const form = field.closest('#form-descripcion');
   if (!form) return;
+  if (field.dataset.field === 'place') suggestDescriptionPlaces(field.value);
   saveField(Number(form.dataset.document), field.dataset.field, field.value);
 });
+
+/**
+ * Offers the places already used, so that "New York" and "new york" do not end
+ * up as two entries. Typing freely still works: these are only suggestions.
+ */
+let placeSuggestTimer = null;
+function suggestDescriptionPlaces(text) {
+  clearTimeout(placeSuggestTimer);
+  placeSuggestTimer = setTimeout(async () => {
+    const list = document.getElementById('des-places-suggested');
+    if (!list || !text.trim()) return;
+    try {
+      const lugares = await fetchJson(`/api/places/suggest?q=${encodeURIComponent(text)}`);
+      list.innerHTML = lugares
+        .map(
+          (l) =>
+            suggestionOption(l.name, plural(l.documents, '{0} document', '{0} documents')),
+        )
+        .join('');
+    } catch {
+      /* without suggestions you can still type */
+    }
+  }, 150);
+}
 document.addEventListener('change', (e) => {
   const field = e.target.closest('select[data-field]');
   if (!field) return;
@@ -2513,30 +1660,214 @@ document.addEventListener('change', (e) => {
   saveField(Number(form.dataset.document), field.dataset.field, field.value);
 });
 
-// Tabs of the record panel.
-document.addEventListener('click', (e) => {
-  const tab = e.target.closest('[data-tab]');
-  if (!tab) return;
-  const which = tab.dataset.tab;
+/* ---------- Typed dates: readings, and how they are shown ---------- */
 
-  for (const b of document.querySelectorAll('[data-tab]')) {
-    b.classList.toggle('active', b === tab);
+/**
+ * Dates are stored as partial ISO-8601, but people type them any way they
+ * like, and read them in their own order. The user picks that order once; it
+ * decides which reading of an ambiguous date comes first and how stored dates
+ * are shown. Nothing typed is blocked: the field only offers readings.
+ */
+function getDateOrder() {
+  const saved = readTextPreference('regesta.dateOrder', '');
+  return saved in DATE_ORDERS ? saved : guessOrder(navigator.language);
+}
+
+/** A stored date in the order the user chose; text that is not ISO stays as typed. */
+function showDate(value) {
+  return formatDate(value, getDateOrder());
+}
+
+/** Is this input one of the date fields of the description or of an entry? */
+function isDateField(el) {
+  if (!el || el.tagName !== 'INPUT') return false;
+  if (el.closest('#batch-panel')) return ['date', 'end_date'].includes(el.dataset.batchField);
+  if (el.closest('#form-descripcion')) return ['date', 'end_date'].includes(el.dataset.field);
+  if (el.closest('#form-entry')) return el.dataset.entryField === 'date';
+  return false;
+}
+
+/** 'October 11, 1876' in the user's language, to tell the readings apart at a glance. */
+function readableCandidate(c) {
+  const [y, m = '1', d = '1'] = c.iso.split('-');
+  const when = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  const opts =
+    c.precision === 'year'
+      ? { year: 'numeric' }
+      : c.precision === 'month'
+        ? { year: 'numeric', month: 'long' }
+        : { year: 'numeric', month: 'long', day: 'numeric' };
+  try {
+    return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(when);
+  } catch {
+    return c.iso;
   }
-  for (const p of document.querySelectorAll('[data-panel-record]')) {
-    p.hidden = p.dataset.panelRecord !== which;
+}
+
+/** The field the open panel belongs to: Date and End date sit side by side. */
+let dateAssistField = null;
+
+function removeDateAssist() {
+  document.getElementById('date-assist')?.remove();
+  dateAssistField = null;
+}
+
+function updateDateAssist(field) {
+  const order = getDateOrder();
+  const r = parseDate(field.value, order);
+
+  if (r.empty) {
+    removeDateAssist();
+    return;
   }
-  if (which === 'describe') {
+
+  let panel = document.getElementById('date-assist');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'date-assist';
+    panel.className = 'date-assist';
+    // A click on a reading must not take the focus away from the field.
+    panel.addEventListener('mousedown', (e) => {
+      if (!e.target.closest('select')) e.preventDefault();
+    });
+  }
+  dateAssistField = field;
+  const anchor = field.closest('.field-pair') ?? field.closest('label.field') ?? field;
+  if (panel.previousElementSibling !== anchor) anchor.after(panel);
+
+  const options = Object.entries(DATE_ORDERS)
+    .map(
+      ([k, o]) => `<option value="${k}"${k === order ? ' selected' : ''}>${esc(tr(o.label))}</option>`,
+    )
+    .join('');
+
+  // Already in stored form: nothing to choose, but keep showing how it reads,
+  // so a typo such as 1865-02-31 is seen as soon as the last digit is typed.
+  const readings = r.candidates
+    .map((c) =>
+      r.isIso
+        ? `<div class="date-reading date-reading-fixed">
+        <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
+      </div>`
+        : `<button type="button" class="date-reading" data-date-pick="${c.iso}">
+        <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
+      </button>`,
+    )
+    .join('');
+
+  panel.dataset.state = r.recognised ? (r.ambiguous ? 'ambiguous' : 'one') : 'none';
+  panel.innerHTML = `
+    ${
+      r.isIso
+        ? `<p class="date-note">${tr('Read as:')}</p>`
+        : r.ambiguous
+        ? `<p class="date-note">${tr('Which date do you mean?')}</p>`
+        : r.recognised
+          ? `<p class="date-note">${tr('Store it as:')}</p>`
+          : `<p class="date-note date-warn">${tr('Date not recognised. It is saved as you typed it.')}</p>`
+    }
+    ${readings}
+    <label class="date-order">
+      <span>${tr('Read dates as')}</span>
+      <select id="date-order">${options}</select>
+    </label>`;
+}
+
+document.addEventListener('input', (e) => {
+  if (isDateField(e.target)) updateDateAssist(e.target);
+});
+document.addEventListener('focusin', (e) => {
+  if (isDateField(e.target)) updateDateAssist(e.target);
+});
+document.addEventListener('focusout', (e) => {
+  const panel = document.getElementById('date-assist');
+  if (!panel) return;
+  // Moving into the panel itself (its order selector) keeps it open.
+  if (e.relatedTarget && (panel.contains(e.relatedTarget) || isDateField(e.relatedTarget))) return;
+  removeDateAssist();
+});
+
+document.addEventListener('click', (e) => {
+  const pick = e.target.closest('[data-date-pick]');
+  if (!pick) return;
+  const field = dateAssistField;
+  if (!field?.isConnected) return;
+  field.value = pick.dataset.datePick;
+  // The ordinary input handler saves it, exactly as if it had been typed.
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  removeDateAssist();
+  field.focus();
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'date-order') return;
+  writePreference('regesta.dateOrder', e.target.value);
+  if (dateAssistField?.isConnected) updateDateAssist(dateAssistField);
+  // The record on screen shows dates in the new order.
+  if (state.documentoAbierto) void refreshAfterSave(state.documentoAbierto);
+});
+
+/** Switches the record between reading it and filling it in. */
+export function setEditing(on) {
+  const form = document.getElementById('record-write');
+  if (!form) return;
+  form.hidden = !on;
+  document.getElementById('record-read').hidden = on;
+  document.getElementById('record-edit').textContent = on ? tr('Done') : tr('Edit');
+  visorFicha.classList.toggle('editing', on);
+  if (on) {
     void loadProvenances();
-    const slot = document.getElementById('field-gramps');
-    // It always repaints: the slot is new for each document, and marking it
-    // as painted left the section empty when the viewer was reopened.
-    if (slot) {
-      const docId = Number(slot.dataset.grampsDoc);
-      void fetchJson(`/api/document/${docId}`).then((d) =>
-        renderGramps(docId, d.description?.gramps_id ?? null),
-      );
+    void loadUnits();
+  }
+}
+
+/** Fills in the list of places of the scheme where the document can hang. */
+async function loadUnits() {
+  const sel = document.getElementById('des-unit');
+  if (!sel) return;
+  try {
+    const nodes = await fetchJson('/api/classification');
+    sel.innerHTML = `<option value="">${tr('— not in the scheme —')}</option>${unitOptions(nodes, sel.dataset.unit)}`;
+  } catch {
+    sel.innerHTML = `<option value="">${tr('The scheme could not be loaded')}</option>`;
+    sel.disabled = true;
+  }
+}
+
+document.addEventListener('change', async (e) => {
+  const sel = e.target.closest('[data-unit-of]');
+  if (!sel) return;
+  const docId = Number(sel.dataset.unitOf);
+  const notice = document.getElementById('form-status');
+  try {
+    const r = await fetch('/api/classification/assign', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ documents: [docId], unit: sel.value ? Number(sel.value) : null }),
+    });
+    if (!r.ok) throw new Error(tr('not saved'));
+    sel.dataset.unit = sel.value;
+    if (notice) {
+      notice.textContent = tr('Saved');
+      notice.className = 'form-status ok';
+    }
+    void refreshAfterSave(docId);
+  } catch {
+    sel.value = sel.dataset.unit;
+    if (notice) {
+      notice.textContent = tr('Could not save');
+      notice.className = 'form-status error';
     }
   }
+});
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#record-edit')) setEditing(!visorFicha.classList.contains('editing'));
+});
+
+// Enter in a field must not reload the page: each field already saves itself.
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'form-descripcion') e.preventDefault();
 });
 
 /* ---------- Link with the Gramps tree ---------- */
@@ -2545,13 +1876,17 @@ document.addEventListener('click', (e) => {
  * Gramps section of the record panel.
  *
  * Gramps is the authority on people; here the document is merely linked to
- * one of them and what Gramps says is displayed: their events, who else takes
+ * some of them and what Gramps says is displayed: their events, who else takes
  * part, the notes and the citations already recorded. Nothing is written to
  * Gramps.
  */
-async function renderGramps(docId, grampsId) {
+let grampsRender = 0;
+
+async function renderGramps(docId, linked) {
+  const render = ++grampsRender;
   const slot = document.getElementById('field-gramps');
-  if (!slot) return;
+  // The answer may arrive after another document has been opened.
+  if (!slot || Number(slot.dataset.grampsDoc) !== docId) return;
 
   let estadoG;
   try {
@@ -2559,61 +1894,111 @@ async function renderGramps(docId, grampsId) {
   } catch {
     return;
   }
-  if (!slot.isConnected) return;
+  if (!slot.isConnected || render !== grampsRender) return;
 
-  if (!estadoG.configured || !estadoG.available) {
-    slot.innerHTML = `
-      <span>Gramps tree</span>
-      <p class="gramps-none">
-        Not connected. Set it up in <strong>Home</strong>, pointing at your
-        <code>sqlite.db</code>. Regesta only reads it, and over a copy.
-      </p>`;
-    return;
+  const connected = estadoG.configured && estadoG.available;
+
+  // With nobody linked, the section is only of use while editing.
+  slot.classList.toggle('edit-only', linked.length === 0);
+
+  if (linked.length) {
+    slot.innerHTML = `<span>${tr('People')}</span><p class="gramps-none">${tr('Loading…')}</p>`;
   }
 
-  if (!grampsId) {
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
-      <div class="gramps-search">
-        <input id="gramps-q" placeholder="Search the tree…" autocomplete="off"
-               data-gramps-doc="${docId}">
-        <div class="gramps-results" id="gramps-results"></div>
-      </div>`;
-    return;
-  }
+  // With several people, their events start folded: unfolded they would push
+  // the second person far down the panel. People who are not in the tree have
+  // no events: they are a plain card, and need no Gramps at all.
+  const cards = await Promise.all(
+    linked.map((person) =>
+      person.gramps_id
+        ? connected
+          ? grampsCard(docId, person, linked.length > 1)
+          : Promise.resolve(grampsGoneCard(docId, person))
+        : Promise.resolve(localCard(docId, person)),
+    ),
+  );
+  if (!slot.isConnected || render !== grampsRender) return;
 
-  slot.innerHTML = '<span>Person in Gramps</span><p class="gramps-none">Loading…</p>';
+  slot.innerHTML = `
+    <span>${tr('People')}</span>
+    ${cards.join('')}
+    <div class="gramps-search ${linked.length ? 'edit-only' : ''}">
+      <input id="gramps-q" autocomplete="off" data-gramps-doc="${docId}"
+             data-linked="${esc(linked.map((p) => p.id).join(' '))}"
+             placeholder="${
+               connected
+                 ? linked.length ? tr('Add another person…') : tr('Search the tree or add a person…')
+                 : linked.length ? tr('Add another person…') : tr('Add a person…')
+             }">
+      <div class="gramps-results" id="gramps-results"></div>
+      ${
+        connected
+          ? ''
+          : `<p class="gramps-none">${tr(`Gramps is not connected: you can still add people that
+             exist only here. Connect your tree in <strong>Home</strong> to link them to it.`)}</p>`
+      }
+    </div>`;
+}
+
+/** A person who exists only in Regesta: no tree, no events. */
+function localCard(docId, person) {
+  return `
+    <div class="gramps-person">
+      <div class="gp-cabecera">
+        <strong>${esc(person.name)}</strong>
+        <span class="gp-badge gp-badge-local" title="${tr('Not in Gramps: recorded in Regesta only')}">${tr('Local')}</span>
+        <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
+                title="${tr('Remove the link')}" aria-label="${tr('Remove the link')}">✕</button>
+      </div>
+    </div>`;
+}
+
+/** A person of the tree while the tree cannot be read. */
+function grampsGoneCard(docId, person) {
+  return `
+    <div class="gramps-person">
+      <div class="gp-cabecera">
+        <strong>${esc(person.name)}</strong>
+        <span class="gp-badge">Gramps</span>
+        <code>${esc(person.gramps_id)}</code>
+        <button type="button" class="gp-remove" data-unlink="${docId}" data-person-id="${person.id}"
+                title="${tr('Remove the link')}" aria-label="${tr('Remove the link')}">✕</button>
+      </div>
+    </div>`;
+}
+
+/** What the tree says about one of the people of a document. */
+async function grampsCard(docId, { gramps_id: grampsId, name }, folded) {
+  const unlink = `data-unlink="${docId}" data-gramps-id="${esc(grampsId)}"`;
 
   try {
     const p = await fetchJson(`/api/gramps/person/${encodeURIComponent(grampsId)}`);
-    if (!slot.isConnected) return;
 
-    const eventos = (p.events ?? [])
-      .slice(0, 8)
-      .map(
+    const list = (p.events ?? []).map(
         (e) => `
         <li class="gramps-evento">
-          <strong>${esc(e.type)}</strong>
+          <strong>${esc(tr(e.type))}</strong>
           ${e.date ? `<span class="ge-fecha">${esc(e.date)}</span>` : ''}
           ${e.place ? `<div class="ge-lugar">${esc(e.place)}</div>` : ''}
           ${
             e.participants?.length
               ? `<div class="ge-gente">${e.participants
-                  .map((x) => `${esc(x.name)} <span class="ge-papel">${esc(x.role)}</span>`)
+                  .map((x) => `${esc(x.name)} <span class="ge-papel">${esc(tr(x.role))}</span>`)
                   .join(' · ')}</div>`
               : ''
           }
           ${e.notes?.length ? `<div class="ge-nota">${esc(e.notes[0].slice(0, 220))}</div>` : ''}
           ${
             e.citations?.length
-              ? `<div class="ge-cita">Cited in: ${e.citations
+              ? `<div class="ge-cita">${tr('Cited in: {0}', e.citations
                   .map((c) => esc(c.source) + (c.page ? ` (${esc(c.page)})` : ''))
-                  .join(' · ')}</div>`
+                  .join(' · '))}</div>`
               : ''
           }
         </li>`,
-      )
-      .join('');
+      );
+    const eventos = list.slice(0, 8).join('');
+    const more = list.slice(8);
 
     // Documents already linked to this person: their documentary trail
     // gathered, without having to search for it by name.
@@ -2634,45 +2019,53 @@ async function renderGramps(docId, grampsId) {
               : `<span class="gp-doc-ext">${esc((o.extension ?? '').replace('.', '').toUpperCase())}</span>`
           }
           <span class="gp-doc-txt">
-            <span class="gp-doc-type">${esc(RECORD_TYPES[o.record_type] ?? 'Document')}</span>
+            <span class="gp-doc-type">${esc(RECORD_TYPES[o.record_type] ?? tr('Document'))}</span>
             ${o.year ? `<span class="gp-doc-year">${o.year}</span>` : ''}
           </span>
-          ${o.id === docId ? '<span class="gp-doc-here">you are here</span>' : ''}
+          ${o.id === docId ? `<span class="gp-doc-here">${tr('you are here')}</span>` : ''}
         </button>`,
       )
       .join('');
 
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
+    const events = eventos
+      ? `<ul class="gramps-eventos">${eventos}</ul>${
+          more.length
+            ? `<details class="gramps-more"><summary>${tr('{0} more', more.length)}</summary>
+                 <ul class="gramps-eventos">${more.join('')}</ul></details>`
+            : ''
+        }`
+      : `<p class="gramps-none">${tr('No events recorded in the tree.')}</p>`;
+
+    return `
       <div class="gramps-person">
         <div class="gp-cabecera">
           <strong>${esc([p.name, p.surname].filter(Boolean).join(' ')) || esc(grampsId)}</strong>
           ${p.dates ? `<span class="gp-fechas">${esc(p.dates)}</span>` : ''}
+          <span class="gp-badge">Gramps</span>
           <code>${esc(p.gramps_id)}</code>
-          <button type="button" class="gp-remove" data-unlink="${docId}" title="Remove the link">✕</button>
+          <button type="button" class="gp-remove" ${unlink} title="${tr('Remove the link')}" aria-label="${tr('Remove the link')}">✕</button>
         </div>
 
         ${
           otros.length > 1
             ? `<div class="gp-docs">
-                 <p class="gp-docs-title">${otros.length} documents for this person</p>
+                 <p class="gp-docs-title">${tr('{0} documents for this person', otros.length)}</p>
                  <div class="gp-docs-lista">${listaDocs}</div>
                </div>`
             : ''
         }
 
         ${
-          eventos
-            ? `<ul class="gramps-eventos">${eventos}</ul>`
-            : '<p class="gramps-none">No events recorded in the tree.</p>'
+          folded && eventos
+            ? `<details><summary>${tr('Events in the tree')}</summary>${events}</details>`
+            : events
         }
       </div>`;
   } catch {
-    slot.innerHTML = `
-      <span>Person in Gramps</span>
+    return `
       <p class="gramps-none">
-        <code>${esc(grampsId)}</code> is no longer in the tree.
-        <button type="button" class="gp-remove" data-unlink="${docId}">Remove the link</button>
+        ${tr('{0} (<code>{1}</code>) is no longer in the tree.', esc(name), esc(grampsId))}
+        <button type="button" class="gp-remove" ${unlink}>${tr('Remove the link')}</button>
       </p>`;
   }
 }
@@ -2696,23 +2089,55 @@ document.addEventListener('input', (e) => {
     }
 
     try {
-      const list = await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`);
-      box.innerHTML = list.length
-        ? list
-            .map(
-              (p) => `
+      const [found, here] = await Promise.all([
+        fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`).catch(() => []),
+        fetchJson(`/api/people?q=${encodeURIComponent(text)}`).catch(() => []),
+      ]);
+      const already = new Set(field.dataset.linked.split(' ').filter(Boolean));
+      // People already recorded here that are not in the tree; those of the
+      // tree come from the tree itself, with their dates.
+      const locals = here.filter((p) => !p.gramps_id && !already.has(String(p.id)));
+      const inTree = found.filter((p) => {
+        const known = here.find((x) => x.gramps_id === p.gramps_id);
+        return !(known && already.has(String(known.id)));
+      });
+
+      const rows = [
+        ...inTree.map(
+          (p) => `
             <button type="button" class="gramps-op" data-link-to="${esc(p.gramps_id)}" data-document="${docId}">
               <span class="go-name">
                 ${esc([p.name, p.surname].filter(Boolean).join(' ')) || esc(p.gramps_id)}
               </span>
               <span class="go-data">
                 ${p.dates ? `<span class="go-fechas">${esc(p.dates)}</span>` : ''}
+                <span class="gp-badge">Gramps</span>
                 <code>${esc(p.gramps_id)}</code>
               </span>
             </button>`,
-            )
-            .join('')
-        : '<p class="gramps-none">Nobody by that name in the tree.</p>';
+        ),
+        ...locals.map(
+          (p) => `
+            <button type="button" class="gramps-op" data-link-person="${p.id}" data-document="${docId}">
+              <span class="go-name">${esc(p.name)}</span>
+              <span class="go-data">
+                <span class="gp-badge gp-badge-local">${tr('Local')}</span>
+              </span>
+            </button>`,
+        ),
+      ];
+
+      // A name nobody has yet can be added as a person of Regesta alone.
+      const exact = [...inTree.map((p) => [p.name, p.surname].filter(Boolean).join(' ')), ...locals.map((p) => p.name)]
+        .some((n) => n.toLowerCase() === text.toLowerCase());
+      if (!exact) {
+        rows.push(`
+            <button type="button" class="gramps-op gramps-new" data-link-new="${esc(text)}" data-document="${docId}">
+              <span class="go-name">${tr('Add “{0}” as a local person', esc(text))}</span>
+              <span class="go-data"><span class="gp-badge gp-badge-local">${tr('Local')}</span></span>
+            </button>`);
+      }
+      box.innerHTML = rows.join('');
     } catch {
       box.innerHTML = '';
     }
@@ -2720,39 +2145,46 @@ document.addEventListener('input', (e) => {
 });
 
 /**
- * Stores or removes the link. A failure is said out loud: showing the person
- * card without having saved it looks exactly like success.
+ * Adds or removes a link, and returns who is linked now. A failure is said out
+ * loud: showing the person card without having saved it looks exactly like
+ * success.
  */
-async function saveGrampsLink(docId, grampsId) {
+async function saveGrampsLink(docId, who, remove = false) {
   try {
     const r = await fetch('/api/gramps/link', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ document: docId, gramps_id: grampsId }),
+      body: JSON.stringify({ document: docId, ...who, remove }),
     });
-    if (!r.ok) throw new Error('not saved');
-    return true;
+    if (!r.ok) throw new Error(tr('not saved'));
+    return (await r.json()).linked;
   } catch {
     const notice = document.getElementById('form-status');
     if (notice) {
-      notice.textContent = 'Could not save the link';
+      notice.textContent = tr('Could not save the link');
       notice.className = 'form-status error';
     }
-    return false;
+    return null;
   }
 }
 
 // Link and unlink.
 document.addEventListener('click', async (e) => {
-  const enlazar = e.target.closest('[data-link-to]');
+  const enlazar = e.target.closest('[data-link-to], [data-link-person], [data-link-new]');
   if (enlazar) {
     // Propagation is stopped: without this the click reaches the handler
     // that opens documents and the whole viewer reloads.
     e.stopPropagation();
     const docId = Number(enlazar.dataset.document);
-    const grampsId = enlazar.dataset.linkTo;
-    if (await saveGrampsLink(docId, grampsId)) {
-      await renderGramps(docId, grampsId);
+    const who =
+      enlazar.dataset.linkTo !== undefined
+        ? { gramps_id: enlazar.dataset.linkTo }
+        : enlazar.dataset.linkPerson !== undefined
+          ? { person_id: Number(enlazar.dataset.linkPerson) }
+          : { name: enlazar.dataset.linkNew };
+    const linked = await saveGrampsLink(docId, who);
+    if (linked) {
+      await renderGramps(docId, linked);
       markAsDescribed(docId);
     }
     return;
@@ -2761,7 +2193,11 @@ document.addEventListener('click', async (e) => {
   const remove = e.target.closest('[data-unlink]');
   if (remove) {
     const docId = Number(remove.dataset.unlink);
-    if (await saveGrampsLink(docId, null)) await renderGramps(docId, null);
+    const who = remove.dataset.personId
+      ? { person_id: Number(remove.dataset.personId) }
+      : { gramps_id: remove.dataset.grampsId };
+    const linked = await saveGrampsLink(docId, who, true);
+    if (linked) await renderGramps(docId, linked);
   }
 });
 
@@ -2778,12 +2214,12 @@ async function loadProvenances() {
     const current = doc.description?.provenance_id ?? '';
 
     sel.innerHTML = [
-      '<option value="">— not given —</option>',
+      `<option value="">${tr('— not given —')}</option>`,
       ...list.map(
         (p) =>
           `<option value="${p.id}"${String(p.id) === String(current) ? ' selected' : ''}>${esc(p.name)}</option>`,
       ),
-      '<option value="__new">+ New provenance…</option>',
+      `<option value="__new">${tr('+ New provenance…')}</option>`,
     ].join('');
   } catch {
     /* no provenances if it fails */
@@ -2799,7 +2235,7 @@ document.addEventListener('change', async (e) => {
 
   if (sel.value === '__new') {
     const name = prompt(
-      'Name of the provenance\n\nFor example: "Diocesan Archive, visit July 2024"',
+      tr('Name of the provenance\n\nFor example: "Diocesan Archive, visit July 2024"'),
     );
     sel.value = '';
     if (!name?.trim()) return;
@@ -2833,10 +2269,11 @@ async function assignProvenance(docId, procedenciaId) {
       body: JSON.stringify({ documents: [docId], provenance: procedenciaId }),
     });
     if (notice) {
-      notice.textContent = 'Saved';
+      notice.textContent = tr('Saved');
       notice.className = 'form-status ok';
     }
     markAsDescribed(docId);
+    void refreshAfterSave(docId);
   } catch {
     /* it is retried on the next choose */
   }
@@ -2859,12 +2296,12 @@ async function renderRecordTags(docId, alreadySet = []) {
     const puestas = new Set(alreadySet.map((e) => e.id));
     if (todas.length === 0) {
       slot.innerHTML =
-        '<p class="record-lbl-vacio">Create tags in the browser to mark documents.</p>';
+        `<p class="record-lbl-vacio">${tr('Create tags in the browser to mark documents.')}</p>`;
       return;
     }
 
     slot.innerHTML = `
-      <p class="record-lbl-title">Tags</p>
+      <p class="record-lbl-title">${tr('Tags')}</p>
       <div class="record-lbl-lista">
         ${todas
           .map(
@@ -2876,15 +2313,15 @@ async function renderRecordTags(docId, alreadySet = []) {
             </button>`,
           )
           .join('')}
-        <button type="button" class="tag-button tag-new" id="tag-open-new" title="Create a tag">+</button>
+        <button type="button" class="tag-button tag-new" id="tag-open-new" title="${tr('Create a tag')}" aria-label="${tr('Create a tag')}">+</button>
       </div>
       <!-- It has no data-doc: that attribute is used by the handler that opens
            documents from the grid, and a click here would reopen the viewer,
            replacing the record and closing this form. -->
       <form class="record-lbl-nueva" id="form-tag-viewer" data-document="${docId}" hidden>
-        <input id="tag-name-viewer" placeholder="Tag name" maxlength="60"
-               autocomplete="off" aria-label="Name of the new tag">
-        <button type="submit">Create and apply</button>
+        <input id="tag-name-viewer" placeholder="${tr('Tag name')}" maxlength="60"
+               autocomplete="off" aria-label="${tr('Name of the new tag')}">
+        <button type="submit">${tr('Create and apply')}</button>
       </form>`;
   } catch {
     /* no tags shown if it fails; not critical */
@@ -2933,9 +2370,9 @@ document.addEventListener('submit', async (e) => {
       // which is what the user expects on typing a name they already use.
       const todas = await fetchJson('/api/tags');
       tagId = todas.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id;
-      if (!tagId) throw new Error('tag not found');
+      if (!tagId) throw new Error(tr('tag not found'));
     } else {
-      throw new Error('it could not be created');
+      throw new Error(tr('it could not be created'));
     }
 
     await fetch('/api/tag', {
@@ -2949,9 +2386,10 @@ document.addEventListener('submit', async (e) => {
 
     const doc = await fetchJson(`/api/document/${docId}`);
     await renderRecordTags(docId, doc.tags ?? []);
+    catalogueChanged = true;
     if (arbolActivo === 'tags') void renderBrowser();
   } catch {
-    field.setCustomValidity('The tag could not be created');
+    field.setCustomValidity(tr('The tag could not be created'));
     field.reportValidity();
     setTimeout(() => field.setCustomValidity(''), 2500);
   }
@@ -2975,6 +2413,10 @@ document.addEventListener('click', async (e) => {
         apply: poner,
       }),
     });
+    // So that the card in the grid behind the viewer is redrawn on closing,
+    // even if the record was never put into edit mode.
+    catalogueChanged = true;
+    if (viewer.hidden) redrawBehindViewer();
     if (arbolActivo === 'tags') void renderBrowser();
   } catch {
     // The visual change is undone if it did not reach the server.
@@ -3006,6 +2448,9 @@ function familyOf(d) {
  * through an image element, so a PDF or a text file opened blank.
  */
 async function showByFormat(d) {
+  // Images and unsupported files load nothing here, but they still have to
+  // abandon a PDF that is on its way.
+  const mine = ++currentLoad;
   const family = familyOf(d);
   const canvas = document.getElementById('viewer-canvas');
   canvas.hidden = family !== 'image';
@@ -3025,6 +2470,7 @@ async function showByFormat(d) {
     family === 'text' || family === 'word' || family === 'pdf' || family === 'html',
   );
 
+  if (family !== 'pdf') pdfViewer.close();
   // Image adjustments do not apply outside the image viewer.
   if (family !== 'image') togglePanel(false);
 
@@ -3034,6 +2480,13 @@ async function showByFormat(d) {
     viewer.hidden = false;
     document.body.style.overflow = 'hidden';
     await new Promise((listo) => requestAnimationFrame(listo));
+    if (mine !== currentLoad) return;
+    holdFocus(viewer);
+  }
+  // What is read by scrolling takes the focus, so that the keys scroll it.
+  if (!hasFocus(viewer) || document.activeElement === viewer) {
+    const scrolled = document.getElementById(`viewer-${family}`);
+    (scrolled?.tabIndex === 0 ? scrolled : viewer).focus({ preventScroll: true });
   }
 
   // The content is awaited, so it can be searched as soon as it opens.
@@ -3052,7 +2505,16 @@ function showImage(d) {
   closeEntry();
   void loadCrops(d.id);
 
-  fuenteOriginal = `/file/${d.id}`;
+  // No browser shows a TIFF: the server turns it into something it does.
+  fuenteOriginal = /^\.tiff?$/i.test(d.extension ?? '') ? `/image/${d.id}` : `/file/${d.id}`;
+  const mine = currentLoad;
+  visorImg.onerror = () => {
+    // Emptying the image on closing is not a failure.
+    if (mine !== currentLoad) return;
+    document.getElementById('viewer-canvas').hidden = true;
+    document.getElementById('viewer-other').hidden = false;
+    showOther(d);
+  };
   visorImg.src = fuenteOriginal;
   visorImg.alt = d.person ?? d.name;
   // An archive scan is around 2000 px wide: at 100 % it would overflow the
@@ -3069,171 +2531,42 @@ function showImage(d) {
 /** Identifier of the load in progress, to discard the ones abandoned. */
 let currentLoad = 0;
 
-/**
- * State of the PDF viewer. A null `scale` means 'fitted to width', which is
- * how it opens; a number is a zoom level chosen by the user.
- */
-const pdfEstado = { documento: null, escala: null, paginasHechas: 0, observador: null };
+const pdfViewer = new PdfViewer(
+  document.getElementById('viewer-pdf'),
+  document.getElementById('pdf-sheets'),
+);
 
 async function showPdf(d) {
   const sheets = document.getElementById('pdf-sheets');
   const counter = document.getElementById('pdf-pages');
   const mine = ++currentLoad;
 
-  sheets.innerHTML = '<p class="pdf-loading">Opening the document…</p>';
+  pdfViewer.close();
+  sheets.innerHTML = `<p class="pdf-loading">${tr('Opening the document…')}</p>`;
   counter.hidden = true;
-  pdfEstado.documento = null;
-  pdfEstado.escala = null;
-  pdfEstado.observador?.disconnect();
 
   try {
-    const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument({ url: `/file/${d.id}` }).promise;
-    if (mine !== currentLoad) return; // another document was opened meanwhile
+    if (!(await pdfViewer.open(d.id))) return; // another was opened meanwhile
+    if (mine !== currentLoad) return pdfViewer.close();
 
-    pdfEstado.documento = pdf;
-    counter.textContent = `${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}`;
+    counter.textContent = plural(pdfViewer.pageCount, '{0} page', '{0} pages');
     counter.hidden = false;
-
-    await renderPdf(mine);
+    refreshPdfZoom();
   } catch {
     if (mine !== currentLoad) return;
-    sheets.innerHTML = `<p class="pdf-loading">The PDF could not be opened.
-      <a href="/file/${d.id}" target="_blank" rel="noopener">Open the original</a></p>`;
+    sheets.innerHTML = `<p class="pdf-loading">${tr('The PDF could not be opened.')}
+      <a href="/file/${d.id}" target="_blank" rel="noopener">${tr('Open the original')}</a></p>`;
   }
 }
 
-/** Renders the first pages and prepares the rest for when they come near. */
-async function renderPdf(mine) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  const sheets = document.getElementById('pdf-sheets');
-  sheets.innerHTML = '';
-  pdfEstado.observador?.disconnect();
-
-  // The first are rendered and the rest as scrolling approaches them: a
-  // forty-folio file would take too long all at once.
-  const primeras = Math.min(pdf.numPages, 3);
-  for (let n = 1; n <= primeras; n++) {
-    if (mine !== currentLoad) return;
-    sheets.appendChild(await drawPage(pdf, n));
-  }
-  pdfEstado.paginasHechas = primeras;
-
-  if (pdf.numPages > primeras) prepareRestOfPdf(pdf, primeras, mine, sheets);
+function zoomPdf(action) {
+  pdfViewer.zoom(action);
   refreshPdfZoom();
 }
 
-/** Scale at which it is drawn: the chosen one, or the one that fits the width. */
-function pdfScale(base) {
-  if (pdfEstado.escala !== null) return pdfEstado.escala;
-
-  // The panel may still be unmeasured when the first page is rendered, and a
-  // width of zero would produce tiny pages. In that case it is estimated from
-  // the window, discounting the side record panel.
-  const medido = document.getElementById('viewer-pdf').clientWidth;
-  const wide = medido > 100 ? medido : Math.max(320, window.innerWidth - 380);
-
-  const disponible = Math.min(900, wide - 48);
-  return Math.max(0.2, disponible / base.width);
-}
-
-/** Renders a PDF page onto a canvas at screen resolution. */
-async function drawPage(pdf, formatNumber) {
-  const page = await pdf.getPage(formatNumber);
-  const base = page.getViewport({ scale: 1 });
-
-  // The scale is multiplied by the screen density so the text does not come
-  // out blurry on high-resolution monitors.
-  const escala = pdfScale(base);
-  const densidad = Math.min(2, window.devicePixelRatio || 1);
-  const vista = page.getViewport({ scale: escala * densidad });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = vista.width;
-  canvas.height = vista.height;
-  canvas.style.width = `${vista.width / densidad}px`;
-
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vista }).promise;
-
-  const hoja = document.createElement('div');
-  hoja.className = 'pdf-sheet';
-  hoja.appendChild(canvas);
-  if (pdf.numPages > 1) {
-    const tag = document.createElement('span');
-    tag.className = 'pdf-number';
-    tag.textContent = `${formatNumber} / ${pdf.numPages}`;
-    hoja.appendChild(tag);
-  }
-  return hoja;
-}
-
-/** Changes the magnification and redraws what is on screen. */
-async function zoomPdf(action) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  if (action === 'wide') {
-    pdfEstado.escala = null;
-  } else {
-    // On touching the zoom for the first time, the current on-screen scale
-    // is the starting point, not 1: otherwise the first press would jump.
-    if (pdfEstado.escala === null) {
-      const base = (await pdf.getPage(1)).getViewport({ scale: 1 });
-      pdfEstado.escala = pdfScale(base);
-    }
-    const factor = action === 'mas' ? 1.25 : 1 / 1.25;
-    pdfEstado.escala = Math.max(0.2, Math.min(5, pdfEstado.escala * factor));
-  }
-
-  await renderPdf(currentLoad);
-  document.getElementById('viewer-pdf').scrollTop = 0;
-
-  // Search marks are positioned in pixels over the pages: redrawing at
-  // another scale means recalculating them.
-  if (docFinder.term && docFinder.family === 'pdf') {
-    const guardado = docFinder.current;
-    await findInDocument(docFinder.term);
-    if (guardado >= 0 && docFinder.marks.length > 0) goToMatch(guardado);
-  }
-}
-
 function refreshPdfZoom() {
-  const salida = document.getElementById('pdf-zoom');
-  salida.textContent =
-    pdfEstado.escala === null ? 'Fitted' : `${Math.round(pdfEstado.escala * 100)} %`;
-}
-
-/** Renders the remaining pages as the user scrolls towards them. */
-function prepareRestOfPdf(pdf, done, mine, sheets) {
-  let siguiente = done + 1;
-  let ocupado = false;
-
-  const centinela = document.createElement('div');
-  centinela.style.height = '1px';
-  sheets.appendChild(centinela);
-
-  const observador = new IntersectionObserver(async (entradas) => {
-    if (!entradas[0].isIntersecting || ocupado) return;
-    if (mine !== currentLoad) return observador.disconnect();
-
-    ocupado = true;
-    const hasta = Math.min(pdf.numPages, siguiente + 2);
-    for (; siguiente <= hasta; siguiente++) {
-      if (mine !== currentLoad) return observador.disconnect();
-      sheets.insertBefore(await drawPage(pdf, siguiente), centinela);
-    }
-    pdfEstado.paginasHechas = siguiente - 1;
-    ocupado = false;
-
-    if (siguiente > pdf.numPages) {
-      observador.disconnect();
-      centinela.remove();
-    }
-  });
-  observador.observe(centinela);
-  pdfEstado.observador = observador;
+  document.getElementById('pdf-zoom').textContent =
+    pdfViewer.scale === null ? tr('Fitted') : `${Math.round(pdfViewer.scale * 100)} %`;
 }
 
 /**
@@ -3246,36 +2579,26 @@ async function showWord(d) {
   const panel = document.getElementById('viewer-word');
   const mine = ++currentLoad;
 
-  body.innerHTML = '<p class="pdf-loading">Converting the document…</p>';
+  body.innerHTML = `<p class="pdf-loading">${tr('Converting the document…')}</p>`;
   panel.querySelector('.word-warning')?.remove();
 
   try {
     const r = await fetchJson(`/api/docx/${d.id}`);
     if (mine !== currentLoad) return;
 
-    body.innerHTML = r.html || '<p>The document is empty.</p>';
+    body.innerHTML = r.html || `<p>${tr('The document is empty.')}</p>`;
 
     if (r.warnings?.length) {
       const notice = document.createElement('p');
       notice.className = 'word-warning';
-      notice.textContent = `Some details of the original formatting could not be reproduced (${r.warnings.length}).`;
+      notice.textContent = tr('Some details of the original formatting could not be reproduced ({0}).', r.warnings.length);
       panel.appendChild(notice);
     }
   } catch {
     if (mine !== currentLoad) return;
-    body.innerHTML = `<p>The document could not be converted.
-      <a href="/file/${d.id}" target="_blank" rel="noopener">Open the original</a></p>`;
+    body.innerHTML = `<p>${tr('The document could not be converted.')}
+      <a href="/file/${d.id}" target="_blank" rel="noopener">${tr('Open the original')}</a></p>`;
   }
-}
-
-/** PDF.js is loaded only the first time it is needed. */
-let pdfjsCargado = null;
-function loadPdfJs() {
-  pdfjsCargado ??= import('/vendor/pdfjs/pdf.min.mjs').then((m) => {
-    m.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
-    return m;
-  });
-  return pdfjsCargado;
 }
 
 async function showText(d) {
@@ -3283,7 +2606,7 @@ async function showText(d) {
   const panel = document.getElementById('viewer-text');
   const mine = ++currentLoad;
 
-  body.textContent = 'Loading…';
+  body.textContent = tr('Loading…');
   panel.querySelector('.truncated-text')?.remove();
 
   try {
@@ -3294,12 +2617,12 @@ async function showText(d) {
     if (r.truncated) {
       const notice = document.createElement('p');
       notice.className = 'truncated-text';
-      notice.textContent = 'The file is very long: only the beginning is shown.';
+      notice.textContent = tr('The file is very long: only the beginning is shown.');
       panel.appendChild(notice);
     }
   } catch {
     if (mine !== currentLoad) return;
-    body.textContent = 'The file could not be read.';
+    body.textContent = tr('The file could not be read.');
   }
 }
 
@@ -3357,7 +2680,7 @@ const panelBuscador = document.getElementById('doc-finder');
 const campoBuscador = document.getElementById('df-term');
 const cuentaBuscador = document.getElementById('df-count');
 
-function openDocFinder(term) {
+async function openDocFinder(term) {
   // An image has no text to search.
   if (docFinder.family === 'image' || docFinder.family === 'other') return;
 
@@ -3365,11 +2688,12 @@ function openDocFinder(term) {
   if (term !== undefined) campoBuscador.value = term;
   campoBuscador.focus();
   campoBuscador.select();
-  if (campoBuscador.value) void findInDocument(campoBuscador.value);
+  if (campoBuscador.value) await findInDocument(campoBuscador.value);
 }
 
 function closeDocFinder() {
   panelBuscador.hidden = true;
+  currentFind++;
   clearHighlights();
   docFinder.term = '';
   docFinder.marks = [];
@@ -3388,14 +2712,18 @@ function clearHighlights() {
   for (const brand of document.querySelectorAll('.pdf-mark')) brand.remove();
 }
 
+/** Identifies the latest search: the ones before it are abandoned. */
+let currentFind = 0;
+
 /** Searches for the term and scrolls the view to the first match. */
 async function findInDocument(term) {
+  const mine = ++currentFind;
+  clearHighlights();
   docFinder.term = term;
   docFinder.marks = [];
   docFinder.current = -1;
 
   if (!term.trim()) {
-    clearHighlights();
     cuentaBuscador.textContent = '';
     cuentaBuscador.classList.remove('no-results');
     return;
@@ -3409,78 +2737,33 @@ async function findInDocument(term) {
     const body = htmlBody();
     if (body) docFinder.marks = markInNodes(body, term);
   } else if (docFinder.family === 'pdf') {
-    await findInPdf(term);
+    // The first match is shown as soon as it turns up: going through a whole
+    // book takes a while.
+    cuentaBuscador.classList.remove('no-results');
+    cuentaBuscador.textContent = tr('searching…');
+    await pdfViewer.find(
+      term,
+      (marks) => {
+        docFinder.marks.push(...marks);
+        if (docFinder.current < 0) goToMatch(0);
+        updateCount();
+      },
+      () => mine !== currentFind,
+    );
+    if (mine !== currentFind) return;
   }
 
   updateCount();
-  if (docFinder.marks.length > 0) goToMatch(0);
-}
-
-/**
- * Searches a PDF. The pages containing the term are rendered first, because
- * the match may be on page twenty and waiting for scrolling to reach it would
- * be no use at all.
- */
-async function findInPdf(term) {
-  const pdf = pdfEstado.documento;
-  if (!pdf) return;
-
-  cuentaBuscador.textContent = 'searching…';
-  const pages = await pagesWithTerm(pdf, term);
-  if (docFinder.term !== term) return; // the user kept typing
-
-  if (pages.length === 0) {
-    clearHighlights();
-    return;
-  }
-
-  // Every page holding a match is guaranteed to be rendered.
-  await ensurePages(pages);
-  if (docFinder.term !== term) return;
-
-  const sheets = [...document.querySelectorAll('.pdf-sheet')];
-
-  for (const n of pages) {
-    const hoja = sheets[n - 1];
-    if (!hoja) continue;
-
-    // The scale that matters is the one the page REALLY occupies on screen,
-    // not the one it was rendered at: the container's maximum width may have
-    // shrunk it, and a mark computed from the other ends up misplaced.
-    const canvas = hoja.querySelector('canvas');
-    if (!canvas) continue;
-    const base = (await pdf.getPage(n)).getViewport({ scale: 1 });
-    const escalaReal = canvas.getBoundingClientRect().width / base.width;
-
-    const marks = await markOnPage(pdf, n, hoja, term, escalaReal);
-    docFinder.marks.push(...marks);
-  }
-}
-
-/** Renders whatever pages are missing to cover the ones requested. */
-async function ensurePages(numbers) {
-  const pdf = pdfEstado.documento;
-  const maxima = Math.max(...numbers);
-  if (pdfEstado.paginasHechas >= maxima) return;
-
-  const sheets = document.getElementById('pdf-sheets');
-  const centinela = sheets.querySelector('div[style*="height: 1px"]');
-
-  for (let n = pdfEstado.paginasHechas + 1; n <= maxima; n++) {
-    const hoja = await drawPage(pdf, n);
-    if (centinela) sheets.insertBefore(hoja, centinela);
-    else sheets.appendChild(hoja);
-  }
-  pdfEstado.paginasHechas = maxima;
+  if (docFinder.current < 0 && docFinder.marks.length > 0) goToMatch(0);
 }
 
 function updateCount() {
   const n = docFinder.marks.length;
   cuentaBuscador.classList.toggle('no-results', n === 0);
   if (n === 0) {
-    cuentaBuscador.textContent = docFinder.term ? 'no results' : '';
+    cuentaBuscador.textContent = docFinder.term ? tr('no results') : '';
   } else {
-    cuentaBuscador.textContent = `${docFinder.current + 1} of ${n}`;
+    cuentaBuscador.textContent = tr('{0} of {1}', docFinder.current + 1, n);
   }
 }
 
@@ -3500,7 +2783,9 @@ function goToMatch(idx) {
   // browser has not yet recalculated where each one sits, so scrolling right
   // now would move nothing.
   requestAnimationFrame(() => {
-    marks[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Gliding past a hundred pages would draw them all on the way.
+    const isFar = Math.abs(marks[i].getBoundingClientRect().top) > 3 * window.innerHeight;
+    marks[i].scrollIntoView({ block: 'center', inline: 'nearest', behavior: isFar ? 'auto' : 'smooth' });
   });
   updateCount();
 }
@@ -3514,49 +2799,61 @@ function viewerBack() {
 
 document.getElementById('viewer-back').addEventListener('click', viewerBack);
 
-function closeViewer() {
+function closeViewer(options = {}) {
+  if (!options.fromUrl) {
+    if (history.state?.viewer) history.back();
+    else history.replaceState(null, '', urlFor());
+  }
+  const read = state.documentoAbierto;
   viewer.hidden = true;
+  releaseFocus(viewer, document.getElementById(`open-${read}`) ?? undefined);
   visorImg.src = '';
   viewerHistory.length = 0;
   state.documentoAbierto = null;
   document.getElementById('viewer-back').hidden = true;
   currentLoad++; // discards any load in progress
+  currentOpening++;
   closeDocFinder();
   closeEntry();
   toggleCropMode(false);
-  document.getElementById('pdf-sheets').innerHTML = '';
+  pdfViewer.close();
   document.getElementById('text-body').textContent = '';
   document.getElementById('word-body').innerHTML = '';
   document.getElementById('html-frame').removeAttribute('src');
   document.body.style.overflow = '';
 
   redrawBehindViewer();
-  if (review.corrigiendo !== null) void backFromCorrecting();
+  void backToReview();
 }
 
 /**
- * Resumes the queue after correcting a record in the viewer.
+ * Resumes the queue when the viewer closes over it: the record stays where
+ * it was, or moves on if what was written settled it. Which of the two is for
+ * the server to say.
  *
- * The server is asked again rather than inferring it from what was typed: the
- * document may have been described in an earlier session, in which case there
- * is no change to detect but the record is settled all the same.
+ * It does not matter how the viewer was opened: a record corrected after
+ * opening its image, and not through «Correct», is just as settled, and
+ * showing it again would ask to review what was already done.
  */
-async function backFromCorrecting() {
-  const documento = review.corrigiendo;
-  review.corrigiendo = null;
-  review.corregido = false;
-  if (documento === null) return;
+async function backToReview() {
+  // Only over the record being reviewed: not over the list of what was
+  // reviewed recently, nor over another screen.
+  if (state.section !== 'review' || !main.querySelector('.review')) return;
+  const documento = review.cola[review.idx]?.id;
+  if (documento === undefined) return;
 
-  await fetchQueue(true);
-  // The batch has been rebuilt: if the record is gone, it was settled.
-  const sigue = review.cola.findIndex((d) => d.id === documento);
-  if (sigue >= 0) {
-    review.idx = sigue;
-  } else {
+  try {
+    // The last thing typed may be what settles it.
+    await saveNow();
+    const d = await fetchJson(`/api/document/${documento}`);
+    if (d.suggestion_status === 'pending') return;
+    if (review.cola[review.idx]?.id !== documento) return;
     review.done++;
-    review.idx = 0;
+    review.total = Math.max(0, review.total - 1);
+    await nextReview();
+  } catch {
+    renderReview();
   }
-  renderReview();
 }
 
 function applyZoom() {
@@ -3613,7 +2910,7 @@ function applyFilters() {
  * The coordinates are stored as proportions (0..1), not pixels, so they stay
  * valid even if the zoom changes or the image is regenerated.
  */
-const crops = { active: false, list: [], docId: null, carga: 0 };
+const crops = { active: false, list: [], docId: null, carga: 0, shown: true };
 
 function toggleCropMode(on) {
   const quiere = on ?? !crops.active;
@@ -3622,6 +2919,24 @@ function toggleCropMode(on) {
   const button = document.getElementById('viewer-crop');
   button?.setAttribute('aria-pressed', String(quiere));
   document.getElementById('image-frame')?.classList.toggle('recortando', quiere);
+  // Marking while the marks are hidden would draw blind.
+  if (quiere) toggleMarks(true);
+}
+
+/** Shows or hides the rectangles over the folio, which hide the writing on a crowded one. */
+function toggleMarks(show) {
+  crops.shown = show ?? !crops.shown;
+  document.getElementById('viewer-marks')?.setAttribute('aria-pressed', String(crops.shown));
+  document.getElementById('image-frame')?.classList.toggle('marks-hidden', !crops.shown);
+}
+
+/** The button only makes sense when the document has marks. */
+function syncMarksButton() {
+  const button = document.getElementById('viewer-marks');
+  if (!button) return;
+  const n = crops.list.filter((a) => a.crop_x !== null).length;
+  button.hidden = n === 0;
+  button.textContent = n ? `${tr('Marks')} (${n})` : tr('Marks');
 }
 
 /** Fetches and draws the entries already marked in the document. */
@@ -3650,6 +2965,7 @@ async function loadCrops(docId) {
 function renderCrops() {
   const capa = document.getElementById('crop-layer');
   if (!capa) return;
+  syncMarksButton();
 
   capa.innerHTML = crops.list
     .filter((a) => a.crop_x !== null)
@@ -3668,17 +2984,17 @@ function renderCrops() {
            style="left:${a.crop_x * 100}%; top:${a.crop_y * 100}%;
                   width:${a.crop_w * 100}%; height:${a.crop_h * 100}%">
         <button class="crop-open" data-open-entry="${a.id}"
-                title="Describe this entry: record type, date and who appears in it"
-                aria-label="Describe this entry"></button>
+                title="${tr('Describe this entry: record type, date and who appears in it')}"
+                aria-label="${tr('Describe this entry')}"></button>
         <span class="crop-tag">
           <button class="crop-name" data-open-entry="${a.id}"
-                  title="Describe this entry">
-            ${esc(RECORD_TYPES[a.record_type] ?? 'Not described')}${a.folio ? ` · ${esc(a.folio)}` : ''}
-            ${gente ? `<span class="crop-people" title="${gente} recorded person(s)">${gente}</span>` : ''}
+                  title="${tr('Describe this entry')}">
+            ${esc(RECORD_TYPES[a.record_type] ?? tr('Not described'))}${a.folio ? ` · ${esc(a.folio)}` : ''}
+            ${gente ? `<span class="crop-people" title="${plural(gente, '{0} person recorded', '{0} people recorded')}">${gente}</span>` : ''}
           </button>
           <button class="crop-remove" data-remove-entry="${a.id}"
-                  title="Remove this mark from the folio"
-                  aria-label="Remove this mark">✕ Remove</button>
+                  title="${tr('Remove this mark from the folio')}"
+                  aria-label="${tr('Remove this mark')}">${tr('✕ Remove')}</button>
         </span>
       </div>`;
       },
@@ -3806,11 +3122,11 @@ document.addEventListener('click', async (e) => {
   const escrito = a && (a.abstract || a.transcription || a.notes || a.people?.length);
   if (escrito) {
     const what = [
-      a.abstract && 'an abstract',
-      a.transcription && 'a transcription',
-      a.people?.length && `${a.people.length} recorded person(s)`,
+      a.abstract && tr('an abstract'),
+      a.transcription && tr('a transcription'),
+      a.people?.length && plural(a.people.length, '{0} person recorded', '{0} people recorded'),
     ].filter(Boolean);
-    if (!confirm(`This entry has ${what.join(', ')}.\n\nRemove it from the folio anyway?`)) {
+    if (!confirm(tr('This entry has {0}.\n\nRemove it from the folio anyway?', what.join(', ')))) {
       return;
     }
   }
@@ -3837,34 +3153,35 @@ document.addEventListener('click', async (e) => {
 // The roles the profile declares, most frequent first. The values are the
 // ones the API validates against; the labels are what the user reads.
 const ROLES = [
-  ['subject', 'Subject'],
-  ['father', 'Father'],
-  ['mother', 'Mother'],
-  ['godfather', 'Godfather'],
-  ['godmother', 'Godmother'],
-  ['spouse', 'Spouse'],
-  ['deceased', 'Deceased'],
-  ['witness', 'Witness'],
-  ['paternal_grandfather', 'Paternal grandfather'],
-  ['paternal_grandmother', 'Paternal grandmother'],
-  ['maternal_grandfather', 'Maternal grandfather'],
-  ['maternal_grandmother', 'Maternal grandmother'],
-  ['celebrant', 'Celebrant'],
-  ['grantor', 'Grantor'],
-  ['informant', 'Informant'],
-  ['other', 'Other'],
+  ['subject', tr('Subject')],
+  ['father', tr('Father')],
+  ['mother', tr('Mother')],
+  ['godfather', tr('Godfather')],
+  ['godmother', tr('Godmother')],
+  ['spouse', tr('Spouse')],
+  ['deceased', tr('Deceased')],
+  ['witness', tr('Witness')],
+  ['paternal_grandfather', tr('Paternal grandfather')],
+  ['paternal_grandmother', tr('Paternal grandmother')],
+  ['maternal_grandfather', tr('Maternal grandfather')],
+  ['maternal_grandmother', tr('Maternal grandmother')],
+  ['celebrant', tr('Celebrant')],
+  ['grantor', tr('Grantor')],
+  ['informant', tr('Informant')],
+  ['other', tr('Other')],
 ];
 
+/** How a role is called. */
+export const roleLabel = (role) => ROLES.find(([v]) => v === role)?.[1] ?? role;
+
 const CERTAINTIES = [
-  ['certain', 'Certain'],
-  ['probable', 'Probable'],
-  ['uncertain', 'Uncertain'],
+  ['certain', tr('Certain')],
+  ['probable', tr('Probable')],
+  ['uncertain', tr('Uncertain')],
 ];
 
 const LINK_HINT =
-  'If the person is in your Gramps tree, pick them from the list: that way ' +
-  'they are linked. If they are not -- a godparent, a witness -- type their ' +
-  'name and it is stored here only.';
+  tr('If the person is in your Gramps tree, pick them from the list: that way they are linked. If they are not -- a godparent, a witness -- type their name and it is stored here only.');
 
 /** Which entry is being described. */
 const entry = { id: null };
@@ -3889,7 +3206,7 @@ function openEntry(id) {
   panelPartida.hidden = false;
   viewer.classList.add('with-entry');
   document.getElementById('entry-title').textContent =
-    `Entry ${crops.list.indexOf(a) + 1} of ${crops.list.length}`;
+    tr('Entry {0} of {1}', crops.list.indexOf(a) + 1, crops.list.length);
 
   const field = (k, tag, value, extra = '') => `
     <label class="field">
@@ -3898,11 +3215,11 @@ function openEntry(id) {
     </label>`;
 
   cuerpoPartida.innerHTML = `
-    <p class="form-status" id="entry-state"></p>
+    <p class="form-status" id="entry-state" role="status"></p>
 
     <form class="record-form" id="form-entry" data-entry="${a.id}">
       <label class="field">
-        <span>Record type</span>
+        <span>${tr('Record type')}</span>
         <select data-entry-field="record_type">
           ${SELECTABLE_RECORD_TYPES.map(
             ([v, t]) => `<option value="${v}"${v === (a.record_type ?? '') ? ' selected' : ''}>${t}</option>`,
@@ -3911,45 +3228,45 @@ function openEntry(id) {
       </label>
 
       <div class="field-pair">
-        ${field('date', 'Date', a.date, 'placeholder="1802-05-14"')}
-        ${field('folio', 'Folio', a.folio, 'placeholder="45v"')}
+        ${field('date', tr('Date'), a.date, 'placeholder="1802-05-14"')}
+        ${field('folio', tr('Folio'), a.folio, 'placeholder="45v"')}
       </div>
 
       <label class="field">
-        <span>Place</span>
+        <span>${tr('Place')}</span>
         <input data-entry-field="place" list="places-suggested"
                value="${esc(a.place_name ?? '')}"
-               placeholder="Parish or town" autocomplete="off">
+               placeholder="${tr('Parish or town')}" autocomplete="off">
         <datalist id="places-suggested"></datalist>
       </label>
 
       <label class="field">
-        <span>Abstract</span>
+        <span>${tr('Abstract')}</span>
         <textarea data-entry-field="abstract" rows="2">${esc(a.abstract ?? '')}</textarea>
       </label>
 
       <label class="field">
-        <span>Transcription</span>
+        <span>${tr('Transcription')}</span>
         <textarea data-entry-field="transcription" rows="4">${esc(a.transcription ?? '')}</textarea>
       </label>
     </form>
 
     <div class="entry-people">
-      <h4>Who appears here</h4>
+      <h4>${tr('Who appears here')}</h4>
       <div id="entry-people"></div>
 
       <form class="link-new" id="form-link" data-entry="${a.id}">
-        <input id="vin-name" list="people-suggested" placeholder="Person name"
-               autocomplete="off" aria-label="Person name">
+        <input id="vin-name" list="people-suggested" placeholder="${tr('Person name')}"
+               autocomplete="off" aria-label="${tr('Person name')}">
         <datalist id="people-suggested"></datalist>
         <div class="link-row">
-          <select id="link-role" aria-label="Role">
+          <select id="link-role" aria-label="${tr('Role')}">
             ${ROLES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}
           </select>
-          <select id="link-certainty" aria-label="Certainty">
+          <select id="link-certainty" aria-label="${tr('Certainty')}">
             ${CERTAINTIES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}
           </select>
-          <button type="submit">Add</button>
+          <button type="submit">${tr('Add')}</button>
         </div>
         <p class="adjustments-note" id="link-hint">${esc(LINK_HINT)}</p>
       </form>
@@ -3957,7 +3274,7 @@ function openEntry(id) {
 
     <div class="entry-foot">
       <button class="minor-button peligro" data-remove-entry="${a.id}">
-        Remove this entry from the folio
+        ${tr('Remove this entry from the folio')}
       </button>
     </div>`;
 
@@ -3972,7 +3289,7 @@ function renderEntryPeople() {
   const gente = a?.people ?? [];
 
   if (!gente.length) {
-    box.innerHTML = '<p class="br-empty">You have not recorded anyone yet.</p>';
+    box.innerHTML = `<p class="br-empty">${tr('You have not recorded anyone yet.')}</p>`;
     return;
   }
 
@@ -3983,20 +3300,20 @@ function renderEntryPeople() {
            data-link="${v.id}">
         <div class="link-who">
           <strong>${esc(v.name)}</strong>
-          ${v.gramps_id ? `<span class="link-gramps" title="In your tree">${esc(v.gramps_id)}</span>` : ''}
+          ${v.gramps_id ? `<span class="link-gramps" title="${tr('In your tree')}">${esc(v.gramps_id)}</span>` : ''}
         </div>
         <div class="link-row">
-          <select data-link-field="role" aria-label="Role of ${esc(v.name)}">
+          <select data-link-field="role" aria-label="${tr('Role of {0}', esc(v.name))}">
             ${ROLES.map(
               ([val, t]) => `<option value="${val}"${val === v.role ? ' selected' : ''}>${t}</option>`,
             ).join('')}
           </select>
-          <select data-link-field="certainty" aria-label="Certainty">
+          <select data-link-field="certainty" aria-label="${tr('Certainty')}">
             ${CERTAINTIES.map(
               ([val, t]) => `<option value="${val}"${val === v.certainty ? ' selected' : ''}>${t}</option>`,
             ).join('')}
           </select>
-          <button class="link-remove" data-remove-link="${v.id}" title="Remove">✕</button>
+          <button class="link-remove" data-remove-link="${v.id}" title="${tr('Remove')}" aria-label="${tr('Remove')}">✕</button>
         </div>
       </div>`,
     )
@@ -4004,45 +3321,24 @@ function renderEntryPeople() {
 }
 
 /** Saves an entry field shortly after typing stops. */
-const guardadoPartida = new Map();
-
 function saveEntryField(id, field, value) {
-  clearTimeout(guardadoPartida.get(field));
-  guardadoPartida.set(
-    field,
-    setTimeout(async () => {
-      const notice = document.getElementById('entry-state');
-      try {
-        const r = await fetch(`/api/entry/${id}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ [field]: value }),
-        });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error ?? 'not saved');
+  const note = (error) => {
+    if (entry.id === id) noteSaving(document.getElementById('entry-state'), error);
+  };
+  // The in-memory list takes precedence over what is drawn over the folio,
+  // and it is what is shown on coming back to this entry.
+  const a = crops.list.find((x) => x.id === id);
+  if (a) a[field === 'place' ? 'place_name' : field] = value;
 
-        // The in-memory list takes precedence over what is drawn over the folio.
-        const a = crops.list.find((x) => x.id === id);
-        if (a) {
-          Object.assign(a, d);
-          renderCrops();
-        }
-
-        if (notice) {
-          notice.textContent = 'Saved';
-          notice.className = 'form-status ok';
-          setTimeout(() => {
-            if (notice.isConnected && notice.textContent === 'Saved') notice.textContent = '';
-          }, 1800);
-        }
-      } catch (e) {
-        if (notice) {
-          notice.textContent = e.message;
-          notice.className = 'form-status error';
-        }
-      }
-    }, 600),
-  );
+  saveLater(`/api/entry/${id}`, field, value, {
+    saved: (answer) => {
+      note();
+      if (!a) return;
+      Object.assign(a, answer);
+      if (crops.list.includes(a)) renderCrops();
+    },
+    failed: note,
+  });
 }
 
 /**
@@ -4073,7 +3369,7 @@ async function suggestPeople(text) {
       if (!name || vistos.has(name)) continue;
       vistos.add(name);
       grampsPorNombre.set(name, p.gramps_id);
-      options.push(`<option value="${esc(name)}">In your tree - ${esc(p.gramps_id)}</option>`);
+      options.push(suggestionOption(name, tr('In your tree - {0}', p.gramps_id)));
     }
 
     for (const p of deAqui) {
@@ -4081,7 +3377,7 @@ async function suggestPeople(text) {
       vistos.add(p.name);
       if (p.gramps_id) grampsPorNombre.set(p.name, p.gramps_id);
       options.push(
-        `<option value="${esc(p.name)}">${p.uses ? `${p.uses} entry(s)` : 'Already recorded'}</option>`,
+        suggestionOption(p.name, p.uses ? plural(p.uses, '{0} entry', '{0} entries') : tr('Already recorded')),
       );
     }
 
@@ -4089,6 +3385,17 @@ async function suggestPeople(text) {
   } catch {
     /* without matches you can still type */
   }
+}
+
+/**
+ * One suggestion of a <datalist>. Chrome shows the value and, beside it, the
+ * option text; Firefox shows only the option text and hides the value. So for
+ * Firefox the text carries the name too.
+ */
+const IS_FIREFOX = /firefox/i.test(navigator.userAgent);
+function suggestionOption(value, hint) {
+  const text = IS_FIREFOX ? (hint ? `${value} · ${hint}` : value) : hint;
+  return `<option value="${esc(value)}">${esc(text)}</option>`;
 }
 
 /** Suggestions of places already used, to avoid ending up with twenty spellings. */
@@ -4101,9 +3408,10 @@ async function suggestPlaces(text) {
     list.innerHTML = lugares
       .map(
         (l) =>
-          `<option value="${esc(l.name)}">${
-            l.uses ? `${l.uses} entry(s)` : ''
-          }${l.province ? ` · ${esc(l.province)}` : ''}</option>`,
+          suggestionOption(
+            l.name,
+            [l.uses ? plural(l.uses, '{0} entry', '{0} entries') : '', l.province].filter(Boolean).join(' · '),
+          ),
       )
       .join('');
   } catch {
@@ -4166,7 +3474,7 @@ document.addEventListener('submit', async (e) => {
       }),
     });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error ?? 'could not be added');
+    if (!r.ok) throw new Error(wrong(d) ?? tr('could not be added'));
 
     const a = crops.list.find((x) => x.id === entry.id);
     if (a) {
@@ -4184,8 +3492,11 @@ document.addEventListener('submit', async (e) => {
       // one typed, with no explanation, looks like a bug.
       if (d.matched_from) {
         pista.textContent =
-          `"${d.matched_from}" was merged into "${d.name}", which was already in your archive. ` +
-          'The document spelling is kept as a variant.';
+          tr(
+            '"{0}" was merged into "{1}", which was already in your archive. The document spelling is kept as a variant.',
+            d.matched_from,
+            d.name,
+          );
         pista.className = 'form-status';
       } else {
         pista.textContent = LINK_HINT;
@@ -4215,7 +3526,7 @@ document.addEventListener('change', async (e) => {
       body: JSON.stringify({ [sel.dataset.linkField]: sel.value }),
     });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error ?? 'not saved');
+    if (!r.ok) throw new Error(wrong(d) ?? tr('not saved'));
 
     const a = crops.list.find((x) => x.id === entry.id);
     const v = a?.people?.find((x) => x.id === id);
@@ -4280,7 +3591,7 @@ async function applyThreshold() {
 
   // Computing over two million pixels takes a couple of seconds: better to
   // say so than to leave the image sitting still with no explanation.
-  if (salida) salida.textContent = 'working…';
+  if (salida) salida.textContent = tr('working…');
 
   const base = new Image();
   base.decoding = 'async';
@@ -4336,16 +3647,16 @@ function refreshControls() {
   t('v-brightness', `${adjustments.brightness} %`);
   t('v-saturation', `${adjustments.saturation} %`);
   t('v-sepia', `${adjustments.sepia} %`);
-  t('v-sharpen', adjustments.sharpen === 0 ? 'none' : String(adjustments.sharpen));
+  t('v-sharpen', adjustments.sharpen === 0 ? tr('none') : String(adjustments.sharpen));
   t(
     'v-threshold',
     adjustments.threshold === 0
-      ? 'off'
+      ? tr('off')
       : adjustments.threshold < 35
-        ? 'soft'
+        ? tr('soft')
         : adjustments.threshold < 70
-          ? 'balanced'
-          : 'aggressive',
+          ? tr('balanced')
+          : tr('aggressive'),
   );
 
   p('b-negative', adjustments.negative);
@@ -4385,6 +3696,16 @@ function readingMode() {
 }
 
 /** Fits the whole image into the available space. */
+/** The zoom the image was last fitted at; null until it is. */
+let fittedZoom = null;
+
+/**
+ * Whether the image is still as fitted, neither zoomed nor moved since: only
+ * then does it follow the space it has. A zoom of one's own is kept.
+ */
+const stillFitted = () =>
+  fittedZoom !== null && state.zoom === fittedZoom && state.desplazado.x === 0 && state.desplazado.y === 0;
+
 function fitToWindow() {
   const canvas = document.getElementById('viewer-canvas');
   const anchoNat = visorImg.naturalWidth;
@@ -4404,6 +3725,7 @@ function fitToWindow() {
   // It never enlarges beyond the original size: blowing up a scan adds no
   // detail, it only blurs it.
   state.zoom = Math.min(1, escala);
+  fittedZoom = state.zoom;
   state.desplazado = { x: 0, y: 0 };
   visorImg.style.width = `${anchoNat}px`;
   visorImg.style.height = 'auto';
@@ -4504,6 +3826,10 @@ function enablePdfDrag() {
 
   panel.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    // The pages and their margins are children of the panel; a press on the
+    // panel itself is a press on its scrollbar, which moves the other way
+    // from the page and is left to the browser.
+    if (e.target === panel) return;
     arrastrando = true;
     movido = 0;
     desde = { x: e.clientX, y: e.clientY };
@@ -4547,40 +3873,121 @@ function enablePdfDrag() {
 }
 
 function moveInList(step) {
-  const i = state.indiceAbierto + step;
+  // Looked up by document: arriving from an address there is no index yet.
+  const at = state.results.findIndex((r) => r.id === state.documentoAbierto);
+  const i = (at >= 0 ? at : state.indiceAbierto) + step;
   if (i < 0 || i >= state.results.length) return;
   openDocument(state.results[i].id, i);
 }
 
 /* ---------- Navigation ---------- */
 
-function goTo(section) {
+/*
+ * The address says what is on screen, so that Back, Forward, reloading and
+ * bookmarks work. It lives after the '#': the server never sees it.
+ */
+const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates'];
+
+/** Name in the address and field of the state, for each search filter. */
+const URL_FILTERS = [
+  ['q', 'query'], ['type', 'type'], ['century', 'century'], ['unit', 'unit'],
+  ['tag', 'tag'], ['format', 'format'], ['person', 'person'], ['place', 'place'],
+  ['from', 'from'], ['to', 'to'], ['review', 'review'],
+];
+
+function urlFor(documentId) {
+  const p = new URLSearchParams();
+  if (state.section === 'search') {
+    for (const [name, field] of URL_FILTERS) if (state[field]) p.set(name, state[field]);
+    if (state.page > 1) p.set('page', String(state.page));
+  }
+  if (state.section === 'people' && state.peopleView === 'linked') p.set('view', 'linked');
+  if (state.section === 'places' && state.placesView !== 'places') p.set('view', state.placesView);
+  if (documentId) p.set('doc', String(documentId));
+  const query = p.toString();
+  return `#/${state.section}${query ? `?${query}` : ''}`;
+}
+
+function pushUrl() {
+  const url = urlFor();
+  if (url !== location.hash) history.pushState(null, '', url);
+}
+
+let painted = false;
+
+/** Puts on screen what the address says. */
+function applyUrl() {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const p = new URLSearchParams(query);
+  const section = SECTIONS.includes(path) ? path : 'home';
+  const documentId = Number(p.get('doc')) || null;
+  p.delete('doc');
+  p.delete('label'); // in addresses saved from earlier versions
+  const wanted = `#/${section}${p.toString() ? `?${p}` : ''}`;
+
+  // Closing the viewer with Back leaves the list as it was, scroll and all.
+  if (!painted || wanted !== urlFor()) {
+    painted = true;
+    clearFilters();
+    for (const [name, field] of URL_FILTERS) {
+      state[field] = p.get(name) ?? (field === 'query' ? '' : null);
+    }
+    document.getElementById('q').value = state.query;
+    state.peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
+    state.placesView = ['provenances', 'detect'].includes(p.get('view')) ? p.get('view') : 'places';
+    goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
+    void renderBrowser();
+  }
+
+  if (documentId && documentId !== state.documentoAbierto) {
+    openDocument(documentId, -1, { fromUrl: true }).catch(() => closeViewer());
+  } else if (!documentId && !viewer.hidden) {
+    closeViewer({ fromUrl: true });
+  }
+}
+window.addEventListener('popstate', applyUrl);
+
+export function goTo(section, options = {}) {
   state.section = section;
-  state.page = 1;
+  state.page = options.page ?? 1;
+  // The button that was just pressed keeps the focus, and with it Enter would
+  // be taken as pressing that button again instead of deciding on the record
+  // the screen is about to show.
+  if (section === 'review' || section === 'people') {
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && held.closest('.sections')) held.blur();
+  }
+  if (!options.fromUrl) pushUrl();
   for (const b of document.querySelectorAll('.sections button')) {
-    b.classList.toggle('active', b.dataset.go === section);
+    const here = b.dataset.go === section;
+    b.classList.toggle('active', here);
+    if (here) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
   }
   ({
     home: showHome,
     search: showSearch,
     classification: showClassification,
     review: showReview,
-    people: showMatches,
+    people: showPeople,
+    places: () => showPlaces(main, state.placesView, () => void renderBrowser()),
     gaps: showGaps,
     duplicates: showDuplicates,
   })[section]?.().catch((e) => {
-    main.innerHTML = `<p>Could not load: ${esc(e.message)}</p>`;
+    main.innerHTML = `<p>${tr('Could not load: {0}', esc(e.message))}</p>`;
   });
 }
 
 document.getElementById('form-search').addEventListener('submit', (e) => {
   e.preventDefault();
-  state.query = document.getElementById('q').value.trim();
-  state.type = null;
-  state.unit = null;
-  state.unitTitle = '';
-  state.page = 1;
+  // The box at the top searches the whole archive: a tag or a century left
+  // over from the browser would narrow the results without saying so.
+  const query = document.getElementById('q').value.trim();
+  clearFilters();
+  state.query = query;
+  document.getElementById('q').value = query;
   goTo('search');
+  void renderBrowser();
 });
 
 document.addEventListener('click', (e) => {
@@ -4593,25 +4000,19 @@ document.addEventListener('click', (e) => {
 
   const byType = e.target.closest('[data-search-type]');
   if (byType) {
+    clearFilters();
     state.type = byType.dataset.searchType;
-    state.format = null;
-    state.query = '';
-    state.unit = null;
-    state.unitTitle = '';
-    document.getElementById('q').value = '';
     goTo('search');
+    void renderBrowser();
     return;
   }
 
   const byFormat = e.target.closest('[data-search-format]');
   if (byFormat) {
+    clearFilters();
     state.format = byFormat.dataset.searchFormat;
-    state.type = null;
-    state.query = '';
-    state.unit = null;
-    state.unitTitle = '';
-    document.getElementById('q').value = '';
     goTo('search');
+    void renderBrowser();
     return;
   }
 
@@ -4624,6 +4025,7 @@ document.addEventListener('click', (e) => {
   const pageBtn = e.target.closest('[data-page]');
   if (pageBtn && !pageBtn.disabled) {
     state.page = Number(pageBtn.dataset.page);
+    pushUrl();
     showSearch();
     main.scrollTo({ top: 0 });
     return;
@@ -4631,7 +4033,7 @@ document.addEventListener('click', (e) => {
 
   if (e.target.id === 'btn-sweep') {
     e.target.disabled = true;
-    e.target.textContent = 'Searching…';
+    e.target.textContent = tr('Searching…');
     fetch('/api/watch/sweep', { method: 'POST' })
       .then(() => watchState())
       .catch(() => {});
@@ -4646,13 +4048,24 @@ document.getElementById('collapse-panel').addEventListener('click', toggleBrowse
 document.getElementById('expand-panel').addEventListener('click', toggleBrowser);
 document.getElementById('mobile-panel').addEventListener('click', toggleBrowser);
 
-for (const tab of document.querySelectorAll('.br-tabs button')) {
+for (const tab of document.querySelectorAll('.br-tabs [data-tree]')) {
   tab.addEventListener('click', () => {
     arbolActivo = tab.dataset.tree;
     writePreference('regesta.tree', arbolActivo);
     void renderBrowser();
   });
 }
+
+// With the keyboard, the arrows open and close a branch.
+brBody.addEventListener('keydown', (e) => {
+  const node = e.target.closest('[data-key]');
+  if (!node || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  e.preventDefault();
+  if (node.classList.contains('open') !== (e.key === 'ArrowRight')) toggleBranch(node.dataset.key);
+});
+
+/** Whether the list on screen is already filtered by that. */
+const isChosen = (field, value) => state.section === 'search' && state[field] === value;
 
 brBody.addEventListener('click', (e) => {
   // The arrow opens and closes the branch without changing the search.
@@ -4667,22 +4080,18 @@ brBody.addEventListener('click', (e) => {
 
   const folder = e.target.closest('[data-unit-exp]');
   if (folder) {
-    clearFilters();
-    state.unit = folder.dataset.unitExp;
-    state.unitTitle = folder.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    // Clicking the branch already chosen lets go of it. The same below.
+    const id = folder.dataset.unitExp;
+    filterBy({ unit: isChosen('unit', id) ? null : id });
     return;
   }
 
   const recordType = e.target.closest('[data-record-exp]');
   if (recordType) {
-    clearFilters();
-    state.type = recordType.dataset.recordExp;
-    state.century = recordType.dataset.century ?? null;
-    state.unitTitle = recordType.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    const type = recordType.dataset.recordExp;
+    const century = recordType.dataset.century ?? null;
+    const chosen = isChosen('type', type) && (state.century ?? null) === century;
+    filterBy(chosen ? { type: null, century: null } : { type, century });
     return;
   }
 
@@ -4695,19 +4104,23 @@ brBody.addEventListener('click', (e) => {
     const count = Number(remove.dataset.count ?? 0);
     const notice =
       count > 0
-        ? `Delete the tag "${name}"?\n\nIt will be removed from ${count} ${
-            count === 1 ? 'document' : 'documents'
-          }. The documents are not deleted.`
-        : `Delete the tag "${name}"?`;
+        ? plural(
+            count,
+            'Delete the tag "{1}"?\n\nIt will be removed from {0} document. The documents are not deleted.',
+            'Delete the tag "{1}"?\n\nIt will be removed from {0} documents. The documents are not deleted.',
+            name,
+          )
+        : tr('Delete the tag "{0}"?', name);
     if (!confirm(notice)) return;
 
     void (async () => {
       try {
         await fetch(`/api/tags/${remove.dataset.removeTag}`, { method: 'DELETE' });
-        // If it was being filtered by it, return to the full view.
-        if (String(state.tag) === remove.dataset.removeTag) {
-          clearFilters();
-          goTo('search');
+        // If the list was being filtered by it, it no longer is.
+        if (selectedTags().includes(remove.dataset.removeTag)) {
+          const left = selectedTags().filter((id) => id !== remove.dataset.removeTag);
+          state.tag = left.join(',') || null;
+          if (state.section === 'search') goTo('search');
         }
         await renderBrowser();
       } catch {
@@ -4717,13 +4130,31 @@ brBody.addEventListener('click', (e) => {
     return;
   }
 
-  const tag = e.target.closest('[data-tag-exp]');
+  const place = e.target.closest('[data-place-exp]');
+  if (place) {
+    const name = place.dataset.placeExp;
+    filterBy({ place: isChosen('place', name) ? null : name });
+    return;
+  }
+
+  const personNode = e.target.closest('[data-person-exp]');
+  if (personNode) {
+    const id = personNode.dataset.personExp;
+    filterBy({ person: isChosen('person', id) ? null : id });
+    return;
+  }
+
+  // The name shows that tag alone; its box adds it to the ones already
+  // chosen, or takes it out.
+  const toggle = e.target.closest('[data-tag-toggle]');
+  const tag = toggle ?? e.target.closest('[data-tag-exp]');
   if (tag) {
-    clearFilters();
-    state.tag = tag.dataset.tagExp;
-    state.unitTitle = tag.dataset.title ?? '';
-    goTo('search');
-    void renderBrowser();
+    const id = toggle ? toggle.dataset.tagToggle : tag.dataset.tagExp;
+    const chosen = state.section === 'search' ? selectedTags() : [];
+    let ids;
+    if (toggle) ids = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
+    else ids = chosen.length === 1 && chosen[0] === id ? [] : [id];
+    filterBy({ tag: ids.join(',') || null });
   }
 });
 
@@ -4744,7 +4175,7 @@ brBody.addEventListener('submit', async (e) => {
     });
     if (!r.ok) {
       const { error } = await r.json();
-      field.setCustomValidity(error ?? 'Could not create it');
+      field.setCustomValidity(error ?? tr('Could not create it'));
       field.reportValidity();
       setTimeout(() => field.setCustomValidity(''), 2500);
       return;
@@ -4844,9 +4275,12 @@ function enableSheetHandle() {
     dragging = false;
     handle.classList.remove('arrastrando');
     if (handle.hasPointerCapture?.(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-    // The canvas has changed size: the document refits into the space left.
-    if (viewerEl.classList.contains('es-imagen')) fitToWindow();
-    else if (viewerEl.classList.contains('es-pdf') && pdfEstado.escala === null) void zoomPdf('wide');
+    // The canvas has changed size: a document still fitted refits into the
+    // space left; one zoomed in stays as it was.
+    if (viewerEl.classList.contains('es-imagen')) {
+      if (stillFitted()) fitToWindow();
+    }
+    else if (viewerEl.classList.contains('es-pdf') && pdfViewer.scale === null) zoomPdf('fit');
   };
   handle.addEventListener('pointerup', release);
   handle.addEventListener('pointercancel', release);
@@ -4877,29 +4311,27 @@ function toggleBrowser() {
  * The number of columns depends on the window width, so it cannot be decided
  * in CSS: one has to look at where each card landed.
  */
-document.addEventListener(
-  'pointerover',
-  (e) => {
-    const doc = e.target.closest?.('.doc');
-    if (!doc) return;
-    const box = doc.getBoundingClientRect();
-    // 210 px is what the tallest preview takes with its margin.
-    doc.classList.toggle('previa-abajo', box.top < 210);
+function placePreview(e) {
+  const doc = e.target.closest?.('.doc');
+  if (!doc) return;
+  const box = doc.getBoundingClientRect();
+  // 210 px is what the tallest preview takes with its margin.
+  doc.classList.toggle('previa-abajo', box.top < 210);
 
-    // The preview is 290 px wide and centred: if its 145 px do not fit on one
-    // side, it aligns with the edge of the card.
-    // The left edge is that of the main area, not of the window: the side
-    // panel sits on top and would cover the preview.
-    const centro = box.left + box.width / 2;
-    const leftLimit = main?.getBoundingClientRect().left ?? 0;
-    doc.classList.toggle('previa-izq', centro - leftLimit < 160);
-    doc.classList.toggle('previa-der', centro > window.innerWidth - 160);
+  // The preview is 290 px wide and centred: if its 145 px do not fit on one
+  // side, it aligns with the edge of the card.
+  // The left edge is that of the main area, not of the window: the side
+  // panel sits on top and would cover the preview.
+  const centro = box.left + box.width / 2;
+  const leftLimit = main?.getBoundingClientRect().left ?? 0;
+  doc.classList.toggle('previa-izq', centro - leftLimit < 160);
+  doc.classList.toggle('previa-der', centro > window.innerWidth - 160);
 
-    const slot = doc.querySelector('[data-preview]');
-    if (slot) loadPreview(slot);
-  },
-  { passive: true },
-);
+  const slot = doc.querySelector('[data-preview]');
+  if (slot) loadPreview(slot);
+}
+document.addEventListener('pointerover', placePreview, { passive: true });
+document.addEventListener('focusin', placePreview);
 
 /**
  * Generates PDF thumbnails as they appear on screen. They are not all made
@@ -4929,12 +4361,25 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'sel-per-page') {
     state.perPage = Number(e.target.value);
     writePreference('regesta.perPage', state.perPage);
+  } else if (e.target.id === 'sel-language') {
+    setLanguage(e.target.value);
+    return;
   } else if (e.target.id === 'sel-formato') {
-    state.format = e.target.value || null;
+    filterBy({ format: e.target.value || null });
+    return;
+  } else if (e.target.id === 'sel-type') {
+    filterBy({ type: e.target.value || null });
+    return;
+  } else if (e.target.id === 'year-from' || e.target.id === 'year-to') {
+    const year = /^\d{3,4}$/.test(e.target.value.trim()) ? e.target.value.trim() : null;
+    // Leaving a field with Tab, this comes before the next one gets the focus.
+    setTimeout(() => filterBy({ [e.target.id === 'year-from' ? 'from' : 'to']: year }));
+    return;
   } else {
     return;
   }
   state.page = 1;
+  pushUrl();
   showSearch();
   main.scrollTo({ top: 0 });
 });
@@ -4950,7 +4395,11 @@ document.getElementById('viewer-out').addEventListener('click', () => {
 });
 document.getElementById('viewer-fit').addEventListener('click', fitToWindow);
 document.getElementById('viewer-lens').addEventListener('click', readingMode);
+document.getElementById('sel-language').innerHTML = Object.entries(LANGUAGES)
+  .map(([l, name]) => `<option value="${l}" lang="${l}" ${l === language ? 'selected' : ''}>${name}</option>`)
+  .join('');
 document.getElementById('viewer-crop').addEventListener('click', () => toggleCropMode());
+document.getElementById('viewer-marks').addEventListener('click', () => toggleMarks());
 enableCropDrawing();
 
 /* ---------- Controls of the in-document search box ---------- */
@@ -4990,9 +4439,9 @@ campoBuscador.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('pdf-in').addEventListener('click', () => zoomPdf('mas'));
-document.getElementById('pdf-out').addEventListener('click', () => zoomPdf('menos'));
-document.getElementById('pdf-width').addEventListener('click', () => zoomPdf('wide'));
+document.getElementById('pdf-in').addEventListener('click', () => zoomPdf('in'));
+document.getElementById('pdf-out').addEventListener('click', () => zoomPdf('out'));
+document.getElementById('pdf-width').addEventListener('click', () => zoomPdf('fit'));
 
 /* ---------- Panel de adjustments ---------- */
 
@@ -5007,7 +4456,7 @@ function togglePanel(show) {
   botonPanel.setAttribute('aria-pressed', String(visible));
   // The canvas changes width when the panel opens or closes; if the image
   // was fitted, it is refitted to the new size.
-  if (state.zoom < 1) requestAnimationFrame(fitToWindow);
+  if (stillFitted()) requestAnimationFrame(fitToWindow);
 }
 
 botonPanel.addEventListener('click', () => togglePanel());
@@ -5072,7 +4521,8 @@ function onViewerKey(e) {
   // Escape is the exception: while describing an entry the focus is almost
   // always in a field, and without this there would be no way to close with
   // the keyboard.
-  if (e.target.matches('textarea, input:not([type="range"])') && e.key !== 'Escape') return;
+  // A drop-down list counts as one: it uses the arrows and letters itself.
+  if (e.target.matches('textarea, select, input:not([type="range"])') && e.key !== 'Escape') return;
 
   // Ctrl+F searches inside the document, not the browser page.
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -5082,6 +4532,8 @@ function onViewerKey(e) {
     }
     return;
   }
+  // Any other combination is the browser's: reload, go back, zoom the page.
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
 
   switch (e.key) {
     case 'Escape':
@@ -5114,21 +4566,21 @@ function onViewerKey(e) {
     // screen.
     case '+':
     case '=':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('mas');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('in');
       else {
         state.zoom = Math.min(8, state.zoom * 1.25);
         applyZoom();
       }
       break;
     case '-':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('menos');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('out');
       else {
         state.zoom = Math.max(0.05, state.zoom / 1.25);
         applyZoom();
       }
       break;
     case '0':
-      if (viewer.classList.contains('es-pdf')) zoomPdf('wide');
+      if (viewer.classList.contains('es-pdf')) zoomPdf('fit');
       else fitToWindow();
       break;
     case 'l':
@@ -5170,6 +4622,22 @@ document.getElementById('viewer-canvas').addEventListener(
   { passive: false },
 );
 
+// Ctrl + wheel over a PDF zooms the PDF, not the whole browser. A trackpad
+// pinch also arrives as Ctrl + wheel, in a burst: one step per short pause.
+let lastPdfWheel = 0;
+document.getElementById('viewer-pdf').addEventListener(
+  'wheel',
+  (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - lastPdfWheel < 120) return;
+    lastPdfWheel = now;
+    zoomPdf(e.deltaY < 0 ? 'in' : 'out');
+  },
+  { passive: false },
+);
+
 /**
  * Refreshes the watching state while the home screen is in view.
  * It is only queried when there is something to look at: polling while the
@@ -5203,11 +4671,459 @@ enableSheetHandle();
 
 // 'E' collapses and expands the browser, except while typing.
 document.addEventListener('keydown', (e) => {
-  if (!viewer.hidden) return;
-  if (e.target.matches('input, textarea, select')) return;
+  if (!viewer.hidden || keyIsTaken(e)) return;
   if (e.key === 'e' || e.key === 'E') toggleBrowser();
 });
 
-goTo('home');
-void renderBrowser();
+applyUrl();
 watchState();
+
+
+/* ---------- Batch editing from the grid ---------- */
+
+/**
+ * Ticking cards opens a bar at the bottom, and from it a panel to change
+ * several documents at once. Only what the user touches is written; what the
+ * selected documents do not share is shown as "<multiple values>", and a tag
+ * carried by only some of them stays as it is unless it is clicked.
+ */
+
+function syncSelectionMarks() {
+  for (const card of document.querySelectorAll('.doc[data-doc]')) {
+    const on = selection.has(Number(card.dataset.doc));
+    card.classList.toggle('selected', on);
+    card.querySelector('.doc-select')?.setAttribute('aria-checked', String(on));
+  }
+  renderBatchBar();
+}
+
+function renderBatchBar() {
+  let bar = document.getElementById('batch-bar');
+  if (selection.size === 0) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'batch-bar';
+    bar.className = 'batch-bar';
+    document.body.append(bar);
+  }
+  bar.innerHTML = `
+    <strong>${tr('{0} selected', formatNumber(selection.size))}</strong>
+    <button type="button" data-batch="page">${tr('Select this page')}</button>
+    <button type="button" data-batch="edit" class="primary">${tr('Edit selected')}</button>
+    <button type="button" data-batch="clear">${tr('Clear')}</button>`;
+}
+
+// Capture phase: a tick must not open the document.
+document.addEventListener(
+  'click',
+  (e) => {
+    const box = e.target.closest?.('[data-select]');
+    if (!box) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const id = Number(box.dataset.select);
+    const index = Number(box.closest('.doc')?.dataset.i ?? -1);
+    const turnOn = !selection.has(id);
+
+    if (e.shiftKey && lastSelectedIndex >= 0 && index >= 0) {
+      const [from, to] = [lastSelectedIndex, index].sort((a, b) => a - b);
+      for (const r of state.results.slice(from, to + 1)) {
+        if (turnOn) selection.add(r.id);
+        else selection.delete(r.id);
+      }
+    } else if (turnOn) {
+      selection.add(id);
+    } else {
+      selection.delete(id);
+    }
+    lastSelectedIndex = index;
+    syncSelectionMarks();
+  },
+  true,
+);
+
+document.addEventListener('click', (e) => {
+  const action = e.target.closest?.('[data-batch]')?.dataset.batch;
+  if (!action) return;
+  if (action === 'page') {
+    for (const r of state.results) selection.add(r.id);
+    syncSelectionMarks();
+  } else if (action === 'clear') {
+    selection.clear();
+    lastSelectedIndex = -1;
+    syncSelectionMarks();
+  } else if (action === 'edit') {
+    void openBatchPanel();
+  }
+});
+
+let batchPanelState = null;
+
+function closeBatchPanel() {
+  const panel = document.getElementById('batch-panel');
+  panel?.remove();
+  if (panel) releaseFocus(panel);
+  batchPanelState = null;
+}
+
+async function openBatchPanel() {
+  closeBatchPanel();
+  const ids = [...selection];
+  if (ids.length === 0) return;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'batch-panel';
+  overlay.className = 'batch-panel';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', tr('Edit the documents selected'));
+  overlay.innerHTML = `<div class="batch-card"><p class="loading">${tr('Loading…')}</p></div>`;
+  document.body.append(overlay);
+  holdFocus(overlay);
+
+  let info;
+  let tags;
+  let units;
+  let provenances;
+  try {
+    [info, tags, units, provenances] = await Promise.all([
+      fetchJson('/api/batch/state', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ documents: ids }),
+      }),
+      fetchJson('/api/tags'),
+      fetchJson('/api/classification'),
+      fetchJson('/api/provenances'),
+    ]);
+  } catch {
+    overlay.querySelector('.batch-card').innerHTML =
+      `<p class="gramps-none">${tr('Could not read the selection.')}</p><button type="button" data-batch-close>${tr('Close')}</button>`;
+    overlay.querySelector('button').focus();
+    return;
+  }
+  if (!overlay.isConnected) return;
+
+  const counts = new Map(info.tags.map((t) => [t.id, t.n]));
+  const tagState = (id) => {
+    const n = counts.get(id) ?? 0;
+    return n === 0 ? 'none' : n === info.count ? 'all' : 'some';
+  };
+  batchPanelState = {
+    ids,
+    info,
+    // What each tag shows now, and what it showed on opening.
+    tags: new Map(tags.map((t) => [t.id, { initial: tagState(t.id), now: tagState(t.id) }])),
+  };
+
+  const mixed = (f) => !info.fields[f].same;
+  const value = (f) => (mixed(f) ? '' : (info.fields[f].value ?? ''));
+  const textField = (f, label, extra = '') => `
+    <label class="field">
+      <span>${label}</span>
+      <input data-batch-field="${f}" value="${esc(value(f))}" autocomplete="off"
+             ${mixed(f) ? `placeholder="${tr('&lt;multiple values&gt;')}" data-mixed="1"` : ''} ${extra}>
+    </label>`;
+
+  const listField = (f, label, options) => `
+    <label class="field">
+      <span>${label}</span>
+      <select data-batch-field="${f}" data-initial="${mixed(f) ? '__keep' : value(f)}">
+        ${mixed(f) ? `<option value="__keep" selected>${tr('&lt;multiple values&gt;')}</option>` : ''}
+        ${options}
+      </select>
+    </label>`;
+
+  overlay.querySelector('.batch-card').innerHTML = `
+    <div class="batch-head">
+      <h2>${tr('Edit {0} documents', formatNumber(info.count))}</h2>
+      <button type="button" data-batch-close title="${tr('Close')}" aria-label="${tr('Close')}">✕</button>
+    </div>
+    <p class="gramps-none">${tr(`Only what you change is written. Everything else keeps
+      each document's own values.`)}</p>
+
+    ${listField('record_type', tr('Type'), typeOptions(mixed('record_type') ? null : value('record_type')))}
+    ${textField('place', tr('Place'), 'list="batch-places"')}
+    <datalist id="batch-places"></datalist>
+    ${textField('date', tr('Date'))}
+    ${textField('end_date', tr('End date'))}
+    ${listField(
+      'unit_id',
+      tr('Place in the scheme'),
+      `<option value="">${tr('— not in the scheme —')}</option>${unitOptions(units, mixed('unit_id') ? null : value('unit_id'))}`,
+    )}
+    ${listField(
+      'provenance_id',
+      tr('Provenance'),
+      `<option value="">${tr('— not given —')}</option>${provenances
+        .map(
+          (p) =>
+            `<option value="${p.id}"${!mixed('provenance_id') && String(p.id) === String(value('provenance_id')) ? ' selected' : ''}>${esc(p.name)}</option>`,
+        )
+        .join('')}<option value="__new">${tr('+ New provenance…')}</option>`,
+    )}
+
+    <div class="field">
+      <span>${tr('Tags')}</span>
+      <div class="record-lbl-lista" id="batch-tags">
+        ${tags.map((t) => batchTagButton(t)).join('')}
+        <button type="button" class="tag-button tag-new" id="batch-tag-open-new" title="${tr('Create a tag')}" aria-label="${tr('Create a tag')}">+</button>
+      </div>
+      <form class="record-lbl-nueva" id="batch-tag-form" hidden>
+        <input id="batch-tag-name" placeholder="${tr('Tag name')}" maxlength="60"
+               autocomplete="off" aria-label="${tr('Name of the new tag')}">
+        <button type="submit">${tr('Create and select')}</button>
+      </form>
+      <p class="gramps-none">${tr('Highlighted: all selected. Dashed: only some. Click to add to all or remove from all.')}</p>
+    </div>
+
+    <p class="form-status" id="batch-status" role="status"></p>
+    <div class="batch-actions">
+      <button type="button" data-batch-close>${tr('Cancel')}</button>
+      <button type="button" class="primary" id="batch-apply">${tr('Apply to {0}', formatNumber(info.count))}</button>
+    </div>`;
+  overlay.querySelector('[data-batch-field]').focus();
+}
+
+function batchTagButton(t) {
+  const st = batchPanelState?.tags.get(t.id)?.now ?? 'none';
+  return `<button type="button" class="tag-button ${st === 'all' ? 'puesta' : ''} ${st === 'some' ? 'parcial' : ''}"
+            data-batch-tag="${t.id}" aria-pressed="${st === 'all'}">
+            ${esc(t.name)}${st === 'some' ? ` (${batchPanelState.info.tags.find((x) => x.id === t.id)?.n ?? 0}/${batchPanelState.info.count})` : ''}
+          </button>`;
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#batch-tag-open-new')) return;
+  e.preventDefault();
+  const form = document.getElementById('batch-tag-form');
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.getElementById('batch-tag-name').focus();
+});
+
+/**
+ * Creates a tag from the batch panel and marks it for all the selected
+ * documents. Like the other tags, it is only written when Apply is pressed.
+ */
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'batch-tag-form' || !batchPanelState) return;
+  e.preventDefault();
+
+  const field = document.getElementById('batch-tag-name');
+  const name = field.value.trim();
+  if (!name) return;
+
+  try {
+    let tagId;
+    const r = await fetch('/api/tags', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (r.ok) {
+      ({ id: tagId } = await r.json());
+    } else if (r.status === 409) {
+      const todas = await fetchJson('/api/tags');
+      tagId = todas.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id;
+      if (!tagId) throw new Error(tr('tag not found'));
+    } else {
+      throw new Error(tr('it could not be created'));
+    }
+
+    const known = batchPanelState.tags.get(tagId);
+    if (known) known.now = 'all';
+    else batchPanelState.tags.set(tagId, { initial: 'none', now: 'all' });
+
+    const html = batchTagButton({ id: tagId, name });
+    const existing = document.querySelector(`#batch-tags [data-batch-tag="${tagId}"]`);
+    if (existing) existing.outerHTML = html;
+    else document.getElementById('batch-tag-open-new').insertAdjacentHTML('beforebegin', html);
+
+    field.value = '';
+    document.getElementById('batch-tag-form').hidden = true;
+    catalogueChanged = true;
+  } catch {
+    field.setCustomValidity(tr('The tag could not be created'));
+    field.reportValidity();
+    setTimeout(() => field.setCustomValidity(''), 2500);
+  }
+});
+
+let batchPlaceTimer = null;
+document.addEventListener('input', (e) => {
+  const field = e.target.closest?.('#batch-panel [data-batch-field]');
+  if (!field) return;
+  field.dataset.dirty = '1';
+  if (field.dataset.batchField !== 'place') return;
+  clearTimeout(batchPlaceTimer);
+  batchPlaceTimer = setTimeout(async () => {
+    const list = document.getElementById('batch-places');
+    if (!list || !field.value.trim()) return;
+    try {
+      const places = await fetchJson(`/api/places/suggest?q=${encodeURIComponent(field.value)}`);
+      list.innerHTML = places
+        .map((l) => suggestionOption(l.name, plural(l.documents, '{0} document', '{0} documents')))
+        .join('');
+    } catch {
+      /* without suggestions you can still type */
+    }
+  }, 150);
+});
+document.addEventListener('change', async (e) => {
+  const field = e.target.closest?.('#batch-panel select[data-batch-field]');
+  if (field?.value === '__new') await createBatchProvenance(field);
+  if (field) field.dataset.dirty = field.value === field.dataset.initial ? '' : '1';
+});
+
+/** Creates a provenance from the panel and leaves it chosen. */
+async function createBatchProvenance(field) {
+  field.value = field.dataset.initial;
+  const name = prompt(
+    tr('Name of the provenance\n\nFor example: "Diocesan Archive, visit July 2024"'),
+  )?.trim();
+  if (!name) return;
+  try {
+    const { id } = await fetchJson('/api/provenances', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    field.querySelector('[value="__new"]').before(new Option(name, String(id)));
+    field.value = String(id);
+  } catch {
+    const status = document.getElementById('batch-status');
+    if (!status) return;
+    status.textContent = tr('Could not create the provenance.');
+    status.className = 'form-status error';
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-batch-close]') || e.target.id === 'batch-panel') {
+    requestCloseBatchPanel();
+    return;
+  }
+
+  const tagBtn = e.target.closest('#batch-panel [data-batch-tag]');
+  if (tagBtn && batchPanelState) {
+    const id = Number(tagBtn.dataset.batchTag);
+    const t = batchPanelState.tags.get(id);
+    t.now = t.now === 'all' ? 'none' : 'all';
+    const name = tagBtn.textContent.replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+    tagBtn.outerHTML = batchTagButton({ id, name });
+    return;
+  }
+
+  if (e.target.id !== 'batch-apply' || !batchPanelState) return;
+  const { ids, info } = batchPanelState;
+  const status = document.getElementById('batch-status');
+  const say = (text, bad) => {
+    status.textContent = text;
+    status.className = `form-status ${bad ? 'error' : 'ok'}`;
+  };
+
+  const fields = {};
+  let overwrites = false;
+  for (const el of document.querySelectorAll('#batch-panel [data-batch-field]')) {
+    if (!el.dataset.dirty) continue;
+    const f = el.dataset.batchField;
+    let text = el.value.trim();
+    if (text !== '' && (f === 'date' || f === 'end_date')) {
+      // Many documents at once: a mistyped date is not written anywhere.
+      const r = parseDate(text, getDateOrder());
+      if (r.recognised && r.candidates.length === 1) {
+        text = r.candidates[0].iso;
+      } else {
+        say(
+          r.recognised
+            ? tr('"{0}" can be read in more than one way. Pick one from the list under the field.', text)
+            : tr('"{0}" is not a date I can read. Try 1857, 1857-03 or 11/03/1857.', text),
+          true,
+        );
+        el.focus();
+        return;
+      }
+    }
+    fields[f] = text === '' ? null : text;
+    // Replacing different values (or filled and empty ones) loses something.
+    if (!info.fields[f].same) overwrites = true;
+  }
+  const tagChanges = [...batchPanelState.tags]
+    .filter(([, t]) => t.now !== t.initial)
+    .map(([id, t]) => [id, t.now === 'all']);
+
+  if (Object.keys(fields).length === 0 && tagChanges.length === 0) {
+    say(tr('Nothing changed.'), true);
+    return;
+  }
+  if (
+    overwrites &&
+    !confirm(
+      tr(
+        'Some of the {0} documents have different values in a field you changed. They will all be replaced. Continue?',
+        formatNumber(ids.length),
+      ),
+    )
+  ) {
+    return;
+  }
+
+  e.target.disabled = true;
+  try {
+    const post = (url, body) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => {
+        if (!r.ok) throw new Error(tr('not saved'));
+      });
+    // Where each one is kept is not part of its description.
+    const { unit_id: unit, provenance_id: provenance, ...described } = fields;
+    if (Object.keys(described).length) {
+      await post('/api/batch/describe', { documents: ids, fields: described });
+    }
+    if (unit !== undefined) {
+      await post('/api/classification/assign', { documents: ids, unit: unit && Number(unit) });
+    }
+    if (provenance !== undefined) {
+      await post('/api/provenances/assign', {
+        documents: ids,
+        provenance: provenance && Number(provenance),
+      });
+    }
+    for (const [tag, apply] of tagChanges) await post('/api/tag', { documents: ids, tag, apply });
+  } catch {
+    e.target.disabled = false;
+    say(tr('Could not save everything. Check the documents and try again.'), true);
+    return;
+  }
+
+  closeBatchPanel();
+  // The grid, the side browser and the home behind it show the new values.
+  catalogueChanged = true;
+  redrawBehindViewer();
+});
+
+/** Has anything in the open panel been touched and not applied? */
+function batchPanelDirty() {
+  if (!batchPanelState) return false;
+  return (
+    [...document.querySelectorAll('#batch-panel [data-batch-field]')].some((el) => el.dataset.dirty) ||
+    [...batchPanelState.tags.values()].some((t) => t.now !== t.initial)
+  );
+}
+
+/** Closing without applying: Esc, Cancel, ✕ or a click outside all ask first if there is something to lose. */
+function requestCloseBatchPanel() {
+  if (batchPanelDirty() && !confirm(tr('You have changes that have not been applied. Discard them?'))) return;
+  closeBatchPanel();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('batch-panel')) requestCloseBatchPanel();
+});

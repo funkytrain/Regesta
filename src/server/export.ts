@@ -13,6 +13,7 @@
  */
 
 import type { DB } from './db.js';
+import { placeSql, typeSql } from './effective.js';
 
 /** Escapes a value for CSV: doubled quotes, and quoted when needed. */
 function cell(value: unknown): string {
@@ -29,6 +30,13 @@ function toCsv(headers: string[], rows: unknown[][]): string {
 }
 
 /**
+ * Who a document is about: what was described, or else what was read from its
+ * name -- both people, when it joins two.
+ */
+const PEOPLE = `COALESCE(des.people,
+  CASE WHEN s.status = 'rejected' THEN NULL ELSE s.name || COALESCE(' / ' || s.name_2, '') END)`;
+
+/**
  * Documents with their description: the main dump.
  *
  * One row per document, with everything known about it. This is the file
@@ -38,12 +46,19 @@ export function documentsCsv(db: DB): string {
   const rows = db
     .prepare(
       `SELECT d.id, d.path, d.name, d.extension, d.bytes, d.hash,
-              COALESCE(des.record_type, s.record_type) AS record_type,
-              COALESCE(des.people, s.name) AS people,
+              des.title,
+              ${typeSql('des', 's')} AS record_type,
+              ${PEOPLE} AS people,
               COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
-              des.place, des.folio, des.abstract, des.transcription, des.notes,
+              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, ${placeSql('des', 's')} AS place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
-              des.gramps_id,
+              (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
+                 FROM document_person dp JOIN person pe ON pe.id = dp.person_id
+                WHERE dp.document_id = d.id) AS gramps_id,
+              (SELECT GROUP_CONCAT(who, ' | ') FROM (
+                 SELECT pe.name || COALESCE(' [' || pe.gramps_id || ']', '') AS who
+                   FROM document_person dp JOIN person pe ON pe.id = dp.person_id
+                  WHERE dp.document_id = d.id ORDER BY dp.rowid)) AS linked,
               pr.name AS provenance,
               pr.source_archive, pr.consulted_on, pr.acquisition, pr.url,
               u.title AS folder,
@@ -67,7 +82,7 @@ export function documentsCsv(db: DB): string {
     'abstract', 'transcription', 'notes',
     'creator', 'reference_code', 'medium', 'condition',
     'gramps_id', 'provenance', 'source_archive', 'consulted_on', 'acquisition', 'url',
-    'folder', 'described', 'tags', 'present',
+    'folder', 'described', 'tags', 'present', 'title', 'end_date', 'linked',
   ];
 
   return toCsv(
@@ -77,7 +92,8 @@ export function documentsCsv(db: DB): string {
       'Abstract', 'Transcription', 'Notes',
       'Creator', 'Original reference', 'Medium', 'Condition',
       'Gramps id', 'Provenance', 'Source archive', 'Consulted on',
-      'Acquisition', 'URL', 'Folder', 'Described', 'Tags', 'Present on disk',
+      'Acquisition', 'URL', 'Folder', 'Described', 'Tags', 'Present on disk', 'Title', 'End date',
+      'Linked people',
     ],
     rows.map((r) => columns.map((c) => r[c])),
   );
@@ -260,8 +276,8 @@ export function documentText(db: DB, id: number): string | null {
     .prepare(
       `SELECT d.path, d.name, d.extension, d.bytes,
               des.*, pr.name AS provenance, u.title AS folder,
-              COALESCE(des.record_type, s.record_type) AS record,
-              COALESCE(des.people, s.name) AS who
+              ${typeSql('des', 's')} AS record,
+              ${PEOPLE} AS who
        FROM document d
        LEFT JOIN description des ON des.document_id = d.id
        LEFT JOIN suggestion s ON s.document_id = d.id
@@ -280,6 +296,14 @@ export function documentText(db: DB, id: number): string | null {
       )
       .all(id) as Array<{ name: string }>
   ).map((t) => t.name);
+
+  const linked = db
+    .prepare(
+      `SELECT p.name, p.gramps_id FROM document_person dp
+       JOIN person p ON p.id = dp.person_id
+       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+    )
+    .all(id) as Array<{ name: string; gramps_id: string | null }>;
 
   const entries = db
     .prepare(
@@ -304,9 +328,11 @@ export function documentText(db: DB, id: number): string | null {
   t += line('Path:', d.path);
   t += line('Folder:', d.folder);
   t += '\n';
+  t += line('Title:', d.title);
   t += line('Record type:', d.record);
   t += line('People:', d.who);
   t += line('Date:', d.date);
+  t += line('End date:', d.end_date);
   t += line('Place:', d.place);
   t += line('Folio:', d.folio);
   t += '\n';
@@ -315,7 +341,12 @@ export function documentText(db: DB, id: number): string | null {
   t += line('Medium:', d.medium);
   t += line('Condition:', d.condition);
   t += line('Provenance:', d.provenance);
-  t += line('Gramps id:', d.gramps_id);
+  for (const p of linked) {
+    // Those who are not in the tree have nothing to point at in it.
+    t += p.gramps_id
+      ? line('In Gramps:', `${p.name} [${p.gramps_id}]`)
+      : line('Linked person:', p.name);
+  }
   if (tags.length) t += line('Tags:', tags.join(', '));
 
   if (d.abstract) t += `\nABSTRACT\n${'-'.repeat(8)}\n${d.abstract}\n`;
@@ -368,4 +399,43 @@ export function safeFileName(path: string): string {
     .replace(/[\\/]/g, '__')
     .replace(/[<>:"|?* -]/g, '_')
     .slice(0, 180);
+}
+
+/**
+ * What is missing, as a list to take to the archives: by place, and within
+ * each one by kind of record and from oldest to newest, which is how the
+ * registers are on the shelf.
+ */
+export function gapsCsv(
+  gaps: Array<{
+    expected_record: string;
+    person: string;
+    person_id: string;
+    type: string;
+    date: string | null;
+    year: number | null;
+    place: string | null;
+    event_id: string;
+    citations: number;
+  }>,
+): string {
+  const sorted = [...gaps].sort(
+    (a, b) =>
+      Number(!a.place) - Number(!b.place) || // the ones with no place go last
+      (a.place ?? '').localeCompare(b.place ?? '') ||
+      a.expected_record.localeCompare(b.expected_record) ||
+      (a.year ?? 0) - (b.year ?? 0) ||
+      a.person.localeCompare(b.person),
+  );
+
+  return toCsv(
+    [
+      'Place', 'Record to find', 'Year', 'Date', 'Person', 'Gramps id',
+      'Fact in the tree', 'Event id', 'Citations in Gramps',
+    ],
+    sorted.map((g) => [
+      g.place, g.expected_record, g.year, g.date, g.person, g.person_id, g.type, g.event_id,
+      g.citations,
+    ]),
+  );
 }

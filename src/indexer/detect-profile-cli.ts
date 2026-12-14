@@ -9,6 +9,7 @@
  * the abstract can still misread every name.
  */
 
+import '../env.js';
 import { parseArgs } from 'node:util';
 import { writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';

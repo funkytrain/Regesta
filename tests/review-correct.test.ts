@@ -121,6 +121,35 @@ describe('correcting a record takes it out of the review', () => {
     assert.equal(row.person, 'DUDA GARCIA LOPEZ', 'with people uncorrected, what was read is shown');
   });
 
+  test('clearing People stays empty instead of reverting to the file name', async () => {
+    const id = withSuggestion('masies_de_girona.pdf', 'MASIES DE GIRONA');
+    const saved = JSON.parse((await save(id, { people: '' })).body);
+    assert.equal(saved.people, '', 'an empty People is stored, not turned into NULL');
+
+    const r = await app.inject({ method: 'GET', url: '/api/review/queue?limit=50' });
+    const row = (JSON.parse(r.body).results as any[]).find((d) => d.id === id);
+    if (row) assert.equal(row.person, '', 'the parsed name must not come back');
+
+    // Other fields still go back to NULL when emptied.
+    const t = JSON.parse((await save(id, { title: '' })).body);
+    assert.equal(t.title, null);
+  });
+
+  test('the end of a span read from the name is offered until a date is written', async () => {
+    const id = withSuggestion('canet 1577-1727.pdf', 'CANET');
+    bd.prepare('UPDATE suggestion SET year = 1577, end_year = 1727 WHERE document_id = ?').run(id);
+    const detail = async () =>
+      JSON.parse((await app.inject({ method: 'GET', url: `/api/document/${id}` })).body);
+
+    assert.equal((await detail()).end_date, '1727');
+
+    await save(id, { date: '1600' });
+    assert.equal((await detail()).end_date, null, 'a corrected start no longer belongs to the span');
+
+    await save(id, { end_date: '1650' });
+    assert.equal((await detail()).end_date, '1650');
+  });
+
   test('it does not revive an already dismissed suggestion', async () => {
     const id = withSuggestion('no-es-record.jpg', 'ALGUIEN');
     await app.inject({

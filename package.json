@@ -15,7 +15,8 @@
     "detect-profile": "tsx src/indexer/detect-profile-cli.ts",
     "stats": "tsx src/indexer/stats.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:ui": "tsx --test tests/ui/*.test.ts"
   },
   "dependencies": {
     "@fastify/static": "^10.1.4",

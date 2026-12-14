@@ -1,0 +1,375 @@
+/** The documents themselves, as the browser can show them. Read-only. */
+
+import { createReadStream } from 'node:fs';
+import { stat, readFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import type { FastifyInstance } from 'fastify';
+import type { ApiContext } from './api.js';
+import type { DB } from './db.js';
+import { readSetting } from './db.js';
+import { insideOf } from './paths.js';
+import { sanitizeHtml } from './sanitize.js';
+import { extractFromHtml } from '../indexer/extract-text.js';
+
+const isTiff = (path: string): boolean => /\.tiff?$/i.test(path);
+
+/** Where the file of a document is, or why it cannot be served. */
+export function originalOf(
+  db: DB,
+  id: number,
+): { path: string; hash: string } | { code: number; error: string } {
+  const doc = db.prepare('SELECT path, hash FROM document WHERE id = ?').get(id) as
+    | { path: string; hash: string }
+    | undefined;
+  if (!doc) return { code: 404, error: 'No such document' };
+
+  const root = readSetting(db, 'document_root');
+  if (!root) return { code: 500, error: 'No indexed folder configured' };
+
+  const path = insideOf(root, doc.path);
+  if (!path) return { code: 400, error: 'Path not allowed' };
+  return { path, hash: doc.hash };
+}
+
+/** How many pages a TIFF holds: some are whole books in a single file. */
+export async function imagePages(db: DB, id: number): Promise<number> {
+  const found = originalOf(db, id);
+  if (!('path' in found) || !isTiff(found.path)) return 1;
+  return (await sharp(found.path).metadata().catch(() => null))?.pages ?? 1;
+}
+
+/**
+ * Reduces a text to a short taste: strips surplus whitespace and cuts to a
+ * few lines, which is what fits in a preview.
+ */
+function truncate(text: string, max = 320): string {
+  const clean = text
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean;
+}
+
+/**
+ * Turns the contents of a file into text, guessing its encoding.
+ *
+ * Archive transcriptions tend to be written on Windows over many years: some
+ * in UTF-8 and others in Latin-1 (windows-1252). Decoding everything as UTF-8
+ * makes the Latin-1 ones show the replacement character exactly where the
+ * accented letters were, which is to say inside the proper names.
+ */
+function decode(data: Buffer): string {
+  // Byte-order mark: leaves no room for doubt.
+  if (data.length >= 3 && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(data.subarray(3));
+  }
+
+  // Strict UTF-8 is attempted first; if the byte sequence is invalid, the
+  // file is not UTF-8 and is almost certainly windows-1252.
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    return new TextDecoder('windows-1252').decode(data);
+  }
+}
+
+export function registerFiles(app: FastifyInstance, ctx: ApiContext): void {
+  const { db } = ctx;
+
+  /** Thumbnail of a document. */
+  app.get<{ Params: { '*': string } }>('/thumb/*', async (request, reply) => {
+    const target = insideOf(ctx.thumbnailDir, request.params['*']);
+    if (!target) return reply.code(400).send({ error: 'Path not allowed' });
+
+    try {
+      await stat(target);
+    } catch {
+      return reply.code(404).send({ error: 'Thumbnail not available' });
+    }
+
+    return reply.type('image/webp').header('cache-control', 'public, max-age=604800').send(createReadStream(target));
+  });
+
+  /**
+   * Contents of a text document, to show in the viewer.
+   *
+   * Decoding happens on the server because archive transcriptions are old
+   * files saved on Windows, many of them in Latin-1: served as plain UTF-8,
+   * their accented characters would come out broken.
+   */
+  app.get<{ Params: { id: string } }>('/api/text/:id', async (request, reply) => {
+    const id = Number.parseInt(request.params.id, 10);
+    const doc = db.prepare('SELECT path, extension, bytes FROM document WHERE id = ?').get(id) as
+      | { path: string; extension: string | null; bytes: number }
+      | undefined;
+    if (!doc) return reply.code(404).send({ error: 'No such document' });
+
+    const root = readSetting(db, 'document_root');
+    if (!root) return reply.code(500).send({ error: 'No indexed folder configured' });
+
+    const target = insideOf(root, doc.path);
+    if (!target) return reply.code(400).send({ error: 'Path not allowed' });
+
+    // A huge text file is not sent to the browser in full.
+    const TOPE = 2 * 1024 * 1024;
+    try {
+      const crudo = await readFile(target);
+      const truncated = crudo.length > TOPE;
+      const trozo = truncated ? crudo.subarray(0, TOPE) : crudo;
+
+      return {
+        text: decode(trozo),
+        truncated,
+        bytes: doc.bytes,
+      };
+    } catch {
+      return reply.code(404).send({ error: 'The file is no longer on disk' });
+    }
+  });
+
+  /**
+   * Stores the thumbnail of a PDF generated by the browser.
+   *
+   * Rendering a PDF on the server would require a native module with its
+   * system dependencies, complicating the container. Since the viewer
+   * already ships PDF.js, the first page is rendered in the browser the first
+   * time it is needed and sent here so the work is not repeated.
+   */
+  app.post<{ Params: { id: string }; Body: { image?: string } }>(
+    '/api/pdf-thumbnail/:id',
+    async (request, reply) => {
+      const id = Number.parseInt(request.params.id, 10);
+      const doc = db.prepare('SELECT hash, extension, thumbnail FROM document WHERE id = ?').get(id) as
+        | { hash: string; extension: string | null; thumbnail: string | null }
+        | undefined;
+      if (!doc) return reply.code(404).send({ error: 'No such document' });
+      if ((doc.extension ?? '').toLowerCase() !== '.pdf') {
+        return reply.code(415).send({ error: 'Only PDF thumbnails are accepted' });
+      }
+      if (doc.thumbnail) return { path: doc.thumbnail, alreadyThere: true };
+
+      const data = request.body?.image ?? '';
+      const m = /^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(data);
+      if (!m) return reply.code(400).send({ error: 'Invalid image' });
+
+      const binario = Buffer.from(m[2]!, 'base64');
+      // Half a dozen kilobytes is enough for a thumbnail; more is a sign
+      // that something does not add up.
+      if (binario.length > 512 * 1024) {
+        return reply.code(413).send({ error: 'The thumbnail is too large' });
+      }
+
+      try {
+        // It is re-encoded with sharp instead of storing what arrived as-is:
+        // that way the file that lands on disk was written by the
+        // application, at the usual size and format.
+        const sub = doc.hash.slice(0, 2);
+        const name = `${doc.hash}.webp`;
+        await mkdir(join(ctx.thumbnailDir, sub), { recursive: true });
+        await sharp(binario)
+          .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 80 })
+          .toFile(join(ctx.thumbnailDir, sub, name));
+
+        const path = `${sub}/${name}`;
+        db.prepare('UPDATE document SET thumbnail = ? WHERE id = ?').run(path, id);
+        return { path };
+      } catch {
+        return reply.code(422).send({ error: 'Could not save the thumbnail' });
+      }
+    },
+  );
+
+  /**
+   * First lines of a text or Word document, for the grid preview.
+   *
+   * For these formats a taste of the content says far more than a thumbnail
+   * image: what one wants to know before opening a visit plan or a
+   * transcription is what it is about.
+   */
+  app.get<{ Params: { id: string } }>('/api/preview/:id', async (request, reply) => {
+    const id = Number.parseInt(request.params.id, 10);
+    const doc = db.prepare('SELECT path, extension FROM document WHERE id = ?').get(id) as
+      | { path: string; extension: string | null }
+      | undefined;
+    if (!doc) return reply.code(404).send({ error: 'No such document' });
+
+    const root = readSetting(db, 'document_root');
+    if (!root) return reply.code(500).send({ error: 'No indexed folder configured' });
+    const target = insideOf(root, doc.path);
+    if (!target) return reply.code(400).send({ error: 'Path not allowed' });
+
+    const ext = (doc.extension ?? '').toLowerCase();
+    // Half an hour of cache: the content of an archive file does not change.
+    reply.header('cache-control', 'private, max-age=1800');
+
+    try {
+      if (ext === '.txt' || ext === '.md') {
+        const crudo = await readFile(target);
+        return { text: truncate(decode(crudo.subarray(0, 8192))) };
+      }
+
+      if (ext === '.html' || ext === '.htm') {
+        // The whole file is read: in a saved page the first kilobytes are all
+        // styles and scripts, with no text among them.
+        return { text: truncate((await extractFromHtml(target)).text) };
+      }
+
+      if (ext === '.docx') {
+        const mammoth = await import('mammoth');
+        const r = await mammoth.extractRawText({ path: target });
+        return { text: truncate(r.value) };
+      }
+
+      return reply.code(415).send({ error: 'That format has no text preview' });
+    } catch {
+      return reply.code(404).send({ error: 'Could not read the file' });
+    }
+  });
+
+  /**
+   * Contents of a .docx converted to HTML.
+   *
+   * A .docx is a ZIP with XML inside. One could extract the text alone, but
+   * the Word documents in an archive tend to be visit plans with lists and
+   * tables: losing that structure would make them unreadable. Mammoth
+   * translates the XML to HTML, keeping paragraphs, lists, tables and bold.
+   *
+   * The conversion happens on the server and the result is sanitised before
+   * being sent: a .docx can carry arbitrary embedded HTML.
+   */
+  app.get<{ Params: { id: string } }>('/api/docx/:id', async (request, reply) => {
+    const id = Number.parseInt(request.params.id, 10);
+    const doc = db.prepare('SELECT path, extension FROM document WHERE id = ?').get(id) as
+      | { path: string; extension: string | null }
+      | undefined;
+    if (!doc) return reply.code(404).send({ error: 'No such document' });
+    if ((doc.extension ?? '').toLowerCase() !== '.docx') {
+      return reply.code(415).send({ error: 'Only .docx files can be converted' });
+    }
+
+    const root = readSetting(db, 'document_root');
+    if (!root) return reply.code(500).send({ error: 'No indexed folder configured' });
+
+    const target = insideOf(root, doc.path);
+    if (!target) return reply.code(400).send({ error: 'Path not allowed' });
+
+    try {
+      const mammoth = await import('mammoth');
+      const r = await mammoth.convertToHtml(
+        { path: target },
+        {
+          // Embedded images are converted to inline data: that way nothing
+          // has to be written to disk and no temporary files are served.
+          convertImage: mammoth.images.imgElement(async (image) => {
+            const buffer = await image.read('base64');
+            return { src: `data:${image.contentType};base64,${buffer}` };
+          }),
+        },
+      );
+
+      return {
+        html: sanitizeHtml(r.value),
+        warnings: r.messages.filter((m) => m.type === 'warning').map((m) => m.message),
+      };
+    } catch {
+      return reply.code(422).send({ error: 'Could not read the document' });
+    }
+  });
+
+  /**
+   * A TIFF as something browsers can show, which is what archives hand out and
+   * no browser but Safari opens. The original is in /file/.
+   */
+  app.get<{ Params: { id: string } }>('/image/:id', async (request, reply) => {
+    const found = originalOf(db, Number.parseInt(request.params.id, 10));
+    if ('error' in found) return reply.code(found.code).send({ error: found.error });
+    if (!isTiff(found.path)) {
+      return reply.code(415).send({ error: 'Only TIFF images need converting' });
+    }
+
+    // Converting takes seconds on a NAS: the browser keeps it, but asks
+    // whether it has changed.
+    const etag = `"${found.hash}"`;
+    reply.header('etag', etag).header('cache-control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+
+    try {
+      const image = sharp(found.path).rotate().toColourspace('srgb');
+      // Pure black and white, as microfilm is scanned: JPEG blurs its edges
+      // and takes more room.
+      const { bitsPerSample } = await image.metadata();
+      return bitsPerSample === 1
+        ? reply.type('image/png').send(await image.png().toBuffer())
+        : reply.type('image/jpeg').send(await image.jpeg({ quality: 90 }).toBuffer());
+    } catch {
+      reply.removeHeader('etag');
+      return reply.code(422).send({ error: 'The image could not be read' });
+    }
+  });
+
+  /**
+   * The original document. Served from the user's folder, always read-only
+   * and always checking that the path does not escape the indexed root.
+   */
+  app.get<{ Params: { id: string } }>('/file/:id', async (request, reply) => {
+    const id = Number.parseInt(request.params.id, 10);
+    const doc = db.prepare('SELECT path, mime, name FROM document WHERE id = ?').get(id) as
+      | { path: string; mime: string | null; name: string }
+      | undefined;
+    if (!doc) return reply.code(404).send({ error: 'No such document' });
+
+    const root = readSetting(db, 'document_root');
+    if (!root) return reply.code(500).send({ error: 'No indexed folder configured' });
+
+    const target = insideOf(root, doc.path);
+    if (!target) return reply.code(400).send({ error: 'Path not allowed' });
+
+    let info;
+    try {
+      info = await stat(target);
+    } catch {
+      return reply.code(404).send({ error: 'The file is no longer on disk' });
+    }
+
+    // A saved web page is somebody else's code, and it is served from the same
+    // origin as the application. Sandboxed, it cannot run scripts, reach the
+    // API or send forms; and nothing is fetched from outside, so reading it
+    // tells no server that it is being read.
+    if (/\.html?$/i.test(doc.name)) {
+      reply
+        .header(
+          'content-security-policy',
+          "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; " +
+            "font-src data:; media-src data:; form-action 'none'; base-uri 'none'",
+        )
+        .header('x-content-type-options', 'nosniff');
+    }
+
+    reply
+      .type(doc.mime ?? 'application/octet-stream')
+      .header('accept-ranges', 'bytes')
+      .header('cache-control', 'private, max-age=3600');
+
+    // A piece of the file, which is how the viewer shows the first page of a
+    // large PDF without downloading all of it.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      // 'bytes=-500' asks for the last 500.
+      const start = range[1] ? Number(range[1]) : Math.max(0, info.size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), info.size - 1) : info.size - 1;
+      if (start > end) {
+        return reply.code(416).header('content-range', `bytes */${info.size}`).send();
+      }
+      return reply
+        .code(206)
+        .header('content-range', `bytes ${start}-${end}/${info.size}`)
+        .header('content-length', String(end - start + 1))
+        .send(createReadStream(target, { start, end }));
+    }
+
+    return reply.header('content-length', String(info.size)).send(createReadStream(target));
+  });
+}

@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS unit (
   -- ISAD(G) 3.6 · Notes area
   notes          TEXT,
   position       INTEGER NOT NULL DEFAULT 0,   -- to order siblings manually
+  -- The folder it was created from ('Parish/Baptisms'), if any. It stays when
+  -- the unit is renamed or moved, so that the folder is not given another.
+  folder         TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -115,7 +118,10 @@ CREATE TABLE IF NOT EXISTS suggestion (
   name          TEXT,                      -- full name exactly as it was read
   -- Second person in records that join two (marriages, licences).
   name_2        TEXT,
+  -- Place, in record types that name one instead of a person ('CENSO VALVERDE').
+  place         TEXT,
   year          INTEGER,
+  end_year      INTEGER,                   -- last year when the name holds a span ('1851-1898')
   page          INTEGER,                   -- the trailing ' 1', ' 2' of the name
   confidence    REAL NOT NULL DEFAULT 0,   -- 0..1
   warnings      TEXT,                      -- JSON: ['year_out_of_range', ...]
@@ -208,6 +214,20 @@ CREATE TABLE IF NOT EXISTS place_variant (
   UNIQUE (place_id, spelling)
 );
 
+-- What was decided about a place found in the name of a folder or a file:
+-- written into the description ('accepted') or turned down ('rejected'), so
+-- that it is not offered again. `batch` groups what was decided in one go,
+-- to be undone in one go.
+CREATE TABLE IF NOT EXISTS place_link (
+  document_id  INTEGER PRIMARY KEY REFERENCES document(id) ON DELETE CASCADE,
+  place        TEXT NOT NULL,
+  status       TEXT NOT NULL,              -- accepted, rejected
+  batch        TEXT,
+  decided_at   TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_place_link_batch ON place_link(batch);
+
 -- Joins a person to an entry stating what part they played. The `certainty`
 -- field exists because in genealogy many attributions are probable rather
 -- than certain, and without recording that, a hypothesis ends up read as a
@@ -246,6 +266,8 @@ CREATE TABLE IF NOT EXISTS document_text (
   -- Hash of the file at extraction time: if it changes, extraction must be
   -- redone.
   hash           TEXT NOT NULL,
+  -- Why it could not be read, or null if it could.
+  error          TEXT,
   extracted_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -260,8 +282,8 @@ CREATE INDEX IF NOT EXISTS idx_document_text_hash ON document_text(hash);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   title,
   text,
-  kind UNINDEXED,          -- 'document' | 'unit' | 'entry' | 'person'
-  ref_id UNINDEXED,
+  kind UNINDEXED,          -- always 'document'
+  ref_id UNINDEXED,        -- the document, which is also the rowid
   tokenize = "unicode61 remove_diacritics 2"
 );
 
@@ -273,9 +295,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 -- the text, which already lives in `document_text`.
 CREATE VIRTUAL TABLE IF NOT EXISTS document_search USING fts5(
   text,
-  document_id UNINDEXED,
+  document_id UNINDEXED,   -- also the rowid: looking by anything else reads it whole
   tokenize = "unicode61 remove_diacritics 2"
 );
+
+-- Every word of each index, to look for those that fit a pattern with letters
+-- missing in the middle ('ECHE%RRIA'), which the index itself cannot do.
+CREATE VIRTUAL TABLE IF NOT EXISTS search_vocab USING fts5vocab(search, row);
+CREATE VIRTUAL TABLE IF NOT EXISTS document_search_vocab USING fts5vocab(document_search, row);
 
 -- ---------------------------------------------------------------------------
 -- Document description
@@ -307,12 +334,22 @@ CREATE TABLE IF NOT EXISTS description (
   -- Provenance: where this particular file came from
   provenance_id  INTEGER REFERENCES provenance(id) ON DELETE SET NULL,
   reference_code TEXT,             -- the one used by the source archive
-  -- The person in the Gramps tree the document refers to. The identifier
-  -- only: genealogy lives in Gramps and is not copied here.
+  -- No longer written: a document can refer to several people, who are in
+  -- `document_person`. Kept so that older databases can be moved over.
   gramps_id      TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- The people of the Gramps tree a document refers to, linked from its record.
+-- No role and no certainty: those belong to an entry (`link`).
+CREATE TABLE IF NOT EXISTS document_person (
+  document_id  INTEGER NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+  person_id    INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+  PRIMARY KEY (document_id, person_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_person_person ON document_person(person_id);
 
 CREATE INDEX IF NOT EXISTS idx_description_date ON description(date);
 CREATE INDEX IF NOT EXISTS idx_description_record_type ON description(record_type);

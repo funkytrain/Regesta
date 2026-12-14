@@ -6,12 +6,16 @@
  * machine on the local network.
  */
 
+import '../env.js';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { openDb, readSetting, writeSetting } from './db.js';
 import { registerApi } from './api.js';
+import { registerHostCheck } from './hosts.js';
+import { registerSecurityHeaders } from './headers.js';
+import { Backups, copiesToKeep } from './backup.js';
 import { Watcher } from '../indexer/watcher.js';
 import { purgeSkippedFolders } from '../indexer/indexer.js';
 import { GrampsReader } from './gramps.js';
@@ -38,6 +42,9 @@ const app = Fastify({
   bodyLimit: 32 * 1024 * 1024,
 });
 
+registerHostCheck(app);
+registerSecurityHeaders(app);
+
 // Clears out what folder watching let in from Synology snapshots before that
 // was fixed. After the first run it finds nothing and costs nothing.
 {
@@ -58,8 +65,12 @@ const app = Fastify({
  * case file system notifications do not make it across the network.
  */
 const documentRoot = readSetting(db, 'document_root');
+// It exists even when no folder has been chosen yet: it waits idle, and picks
+// the folder up as soon as the user selects one from the interface. Created
+// only when a folder was already saved, choosing it later did nothing until the
+// server was restarted.
 const watcher =
-  documentRoot && process.env.REGESTA_WATCH !== '0'
+  process.env.REGESTA_WATCH !== '0'
     ? new Watcher(db, {
         root: documentRoot,
         thumbnailDir: THUMBNAIL_DIR,
@@ -74,7 +85,19 @@ const watcher =
  */
 const gramps = new GrampsReader(join(dirname(DB_PATH), 'gramps-copy.db'));
 
-registerApi(app, { db, thumbnailDir: THUMBNAIL_DIR, watcher, gramps });
+/** A copy of the catalogue every day. REGESTA_BACKUPS=0 turns them off. */
+const keep = copiesToKeep(process.env.REGESTA_BACKUPS);
+const backups =
+  keep > 0
+    ? new Backups({
+        from: DB_PATH,
+        dir: join(dirname(DB_PATH), 'backups'),
+        keep,
+        log: (m) => app.log.info(`[backup] ${m}`),
+      })
+    : null;
+
+registerApi(app, { db, thumbnailDir: THUMBNAIL_DIR, watcher, gramps, backups });
 
 await app.register(fastifyStatic, {
   root: WEB_DIR,
@@ -100,6 +123,7 @@ app.setNotFoundHandler(async (request, reply) => {
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info(`Received ${signal}, shutting down`);
+  backups?.stop();
   await watcher?.stop();
   await app.close();
   db.close();
@@ -113,11 +137,12 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 // laptop.
 await app.listen({ port: PORT, host: '0.0.0.0' });
 app.log.info(`Regesta on http://localhost:${PORT}`);
+backups?.start();
 
-if (watcher) {
+if (!documentRoot) {
+  app.log.warn('No folder indexed yet: choose one in the application, or run "npm run index -- --root <folder>"');
+} else if (watcher) {
   watcher.start();
   // A sweep at start-up picks up whatever changed while the server was down.
   void watcher.sweep();
-} else if (!documentRoot) {
-  app.log.warn('No folder indexed yet: run "npm run index -- --root <folder>"');
 }

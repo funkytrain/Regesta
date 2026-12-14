@@ -44,8 +44,8 @@ the page.
 **Viewer.** Read the document and describe it side by side. For images, the
 adjustments panel (contrast, brightness, sepia, sharpen, threshold, negative,
 rotation) changes only what you see: the original file is never touched. The
-Data tab shows where the file sits in the archive; Describe is the cataloguing
-form.
+record beside it shows what is known about the document, and **Edit** turns it
+into the cataloguing form.
 
 ![The document viewer with the image adjustments panel open](docs/screenshots/viewer.png)
 
@@ -65,8 +65,9 @@ changed later.
 
 **What is missing.** Turns the tree into a work plan: the baptisms, marriages
 and burials recorded in Gramps for which you hold no document yet, with a
-button to search for each one. Facts from the last 25 years are left out,
-because archives apply closure periods.
+button to search for each one, grouped by place and downloadable as CSV to take
+with you. Facts from the last 25 years are left out, because archives apply
+closure periods.
 
 ![Facts in the tree that have no document backing them up](docs/screenshots/missing.png)
 
@@ -106,8 +107,11 @@ role (subject, godmother, witness) and a certainty (certain, probable,
 uncertain), shown differently on screen — so a hypothesis never reads like a
 fact.
 
-**Shows what Gramps knows, beside the document.** Identifiers, events, who
-else took part, the citations already recorded.
+**Keeps names in order.** The same parish spelled three ways becomes one in the
+Places screen, and typing an old spelling leads to it.
+
+**Shows what Gramps knows, beside the document.** Identifiers, events, marriages,
+who else took part, the citations already recorded.
 
 **Tells you what is missing.** It crosses the facts in your tree with the
 documents you hold and lists the events with no record backing them up: your
@@ -116,6 +120,26 @@ archive becomes a work plan for the next visit.
 **Helps you read the hard ones.** Contrast, brightness, sharpening, negative,
 and an adaptive threshold (Sauvola) that works on archive photographs where
 half the page is in shadow and no single cut serves the whole folio.
+
+**Follows your folders as they change.** It watches the archive while it runs
+and picks up what you add within seconds; a full sweep every few hours catches
+the rest. Rename a file or move it between folders and it is recognised by its
+contents, keeping everything you wrote. The folder can be changed from the home
+screen, and the catalogue is backed up every day.
+
+**Catalogues many at once.** Tick several documents in the grid, from the
+mouse or the keyboard, and set their place in the scheme, provenance, date and
+the rest in one go. Tags are your own marks, and the search combines them with
+its other filters and looks inside the text of the documents as well as their
+names.
+
+**Shows what you hold.** TIFFs open in the viewer, and a PDF of hundreds of
+pages draws only the pages near the one you are on. Marriages appear on the
+card of each spouse beside the document.
+
+**Speaks English and Spanish.** It follows your browser, or the language you
+pick on the home screen. Another one is a file beside
+[src/web/lang/es.js](src/web/lang/es.js), named in `src/web/i18n.js`.
 
 ## Getting started
 
@@ -132,9 +156,8 @@ npm run detect-profile -- --root "/path/to/your/archive"
 # Index. Nothing is moved, renamed or deleted.
 npm run index -- --root "/path/to/your/archive"
 
-# Extract the text inside PDFs, Word files and web pages, so it becomes searchable
-npm run index-text
-
+# The text inside PDFs, Word files and web pages is read in the background
+# from here on, so that it can be searched.
 npm run dev      # http://localhost:8080
 ```
 
@@ -191,8 +214,12 @@ Everything has a working default.
 | `REGESTA_DB` | `data/regesta.db` | Database file |
 | `REGESTA_THUMBNAILS` | `data/thumbnails` | Generated thumbnails |
 | `REGESTA_WATCH` | `1` | Watch the folder; `0` disables it |
-| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them |
-| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Needed on network shares |
+| `REGESTA_SWEEP_MIN` | `360` | Minutes between full sweeps; `0` disables them. The supplied `docker-compose.yml` sets `10`: Docker Desktop on Windows does not pass file notifications to the container, so a document copied in shows up at the next sweep (or at once with *Check for new documents*) |
+| `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Only for network shares (SMB, NFS): on a local folder it only slows indexing down. Docker Desktop on Windows does not forward notifications either, but a shorter `REGESTA_SWEEP_MIN` costs far less than polling every 30 s |
+| `REGESTA_MAX_TEXT_MB` | `300` | Largest file, in MB, whose text is read. Each one is loaded whole into memory, so a larger one is skipped rather than risk the container running out of it |
+| `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
+| `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
+| `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep, in `backups/` next to the database; `0` turns them off |
 | `REGESTA_LOG` | `info` | Log level |
 
 ## How it is built
@@ -209,12 +236,13 @@ src/indexer/   walks the folder, reads file names, extracts text
 src/server/    API, Gramps reader, export
 src/web/       interface
 profiles/      archive vocabularies
-tests/         168 tests, written against real file names
+tests/         written against real file names; tests/ui drives a real browser
 ```
 
 ```bash
-npm test          # 168 tests
+npm test
 npm run typecheck
+npm run test:ui   # needs "npx playwright install chromium" the first time
 npm run stats     # what the index holds, from the terminal
 ```
 

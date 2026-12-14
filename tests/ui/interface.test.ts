@@ -1,0 +1,294 @@
+import { test, describe, before, after, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright';
+import { startApp, type App } from './app.ts';
+
+let app: App;
+let page: Page;
+
+before(async () => {
+  app = await startApp();
+  page = app.page;
+});
+after(() => app?.close());
+
+/** Opens an address from scratch, as if it had been typed. */
+const go = async (hash: string) => {
+  await page.goto('about:blank');
+  await page.goto(app.url + hash);
+};
+const openDocument = async (name: string) => {
+  await go('#/search');
+  await page.click(`.doc:has-text("${name}")`);
+  await page.waitForSelector('#record-read');
+};
+
+describe('the interface', () => {
+  // Nothing may fail behind the scenes, whatever is being tested.
+  afterEach(() => assert.deepEqual(app.troubles(), []));
+
+  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates']) {
+    test(`the ${screen} screen opens`, async () => {
+      await go(`#/${screen}`);
+      await page.waitForFunction(() => {
+        const text = document.getElementById('main')!.textContent!.trim();
+        return text !== '' && !/^(Loading|Searching)/.test(text);
+      });
+      assert.doesNotMatch(await page.textContent('#main') ?? '', /Could not load/);
+    });
+  }
+
+  test('its fonts come with it', async () => {
+    await go('#/home');
+    await page.evaluate(() => document.fonts.ready);
+    const loaded = await page.evaluate(() =>
+      [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', '')));
+    assert.ok(loaded.includes('Inter') && loaded.includes('Spectral'), loaded.join());
+  });
+
+  test('filters narrow the list down, and come off one by one', async () => {
+    await go('#/search');
+    const count = async (n: number) => {
+      await page.waitForFunction(
+        (n) => document.querySelector('.search-summary strong')?.textContent === String(n), n);
+    };
+    await count(10);
+    await page.selectOption('#sel-type', 'baptism');
+    await count(3);
+    await page.click('[data-unit-exp]:has-text("Parroquia")');
+    await count(2);
+    await page.fill('#year-from', '1760');
+    await page.press('#year-from', 'Enter');
+    await count(1);
+    await page.reload();
+    await count(1);
+    await page.click('[data-drop-filter="unit"]');
+    await count(2);
+    await page.click('[data-drop-filter="all"]');
+    await count(10);
+  });
+
+  test('a search with wildcards says which words it found', async () => {
+    await go('#/search');
+    await page.fill('#q', 'G%RC?A');
+    await page.press('#q', 'Enter');
+    await page.waitForSelector('.search-expanded');
+    assert.match(await page.textContent('.search-expanded') ?? '', /G%RC\?A found: garcia/);
+    const names = await page.locator('.doc').allTextContents();
+    assert.ok(names.some((n) => /LUIS GARCIA/.test(n)), names.join(' | '));
+  });
+
+  test('what is typed survives closing the page at once', async () => {
+    await openDocument('ANA GIL');
+    await page.click('#record-edit');
+    await page.fill('[data-field="notes"]', 'typed and closed');
+    await page.reload();
+    await page.waitForSelector('#record-read:has-text("typed and closed")');
+  });
+
+  test('several documents are edited at once', async () => {
+    await go('#/search?unit=1');
+    await page.waitForSelector('.doc');
+    const unit = app.db.prepare('SELECT unit_id FROM document WHERE path LIKE ?').get('Varios%') as { unit_id: number };
+    for (const i of [0, 1]) await page.click(`.doc >> nth=${i} >> .doc-select`);
+    await page.click('[data-batch="edit"]');
+    await page.selectOption('[data-batch-field="unit_id"]', String(unit.unit_id));
+    page.once('dialog', (d) => void d.accept());
+    await page.click('#batch-apply');
+    await page.waitForSelector('#batch-panel', { state: 'detached' });
+    const n = app.db.prepare('SELECT COUNT(*) AS n FROM document WHERE unit_id = ?').get(unit.unit_id);
+    assert.deepEqual({ ...n }, { n: 6 });
+  });
+
+  describe('the viewer', () => {
+    for (const name of ['ANA GIL', 'plano.tif']) {
+      test(`shows ${name}`, async () => {
+        await openDocument(name);
+        await page.waitForFunction(() =>
+          (document.getElementById('viewer-img') as HTMLImageElement).naturalWidth === 300);
+        assert.equal(await page.isVisible('#viewer-canvas'), true);
+      });
+    }
+
+    test('keeps its zoom when the side sheet is widened', async () => {
+      await openDocument('ANA GIL');
+      await page.waitForFunction(() =>
+        (document.getElementById('viewer-img') as HTMLImageElement).naturalWidth === 300);
+      await page.click('#viewer-in');
+      await page.click('#viewer-in');
+      const zoomed = await page.textContent('#viewer-zoom');
+
+      const box = (await page.locator('#viewer-handle').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 120, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+
+      assert.equal(await page.textContent('#viewer-zoom'), zoomed);
+      await page.click('#viewer-close');
+    });
+
+    test('shows a text', async () => {
+      await openDocument('carta.txt');
+      await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
+    });
+
+    test('finds inside a text with the operators of the search box', async () => {
+      await openDocument('carta.txt');
+      await page.waitForSelector('#text-body:has-text("Gaspar Molina")');
+      await page.click('#viewer-find');
+      await page.fill('#df-term', 'G%SPAR O mol?na -cuantos');
+      await page.waitForFunction(() => document.querySelectorAll('#text-body mark[data-find]').length === 2);
+      assert.deepEqual(await page.locator('#text-body mark[data-find]').allTextContents(), ['Gaspar', 'Molina']);
+      await page.fill('#df-term', 'ca%a');
+      await page.waitForFunction(() => document.querySelectorAll('#text-body mark[data-find]').length === 1);
+      assert.deepEqual(await page.locator('#text-body mark[data-find]').allTextContents(), ['carta']);
+      await page.click('#viewer-close');
+    });
+
+    test('finds inside a PDF with wildcards', async () => {
+      await openDocument('libro.pdf');
+      await page.click('#viewer-find');
+      await page.fill('#df-term', 'TESTAM%O');
+      await page.waitForSelector('.pdf-mark.active');
+      assert.equal(await page.locator('.pdf-mark').count(), 1);
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      assert.match(await sheet.textContent() ?? '', /180 \/ 200/);
+      await page.click('#viewer-close');
+    });
+
+    test('shows a saved web page', async () => {
+      await openDocument('pagina.html');
+      await page.frameLocator('#html-frame').locator('h1').waitFor();
+    });
+
+    test('opens a long PDF where what was searched for is', async () => {
+      await go('#/search?q=testamento');
+      await page.click('.doc:has-text("libro.pdf")');
+      await page.waitForSelector('.pdf-mark.active');
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      assert.match(await sheet.textContent() ?? '', /180 \/ 200/);
+      await sheet.locator('canvas').waitFor();
+      const mark = (await page.locator('.pdf-mark.active').boundingBox())!;
+      assert.ok(mark.y > 50 && mark.y < 850, `the match is on screen: ${mark.y}`);
+
+      // What made the browser run out of memory: all the pages before it.
+      const drawn = await page.locator('.pdf-sheet canvas').count();
+      assert.ok(drawn <= 8, `${drawn} pages drawn`);
+    });
+
+    test('enlarges a PDF without losing the place', async () => {
+      const sheet = page.locator('.pdf-sheet:has(.pdf-mark)');
+      const before = (await sheet.boundingBox())!;
+      for (let i = 0; i < 4; i++) await page.click('#pdf-in');
+      const after = (await sheet.boundingBox())!;
+      assert.ok(after.width > before.width * 1.5, `${before.width} -> ${after.width}`);
+      assert.ok(after.y < 900 && after.y + after.height > 0, 'it is still on screen');
+      await page.click('#pdf-width');
+      await page.waitForFunction(() => document.querySelectorAll('.pdf-sheet canvas').length <= 8);
+    });
+
+    test('lets go of a PDF on closing it', async () => {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#viewer', { state: 'hidden' });
+      assert.equal(await page.locator('.pdf-sheet').count(), 0);
+    });
+  });
+
+  describe('the review', () => {
+    const onScreen = () => page.textContent('.rev-file');
+
+    test('a record dated after opening its image leaves the queue', async () => {
+      await go('#/review');
+      const first = await onScreen();
+      await page.click('#rev-open');
+      await page.click('#record-edit');
+      await page.fill('[data-field="date"]', '1802-05-14');
+      await page.click('#record-edit');
+      await page.click('#viewer-close');
+      await page.waitForFunction((first) =>
+        document.querySelector('.rev-file')?.textContent !== first, first);
+    });
+
+    test('«Correct» opens the form without waiting for a slow PDF', async () => {
+      app.db.prepare(
+        `INSERT INTO suggestion (document_id, record_type, name, confidence, warnings)
+         SELECT id, 'baptism', 'GASPAR MOLINA', 0.4, '[]' FROM document WHERE name = 'libro.pdf'`,
+      ).run();
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      await page.route(/\/file\/\d+/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        await go('#/review');
+        for (let i = 0; i < 10 && (await onScreen()) !== 'libro.pdf'; i++) {
+          const was = await onScreen();
+          await page.keyboard.press('ArrowRight');
+          await page.waitForFunction((was) =>
+            document.querySelector('.rev-file')?.textContent !== was, was);
+        }
+        await page.click('#rev-correct');
+        await page.waitForSelector('#record-write', { state: 'visible' });
+
+        // «Done» pressed while the PDF loads is not undone when it arrives.
+        await page.click('#record-edit');
+        release();
+        await page.waitForSelector('.pdf-sheet');
+        assert.equal(await page.isVisible('#record-write'), false);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#viewer', { state: 'hidden' });
+      } finally {
+        release();
+        await page.unroute(/\/file\/\d+/);
+      }
+    });
+
+    test('«Not a record» asks what the document is instead', async () => {
+      await go('#/review');
+      const first = await onScreen();
+      await page.keyboard.press('n');
+      await page.waitForSelector('.rev-kinds');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#rev-accept');
+
+      await page.keyboard.press('n');
+      await page.keyboard.press('2');
+      await page.waitForFunction((first) =>
+        document.querySelector('.rev-file')?.textContent !== first, first);
+      const d = app.db.prepare(
+        `SELECT des.record_type, p.status FROM document d
+         JOIN suggestion p ON p.document_id = d.id
+         JOIN description des ON des.document_id = d.id WHERE d.name = ?`,
+      ).get(first) as { record_type: string; status: string };
+      assert.deepEqual({ ...d }, { record_type: 'book', status: 'rejected' });
+    });
+  });
+
+  test('documents without a place are linked by folder, and the batch undone', async () => {
+    app.db.prepare("INSERT INTO place (name) VALUES ('Varios')").run();
+    const placed = () => (app.db.prepare(
+      `SELECT count(*) AS n FROM description des JOIN document d ON d.id = des.document_id
+       WHERE d.path LIKE 'Varios_%' AND des.place = 'Varios'`,
+    ).get() as { n: number }).n;
+    try {
+      await go('#/places?view=detect');
+      await page.waitForSelector('.pl-row:has-text("Varios")');
+      assert.match(await page.textContent('.pl-row') ?? '', /The folder is called that/);
+
+      await page.click('[data-pl="sure"]');
+      await page.waitForSelector('.mg-status:has-text("Linked")');
+      assert.equal(placed(), 4);
+      assert.equal(await page.locator('.pl-row:has-text("Varios")').count(), 0);
+
+      await page.click('[data-pl="undo"]');
+      await page.waitForSelector('.pl-row:has-text("Varios")');
+      assert.equal(placed(), 0);
+    } finally {
+      app.db.prepare("DELETE FROM place_link").run();
+      app.db.prepare("DELETE FROM place WHERE name = 'Varios'").run();
+    }
+  });
+});

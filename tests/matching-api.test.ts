@@ -271,18 +271,19 @@ describe('corrected people', () => {
   });
 });
 
-describe('linked from Describe', () => {
+describe('linked from the record', () => {
   test('is not offered again, nor linked in bulk, until the link is removed', async () => {
     const id = document('bautismo-ya-enlazado.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism');
     const offered = async () =>
       (await queue('?limit=50')).data.results.some((r: any) => r.document === id);
-    const link = async (grampsId: string | null) => {
+    const link = async (grampsId: string, remove = false) => {
       const r = await app.inject({
         method: 'POST',
         url: '/api/gramps/link',
-        payload: { document: id, gramps_id: grampsId },
+        payload: { document: id, gramps_id: grampsId, remove },
       });
       assert.equal(r.statusCode, 200);
+      return r.json().linked.map((p: any) => p.gramps_id);
     };
     assert.equal(await offered(), true);
 
@@ -293,7 +294,102 @@ describe('linked from Describe', () => {
     const entries = bd.prepare('SELECT COUNT(*) AS n FROM entry WHERE document_id = ?').get(id);
     assert.equal((entries as { n: number }).n, 0);
 
-    await link(null);
+    await link('I2', true);
     assert.equal(await offered(), true);
+  });
+
+  test('holds several people, each added and removed on its own', async () => {
+    const id = document('testamento-de-dos.pdf', 'ADELA SERRANO SANCHEZ', 1760, 'baptism');
+    const link = async (grampsId: string, remove = false) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/gramps/link',
+        payload: { document: id, gramps_id: grampsId, remove },
+      });
+      return r.json().linked.map((p: any) => p.gramps_id);
+    };
+
+    assert.deepEqual(await link('I1'), ['I1']);
+    assert.deepEqual(await link('I2'), ['I1', 'I2']);
+    assert.deepEqual(await link('I2'), ['I1', 'I2'], 'linking twice adds nothing');
+
+    for (const person of ['I1', 'I2']) {
+      const docs = (await app.inject({ url: `/api/gramps/documents/${person}` })).json();
+      assert.ok(docs.some((d: any) => d.id === id), person);
+    }
+
+    assert.deepEqual(await link('I1', true), ['I2']);
+  });
+
+  test('holds people who are not in the tree, reused by name across documents', async () => {
+    const a = document('padron-local-a.pdf', 'ADELA SERRANO SANCHEZ', 1770, 'baptism');
+    const b = document('padron-local-b.pdf', 'ADELA SERRANO SANCHEZ', 1771, 'baptism');
+    const link = async (doc: number, payload: object) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/gramps/link',
+        payload: { document: doc, ...payload },
+      });
+      assert.equal(r.statusCode, 200);
+      return r.json().linked as Array<{ id: number; name: string; gramps_id: string | null }>;
+    };
+
+    const first = await link(a, { name: 'Jaume Vila' });
+    assert.equal(first.length, 1);
+    assert.equal(first[0].name, 'Jaume Vila');
+    assert.equal(first[0].gramps_id, null);
+
+    // The same name on another document is the same person.
+    const second = await link(b, { name: '  jaume vila ' });
+    assert.equal(second[0].id, first[0].id);
+
+    // Suggested by the autocomplete, and linkable by id.
+    const found = (await app.inject({ url: '/api/people?q=vila' })).json();
+    assert.ok(found.some((p: any) => p.id === first[0].id && p.gramps_id === null));
+
+    // Mixed with a person of the tree, and removed on its own by id.
+    const mixed = await link(a, { gramps_id: 'I1' });
+    assert.deepEqual(mixed.map((p) => p.gramps_id), [null, 'I1']);
+    const left = await link(a, { person_id: first[0].id, remove: true });
+    assert.deepEqual(left.map((p) => p.gramps_id), ['I1']);
+
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/gramps/link',
+      payload: { document: a, person_id: 999999 },
+    });
+    assert.equal(r.statusCode, 404);
+  });
+});
+
+describe('several people in one document', () => {
+  const offered = async (id: number) =>
+    (await queue('?limit=50')).data.results.find((r: any) => r.document === id);
+
+  test('a couple with one spouse linked stays for the other', async () => {
+    const id = document('boda-a-medias.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
+      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    });
+    await aceptar([{ document: id, gramps_id: 'I3', name: 'Jose Campos Alvarez', role: 'spouse' }]);
+
+    const row = await offered(id);
+    assert.ok(row, 'the spouse left out must still be pending');
+    assert.deepEqual(row.people.map((p: any) => p.candidates[0].gramps_id), ['I4']);
+
+    await aceptar([{ document: id, gramps_id: 'I4', name: 'Bernardina Rodriguez Piñol', role: 'spouse' }]);
+    assert.equal(await offered(id), undefined, 'with both linked it leaves');
+  });
+
+  test('more than two names are each matched on their own', async () => {
+    const id = document('censo.jpg', 'NOBODY', 1681, 'baptism');
+    bd.prepare('INSERT INTO description (document_id, people) VALUES (?, ?)').run(
+      id,
+      'Abelardo Martinez Molto · Nadie Conocido · Adela Serrano Sanchez',
+    );
+    const row = await offered(id);
+    assert.equal(row.people.length, 3);
+    assert.equal(row.couple, false);
+    assert.equal(row.people[0].candidates[0].gramps_id, 'I1');
+    assert.equal(row.people[1].candidates.length, 0);
   });
 });

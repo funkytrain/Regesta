@@ -3,15 +3,13 @@
 Tu archivo genealógico, buscable y descrito. Corre en tu propio servidor y
 **nunca toca tus ficheros originales**: solo los lee.
 
-> **Aviso.** Este manual describe la versión anterior, con la interfaz en
-> español. La aplicación está ahora en inglés, así que los nombres de los
-> botones y de las variables de configuración que aquí se citan han
-> cambiado: `REGESTA_SONDEO` es ahora `REGESTA_POLLING`,
-> `npm run indexar` es `npm run index`, y así con el resto. Lo que explica
-> —cómo se cataloga, cómo se marca una partida, cómo se lee una letra
-> difícil— sigue siendo válido.
->
-> El manual al día está en [manual.md](manual.md), en inglés.
+> The English version of this manual is [manual.md](manual.md).
+
+La aplicación habla español o inglés. Elige el del navegador; para cambiarlo,
+el desplegable **Idioma** está en la pantalla de inicio, encima de los últimos
+documentos. Lo que se
+exporta (los nombres de los ficheros y de las columnas) y los mensajes de la
+terminal están siempre en inglés.
 
 ---
 
@@ -23,18 +21,20 @@ Tu archivo genealógico, buscable y descrito. Corre en tu propio servidor y
 4. [El explorador lateral](#el-explorador-lateral)
 5. [El visor de documentos](#el-visor-de-documentos)
 6. [Leer manuscritos difíciles](#leer-manuscritos-difíciles)
-7. [El cuadro de clasificación](#el-cuadro-de-clasificación)
-8. [Describir un documento](#describir-un-documento)
-9. [Etiquetas](#etiquetas)
-10. [Revisar las fichas propuestas](#revisar-las-fichas-propuestas)
-11. [Qué falta por encontrar](#qué-falta-por-encontrar)
-12. [Duplicados](#duplicados)
-13. [Gramps](#gramps)
-14. [Añadir documentos nuevos](#añadir-documentos-nuevos)
-15. [Cambiar la carpeta indexada](#cambiar-la-carpeta-indexada)
-16. [Copias de seguridad](#copias-de-seguridad)
-17. [Atajos de teclado](#atajos-de-teclado)
-18. [Si algo va mal](#si-algo-va-mal)
+7. [Marcar una partida dentro del folio](#marcar-una-partida-dentro-del-folio)
+8. [El cuadro de clasificación](#el-cuadro-de-clasificación)
+9. [Describir un documento](#describir-un-documento)
+10. [Etiquetas](#etiquetas)
+11. [Revisar las fichas propuestas](#revisar-las-fichas-propuestas)
+12. [Qué falta por encontrar](#qué-falta-por-encontrar)
+13. [Duplicados](#duplicados)
+14. [Lugares y procedencias](#lugares-y-procedencias)
+15. [Gramps](#gramps)
+16. [Añadir documentos nuevos](#añadir-documentos-nuevos)
+17. [Cambiar la carpeta indexada](#cambiar-la-carpeta-indexada)
+18. [Copias de seguridad](#copias-de-seguridad)
+19. [Atajos de teclado](#atajos-de-teclado)
+20. [Si algo va mal](#si-algo-va-mal)
 
 ---
 
@@ -47,8 +47,8 @@ programa: es el sistema operativo quien se lo impide.
 **2. Gramps no se modifica.** Regesta copia tu árbol y consulta la copia.
 Puedes tener Gramps abierto a la vez sin ningún riesgo.
 
-**3. Lo que describes vive aparte.** Tu trabajo de catalogación está en un solo
-fichero (`regesta.db`). Copiarlo es toda tu copia de seguridad.
+**3. Lo que describes es tuyo.** Todo tu trabajo se puede volcar a CSV y texto
+plano, que se leen sin Regesta.
 
 ---
 
@@ -64,14 +64,18 @@ Lo primero que ves al abrir `http://tu-nas:8080`.
 | **Cifras** | Total de documentos, años cubiertos, fichas por revisar, duplicados |
 | **Por tipo de acto** | Bautismos, matrimonios, defunciones… Pulsa uno para filtrar |
 | **Por formato** | Imágenes, PDF, texto, Word. Pulsa uno para filtrar |
+| **Copia legible** | Exportar lo que has descrito, y cuándo se hizo la última copia |
+| **Idioma** | Español o inglés |
 | **Últimos documentos** | Los mejor catalogados, para entrar directo |
 
 ---
 
 ## Buscar
 
-La caja de arriba busca **en dos sitios a la vez**: el nombre del fichero y el
-texto que hay dentro de los documentos.
+La caja de arriba busca **en dos sitios a la vez**: lo que se sabe de cada
+documento (el nombre del fichero, su ficha y lo que hayas anotado de sus
+partidas, transcripciones incluidas) y el texto que hay dentro. Siempre busca en
+todo el archivo, sin los filtros que hubiera puestos.
 
 ### Lo que puedes escribir
 
@@ -82,18 +86,41 @@ texto que hay dentro de los documentos.
 | `fernandez` | También «Fernández» |
 | `escribano` | Documentos que contienen esa palabra **dentro** |
 | `"ante mi dicho escribano"` | Esa frase exacta, literal |
-| `juan AND aledo` | Los que contienen ambas palabras |
+| `1750` | Lo que está fechado ese año |
+| `maría garcía` | Los que contienen ambas palabras, en cualquier orden: también «María Antonia García» |
+| `ECHE%RRIA` | `%` es cualquier número de letras, o ninguna: «ECHEVERRIA» y «ECHEBARRIA»; `OLA%ZABAL`, «OLAZABAL» y «OLAIZABAL» |
+| `GONZAL?Z` | `?` es una sola letra: «GONZALEZ», pero no «GONZALES» |
+| `GARCIA -MATRIMONIO` | Los de García, salvo los que digan «matrimonio» en el nombre, la ficha o el texto |
+| `PADRON O CENSO` | Los que tienen una u otra (también `OR` o `\|`); las demás palabras siguen siendo obligatorias |
+
+`*` y `_` sirven igual que `%` y `?`. Bajo los filtros, la lista dice qué palabras
+ha encontrado cada patrón: así ves además qué grafías hay en tu archivo. Los
+operadores se combinan: `ECHE%RRIA -matrimonio` busca todas las grafías del
+apellido, sin sus matrimonios. Para excluir una
+frase, ponla entre comillas: `-"ante mi"`.
 
 > **Las grafías antiguas se resuelven solas.** `YSABEL`/`ISABEL`,
-> `JUSEPA`/`JOSEFA`, `XIMENEZ`/`JIMENEZ`, `DEL PESSO`/`DEL PESO`. No hace falta
+> `JUSEPA`/`JOSEFA`, `XIMENO`/`JIMENO`, `DEL GROSSO`/`DEL GROSO`. No hace falta
 > que aciertes con la ortografía del escribano.
 
 ### Los filtros
 
 Sobre la lista de resultados:
 
+- **Tipo** — bautismos, matrimonios, defunciones… o libros, recortes, fotografías
 - **Formato** — imágenes, PDF, texto, Word
+- **Años** — desde uno, hasta otro o entre los dos
 - **Por página** — 30, 60, 120, 240 o *todos*. Se recuerda entre sesiones
+
+**Se combinan** entre sí, con lo que hayas buscado y con lo que pulses en el
+explorador lateral: por ejemplo, los matrimonios de una carpeta entre 1750 y
+1800 que lleven una etiqueta.
+
+Los que están puestos se ven debajo del número de documentos. Pulsa uno para
+quitarlo, o **Quitar todos** para quitarlos todos.
+
+> Dentro de un documento largo, las palabras que busques tienen que estar cerca
+> unas de otras: en un libro entero salen todos los nombres en algún sitio.
 
 ### La vista previa
 
@@ -109,18 +136,25 @@ la palabra resaltada.
 
 ## El explorador lateral
 
-El panel de la izquierda recorre el archivo de tres formas. Pulsa una rama para
+El panel de la izquierda recorre el archivo de cinco formas. Pulsa una rama para
 ver lo que contiene.
 
 **Carpetas** — tu estructura real del NAS. El número es acumulado: incluye lo
 que hay en las subcarpetas.
 
-**Actos** — bautismos, matrimonios, defunciones… y dentro, por siglo.
+**Tipos** — bautismos, matrimonios, defunciones… y dentro, por siglo; también lo
+que no es un acto (libros, recortes de prensa, fotografías).
+
+**Lugares** — las parroquias y localidades escritas en las fichas.
+
+**Personas** — las que están enlazadas con documentos.
 
 **Etiquetas** — tus propias marcas.
 
 ### Manejarlo
 
+- Pulsar una rama **filtra la lista**; pulsarla otra vez quita el filtro. Mientras
+  miras una lista, las ramas de distintas pestañas se suman
 - La **flecha ▶** abre y cierra una rama sin cambiar la búsqueda
 - Pasa el ratón por un nombre largo y verás el completo
 - **Arrastra el borde derecho** para ensancharlo (o flechas ← → con el teclado;
@@ -132,12 +166,15 @@ que hay en las subcarpetas.
 
 ## El visor de documentos
 
+El botón **Atrás** del navegador cierra el documento y vuelve a la lista, y la
+dirección de cada pantalla se puede recargar o guardar en marcadores.
+
 Pulsa cualquier miniatura.
 
 | Formato | Qué hace |
 |---|---|
-| Imágenes | Zoom, arrastre y herramientas de lectura |
-| PDF | Se dibuja página a página, con zoom y arrastre |
+| Imágenes (también TIFF) | Zoom, arrastre y herramientas de lectura |
+| PDF | Todas sus páginas seguidas, con zoom |
 | Texto | Se muestra con los acentos correctos |
 | Word (.docx) | Se convierte conservando párrafos, listas y tablas |
 | Páginas web (.html, .htm) | Se muestran sin ejecutar scripts ni cargar nada de internet; su texto se puede buscar, también dentro del documento con `F` |
@@ -155,6 +192,13 @@ Pulsa cualquier miniatura.
 
 Pulsa **Buscar** o la tecla **F**. Escribe, y **Intro** te lleva de una
 coincidencia a la siguiente.
+
+Sirven los mismos operadores que en el buscador: `OLA%ZABAL` resalta
+«Olazabal» y «Olaizabal», `GONZAL?Z` una letra cualquiera, y `JUAN O PEDRO`
+cualquiera de los dos. Los comodines piden la palabra entera: `GAR%A` no se
+queda en un trozo de «Garzas». Una palabra excluida (`-palabra`) no tiene nada
+que resaltar dentro de un documento, así que se pasa por alto. Sin operadores,
+se busca el texto tal cual lo escribes, espacios incluidos.
 
 > Si llegaste desde una búsqueda, el visor se abre **ya en la primera
 > coincidencia**, con el término puesto. No tienes que buscarlo otra vez.
@@ -194,7 +238,9 @@ Los ajustes **se reinician con cada documento**, para que un contraste extremo
 útil en un folio no estropee la lectura del siguiente. La tecla **R** los
 restaura.
 
-### Marcar una partida dentro del folio
+---
+
+## Marcar una partida dentro del folio
 
 Un folio suele contener cinco o seis partidas. Pulsa **Marcar partida** (tecla
 **M**) y dibuja un rectángulo sobre la que te interesa. Se abre un panel para
@@ -204,7 +250,7 @@ La marca se queda ahí: la próxima vez que abras el documento no tendrás que
 buscar esa partida otra vez. Para volver a su panel, pulsa en la etiqueta del
 recuadro.
 
-#### Qué se anota de cada partida
+### Qué se anota de cada partida
 
 | Campo | Qué poner |
 |---|---|
@@ -215,12 +261,12 @@ recuadro.
 
 Todo se guarda solo al dejar de escribir.
 
-#### Quién sale en la partida
+### Quién sale en la partida
 
 Debajo, en **Quién sale aquí**, se anota a cada persona con **qué papel** tuvo
 y **con qué certeza** lo sabes.
 
-Escribe el nombre y elige el papel —bautizado, padre, madrina, testigo…— y la
+Escribe el nombre y elige el papel —protagonista, padre, madrina, testigo…— y la
 certeza:
 
 | Certeza | Cuándo |
@@ -238,18 +284,18 @@ conjetura no acabe leyéndose como un hecho dentro de cinco años.
 > aquí. No hace falta ensuciar Gramps para anotar a un testigo.
 
 Si escribes un nombre que ya está en tu archivo con otra grafía, se unen solos
-y te avisa: «Isabel Jimenez» se reconoce como la «Ysabel Ximenez» que anotaste
+y te avisa: «Isabel Jimeno» se reconoce como la «Ysabel Ximeno» que anotaste
 en otra partida. La grafía del documento se guarda como variante, así que no se
 pierde cómo lo escribió el escribano.
 
-#### Lugares
+### Lugares
 
 El campo **Lugar** sugiere los que ya has usado. Si escribes uno nuevo, se crea
 solo; si escribes uno que ya existe con otras mayúsculas o tildes, se reconoce
 y no se duplica.
 
-Así «Ayora», «AYORA» y «Villa de Ayora» acaban siendo un solo lugar en la
-exportación, en vez de tres filas que nadie puede cruzar.
+Para unir dos que son el mismo («Ayora» y «Villa de Ayora»), o corregir uno, ve a
+[Lugares y procedencias](#lugares-y-procedencias).
 
 ---
 
@@ -267,11 +313,15 @@ parezcan a cómo están las carpetas en el disco.
 | Crear algo dentro | Selecciona una unidad y pulsa **+ Unidad dentro** |
 | Describirla | Se abre su ficha a la derecha; se guarda sola |
 | Moverla | Desplegable **Depende de**, al final de la ficha |
+| Colgar documentos | Márcalos en cualquier lista, pulsa **Editar los seleccionados** y elige **Lugar en el cuadro**. Para uno solo, también está al final de su ficha |
 | Ver lo que cuelga | Botón **Ver sus N documentos** |
 
 La ficha sigue **ISAD(G)**: título, nivel, signatura, fechas extremas, volumen,
 productor, alcance y contenido, y —plegados— historia institucional, acceso,
 soporte y conservación.
+
+Una unidad que salió de una carpeta sigue recibiendo los ficheros nuevos de esa
+carpeta, aunque la renombres o la cambies de sitio en el cuadro.
 
 > **Borrar una unidad no borra ningún documento.** Lo que colgaba de ella,
 > documentos y unidades, sube al nivel de arriba. Te lo dice antes de hacerlo.
@@ -284,21 +334,24 @@ serie.
 
 ## Describir un documento
 
-En el visor, pestaña **Describir**. Cada campo **se guarda solo** al dejar de
-escribir (verás «Guardado»).
+La ficha junto al documento muestra lo que se sabe de él. Pulsa **Editar** para
+cambiarlo y **Listo** para volver a leer. Cada campo **se guarda solo** al dejar
+de escribir (verás «Guardado»).
 
-El tipo de registro y la fecha que escribas sustituyen a lo leído del nombre del
-archivo en todas partes: la pestaña *Datos*, el árbol por tipos, los filtros y
-la ordenación. El archivo no se renombra.
+El tipo de acto y la fecha que escribas sustituyen a lo leído del nombre del
+fichero en todas partes: la ficha, el explorador, los filtros y la ordenación.
+El fichero no se renombra.
 
 Los campos vienen **ya rellenos** con lo que se dedujo del nombre del fichero,
 así que normalmente solo tienes que corregir.
 
 | Campo | Qué poner |
 |---|---|
-| **Tipo de acto** | Bautismo, matrimonio, defunción… |
+| **Título** | Para un libro, un censo… Sustituye a las personas en la tarjeta |
+| **Tipo** | Bautismo, matrimonio, defunción… o, si no es un acto, libro, fotografía… |
 | **Personas** | Como figuran en el documento, separadas por `·` |
 | **Fecha** | `1802`, `1802-05` o `1802-05-14` — lo que sepas |
+| **Fecha final** | Si abarca un periodo. El explorador y los siglos usan la primera fecha |
 | **Lugar** | Parroquia o localidad |
 | **Folio** | `45v` |
 | **Resumen** | De qué trata, en una línea |
@@ -307,13 +360,26 @@ así que normalmente solo tienes que corregir.
 Plegado en **Contexto y conservación**: productor, signatura original, soporte
 y estado de conservación.
 
-> Lo que escribes **entra en la búsqueda**. Una regesta o una transcripción son
+No todo es un acto. En **Otros documentos**, el tipo ofrece *Fotografía*,
+*Libro*, *Artículo o revista*, *Recorte de prensa*, *Trabajo de investigación*,
+*Carta* y *Otro documento*. Al elegir uno, el documento sale de la revisión como
+«no es un acto» y su nombre de fichero deja de tomarse por las personas. Después
+puedes vaciar **Personas**, o escribir quién sale en una fotografía, sin que eso
+lo convierta en acto. Para marcar muchos de una vez, filtra por formato o por
+carpeta, selecciónalos y dales el tipo en **Editar documentos**.
+
+> Lo que escribes **entra en la búsqueda**. Un resumen o una transcripción son
 > justo lo que querrás encontrar más adelante.
 
 ### Procedencia
 
 El desplegable **Procedencia** registra de dónde salió el documento: qué
 archivo, qué visita. Puedes crear una nueva desde ahí mismo.
+
+Para ponérsela a una carpeta entera, que suele venir de una sola visita: pulsa la
+carpeta en el explorador, marca un documento, **Seleccionar esta página**, **Editar
+los seleccionados** y elige **Procedencia**. El archivo, la fecha de consulta y lo
+demás se rellenan en [Lugares y procedencias](#lugares-y-procedencias).
 
 Es el dato que se pierde si no se anota en el momento: dentro de cinco años no
 recordarás si aquel PDF vino de FamilySearch o del Archivo Diocesano.
@@ -331,7 +397,8 @@ aplica de una vez.
 
 **Ponerlas y quitarlas:** en la ficha del documento, pulsando la etiqueta.
 
-**Filtrar:** pulsa una etiqueta en el explorador.
+**Filtrar:** pulsa una etiqueta en el explorador. Para combinar varias, marca sus
+casillas: salen solo los documentos que las tienen **todas**.
 
 **Borrarlas:** pasa el ratón sobre la etiqueta en el explorador y pulsa el aspa.
 Te dirá a cuántos documentos afecta. Los documentos no se borran.
@@ -344,18 +411,48 @@ Pestaña **Revisar**. Al indexar, Regesta lee el nombre de cada fichero y
 propone una ficha. La mayoría son correctas, así que revisarlas es sobre todo
 confirmar.
 
+En un censo o padrón, lo que sigue al tipo es el **lugar**, no una persona:
+`CENSO VALVERDE 1824 - CUARTEL 9º` propone el lugar *VALVERDE - CUARTEL 9º*.
+Si tras el año viene un nombre (`CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO`),
+ese sí se propone como persona. Un título largo
+(`PADRON DE RIQUEZA DE VALVERDE, CON NOTA DE…`) no se ofrece ni como
+lugar ni como personas, y queda para revisar a mano.
+
+Tras el año, separado por una coma, puede venir dónde está la partida:
+`BAUTISMO TOMAS VIDAL ROCA 1632, VALVERDE - SAN JUAN` propone el lugar
+*VALVERDE - SAN JUAN*. El libro y el folio que se citen (`LM 1684-1703`,
+`F. 86r`) no se toman por personas, y los años de un libro no son la fecha de la
+partida.
+
+Lo que no es un nombre se deja fuera de las personas: las notas entre
+paréntesis (`(ANTIGUA)`), los tratamientos (`D.`, `DOÑA`), las palabras que
+describen el documento (`FIRMA`, `SOBRESEIMIENTO EXPEDIENTE`) y la página
+(`PAG 6`). Tampoco se proponen personas en los títulos de libros y artículos
+(`Catálogo de la Biblioteca…`, `GUIA ARCHIVO…`) ni en tus propias notas de texto sin
+tipo (`CONVERSACION CON PIERO LANZONI.txt`). Un fichero del que no se lee ni
+tipo, ni nombre, ni lugar (`Mi pueblo.jpg`, una foto con un número de cámara,
+una nota con solo una fecha), no entra en la cola. Lo describes a mano cuando
+quieras.
+
 Verás el documento a la izquierda y la ficha propuesta a la derecha:
 
 | Tecla | Acción |
 |---|---|
 | **Intro** | Aceptar la ficha tal cual |
 | **C** | Corregir — abre el visor con el formulario |
-| **N** | No es un acto documental (descartar) |
+| **N** | No es un acto: después, un número dice qué es |
 | **→** | Saltar sin decidir |
 | **V** | Ver el documento completo |
 
+Tras pulsar **N**, un número dice qué es el documento: **1** Fotografía,
+**2** Libro, **3** Artículo o revista, **4** Recorte de prensa, **5** Trabajo de
+investigación, **6** Carta, **7** Otro documento; **Esc** lo deja como estaba. Su
+nombre de fichero pasa a ser el título, salvo que sea uno puesto por una cámara o
+un escáner (`IMG_2034`), y **Deshacer** quita las dos cosas.
+
 La cola va **de lo más fiable a lo más dudoso**, así que confirmarás muchas
-seguidas antes de llegar a las que exigen pensar.
+seguidas antes de llegar a las que exigen pensar. Las que saltes vuelven a salir
+cuando llegues al final de la cola y empieces otra vez.
 
 > **Atajo:** el botón **«Aceptar todas las fiables de golpe»** valida de una vez
 > todas las bien leídas. Podrás corregir cualquiera después.
@@ -370,8 +467,13 @@ te dice **qué hechos no tienen ningún papel que los respalde**.
 Es la única pantalla que no mira lo que ya tienes sino lo que falta: un plan de
 trabajo para la próxima visita al archivo.
 
-Cada línea dice de quién, qué acto, qué año y qué lugar. El botón **Buscar** lo
-busca en tu archivo, por si ya lo tienes indexado sin enlazar.
+La lista va **por lugares**, porque cada visita es a un archivo: abre uno para ver
+qué buscar allí. Pulsa un tipo de acto, arriba, para ver solo los de ese tipo.
+
+Cada línea dice de quién, qué acto y qué año. El botón **Buscar en el archivo** lo busca entre
+tus documentos, por si ya lo tienes indexado sin enlazar.
+
+**Descargar como CSV** guarda la lista como hoja de cálculo, para llevártela.
 
 **Requiere Gramps conectado y documentos enlazados a personas.** Cuantos más
 enlaces, más útil.
@@ -389,6 +491,70 @@ se llamen distinto y estén en carpetas diferentes.
 Útil cuando has descargado el mismo documento dos veces con meses de
 diferencia. Regesta no borra nada: solo te los enseña.
 
+Solo encuentra ficheros iguales byte a byte. Dos fotos de la misma página con
+distinto encuadre no se detectan.
+
+---
+
+## Lugares y procedencias
+
+Pestaña **Lugares**. Sirve para poner en orden los nombres que se van acumulando
+al describir. Tiene dos listas, que funcionan igual.
+
+- **Editar** corrige un nombre en todos los sitios donde esté escrito, y completa
+  lo que se sabe de él: el municipio y la provincia de un lugar, o el archivo y
+  la fecha de una procedencia.
+- **Fundir**: marca dos o más, elige con qué nombre se quedan y pulsa **Fundir**.
+  No se puede deshacer. Se conserva lo que se sabía de cada uno y también cómo
+  estaba escrito: si vuelves a escribir la grafía antigua en una partida, te
+  lleva al mismo lugar.
+- **Borrar** quita lo que ya no hace falta. Un lugar solo se puede borrar si nada
+  lo menciona; al borrar una procedencia, sus documentos se quedan sin ella.
+
+Encima de los lugares, *nombres que pueden estar escritos de varias formas* junta
+los que suenan parecido, como `Ues` e `Ybi`. Pulsa una pareja para marcarla.
+
+### Por vincular
+
+La tercera pestaña propone un lugar para los documentos que aún no tienen
+ninguno. Lo saca del nombre de su carpeta y del de su fichero, comparándolos con
+los lugares que ya conoces: los de esta lista, los que has escrito en las fichas
+y, si [Gramps](#gramps) está conectado, los de tu árbol (salen marcados *en tu
+árbol*).
+
+Con Gramps conectado mira además tu árbol. Si el fichero nombra un acto que el
+árbol tiene, con las mismas personas, el mismo tipo y el mismo año
+(`BAUTISMO ANA GIL ROCA 1802` y el bautismo de Ana Gil Roca en 1802), propone el
+lugar en que el árbol dice que fue. Así se sitúan también los certificados que
+guardas todos juntos en una carpeta sin nombre de lugar.
+
+Cada propuesta lleva su grado de certeza y el porqué:
+
+- **Seguro**: la carpeta o el fichero se llaman así (`Pueblos/VALVERDE`), el
+  lugar va tras una palabra como *parroquia de* o *registro civil de*, tu árbol
+  tiene el acto con su lugar, o coinciden dos de estas fuentes.
+- **Probable**: se nombra entre otras palabras, o es el tema de un título.
+- **Dudoso**: puede ser un apellido (`BAUTISMO ANA VALVERDE`), el lugar de un
+  archivo (`ARCHIVO DIOCESANO DE VALVERDE`), una provincia o comarca, en tu
+  árbol hay varias personas con ese nombre bautizadas, casadas o enterradas en
+  lugares distintos, o se nombra más de un lugar.
+
+Las propuestas de carpeta van juntas: **Carpetas** decide de una vez todos los
+documentos de una carpeta. Lo que sitúa el árbol se agrupa por carpeta y lugar:
+los bautismos de una carpeta de certificados que el árbol pone en Valverde son
+una sola decisión. Lo que el fichero contradice, o lo que solo dice el fichero,
+va aparte en **Uno a uno**, con **Ver** para abrir el documento.
+
+- **Vincular** escribe el lugar en los documentos y lo añade a la lista de
+  lugares, enlazado con el árbol si viene de él.
+- **No es este lugar** deja de proponerlo para esos documentos.
+- **Vincular los N seguros** acepta de golpe todo lo seguro.
+- **Deshacer la tanda** quita lo último que vinculaste de una vez, salvo en los
+  documentos en que hayas cambiado el lugar después.
+
+Solo se escribe el lugar en documentos que no tenían ninguno: lo que ya habías
+puesto no se toca nunca. Con **Mostrar** ves solo un grado de certeza.
+
 ---
 
 ## Gramps
@@ -398,32 +564,51 @@ escribe en él.
 
 ### Conectarlo
 
-En *Inicio → Árbol de Gramps*, indica la ruta de tu `sqlite.db`. En el NAS suele
-ser algo como:
-
-```
-/gramps/grampsdb/<identificador>/sqlite.db
-```
+En *Inicio → Árbol de Gramps*, indica la ruta de tu `sqlite.db`. Suele estar en
+`%APPDATA%\gramps\grampsdb\<árbol>\sqlite.db` en Windows, o en
+`~/.gramps/grampsdb/<árbol>/sqlite.db` en Linux. Si usas Docker, la carpeta tiene
+que estar montada en el contenedor.
 
 Regesta copia ese fichero y consulta la copia, así que **puedes tener Gramps
-abierto a la vez**. El botón *Actualizar copia* la refresca cuando cambies algo
+abierto a la vez**. El botón *Actualizar la copia* la refresca cuando cambies algo
 en el árbol.
 
 ### Enlazar un documento con una persona
 
-En la ficha, sección **Persona en Gramps**: escribe un nombre y elige. Los
+En la ficha, en **Personas**: escribe un nombre y elige. Los
 resultados muestran los años (`1871–1952`) para distinguir homónimos, que en una
 familia son la norma.
 
 Una vez enlazado verás:
 
-- Sus **eventos** con fecha y lugar
+- Sus **eventos** con fecha y lugar, también los matrimonios, que Gramps guarda
+  en la familia
 - **Quién más participa** en cada uno, con su papel
 - Las **notas** que escribiste en Gramps
 - Las **citas** ya registradas
 - **Todos los documentos** que has enlazado a esa persona — pulsa para saltar
 
-El enlace se guarda en Regesta, nunca en Gramps.
+Un documento puede tener **varias personas** (los dos cónyuges, los herederos de
+un testamento, una casa entera en un padrón): pulsa **Editar** y añádelas una a
+una. Cada una se quita por separado.
+
+El enlace se guarda en Regesta, nunca en Gramps. Estos enlaces no llevan papel:
+para indicar quién es el padre y quién un testigo, marca la partida sobre la
+imagen y añade ahí a las personas.
+
+### Enlazar muchos de una vez
+
+La pestaña **Personas** propone a quién del árbol corresponde el nombre de cada
+ficha que hayas revisado, y usa la fecha para distinguir homónimos. Cuando no
+cabe duda —un nombre único y una fecha que coincide—, se pueden enlazar todos de
+golpe. Te deja confirmar a ti los casos en que lo que fecha el árbol es otro tipo
+de hecho (una defunción, para un bautismo) o en que hay homónimos sin fechas.
+
+### Ver quién está ya enlazado
+
+En **Personas**, la vista **Enlazadas** lista a todas las personas unidas a algún
+documento, desde la ficha o desde una partida. Pulsa un nombre para ver sus
+documentos.
 
 ---
 
@@ -434,8 +619,16 @@ segundos aparece en la aplicación, con su miniatura y su texto ya buscable.
 
 Regesta vigila la carpeta y además la repasa entera al arrancar y cada 6 horas.
 
-Si has copiado algo desde otro equipo y no aparece, pulsa **Buscar novedades**
-en la pantalla de inicio.
+Puedes **renombrar los ficheros y cambiarlos de carpeta** con libertad: Regesta los
+reconoce por su contenido y conserva todo lo que hayas escrito. Si todavía no has
+revisado la ficha que se leyó del nombre, al corregir el nombre se corrige también.
+
+El texto de los documentos se lee en segundo plano. Con un archivo grande, la
+primera vez tarda: la pantalla de inicio dice cuántos quedan y, hasta que
+termine, la búsqueda no encuentra todo lo que hay dentro.
+
+Si has copiado algo desde otro equipo y no aparece, pulsa **Buscar
+documentos nuevos** en la pantalla de inicio.
 
 ---
 
@@ -449,27 +642,47 @@ reiniciar el contenedor:
 
 ```yaml
 volumes:
-  - /volume1/TU_ARCHIVO:/documentos:ro
-  - /volume1/otra-coleccion:/documentos-2:ro
+  - /volume1/TU_ARCHIVO:/documents:ro
+  - /volume1/otra-coleccion:/documents-2:ro
+environment:
+  # Las carpetas que se pueden elegir desde la interfaz, separadas por ':'
+  REGESTA_ROOTS: "/documents:/documents-2"
 ```
 
 Al cambiar, lo indexado de la carpeta anterior se marca como ausente pero **no
-se borra**. Si vuelves a ella, tu descripción sigue ahí.
+se borra**. Si vuelves a ella, tu descripción sigue ahí. Si las dos carpetas
+tienen ficheros con el mismo nombre, cada uno conserva su propia ficha.
 
 ---
 
 ## Copias de seguridad
 
-Todo tu trabajo está en la carpeta de datos del contenedor
-(`/volume1/docker/regesta/datos` o donde la hayas puesto):
+Todo tu trabajo está en la carpeta de datos (`data/`, o donde la hayas puesto):
 
 - `regesta.db` — **tu catalogación entera**. Es lo importante
+- `backups/` — copias automáticas de `regesta.db`, una por día
 - `exportacion/` — la copia legible (ver abajo)
-- `miniaturas/` — se pueden regenerar, no es crítico
-- `gramps-copia.db` — copia de tu árbol, se puede rehacer
+- `thumbnails/` — las miniaturas; se pueden regenerar
+- `gramps-copy.db` — copia de tu árbol; se puede rehacer
 
-**Copia `regesta.db` de vez en cuando.** Tus documentos originales ya están a
-salvo en el NAS; lo que no se puede reconstruir es la descripción.
+Tus documentos originales ya están a salvo en el NAS; lo que no se puede
+reconstruir es la descripción. Por eso Regesta guarda cada día una copia
+completa de la base de datos en `backups/` y conserva las siete últimas. La
+pantalla de inicio dice cuándo se hizo la última, y `REGESTA_BACKUPS` cambia
+cuántas se guardan.
+
+Esas copias están en el mismo disco que el original, así que **copia también la
+carpeta de datos a otro sitio**. Si prefieres un solo fichero, llévate el último
+de `backups/` y no `regesta.db`: con Regesta en marcha, parte de tu trabajo
+reciente está en otros ficheros junto a él.
+
+### Volver a una copia
+
+1. Para el contenedor.
+2. En la carpeta de datos, mueve a otro sitio `regesta.db`, `regesta.db-wal` y
+   `regesta.db-shm`. Puede que los dos últimos no estén.
+3. Copia la que quieras de `backups/` y llámala `regesta.db`.
+4. Arranca el contenedor.
 
 ### Copia legible
 
@@ -480,21 +693,21 @@ carpeta `exportacion/`:
 
 | Fichero | Qué contiene |
 |---|---|
-| `documentos.csv` | Un documento por fila, con toda su descripción |
-| `asientos.csv` | Las partidas marcadas dentro de los folios |
-| `personas-en-partidas.csv` | Quién sale en cada partida, con su papel y su certeza |
-| `lugares.csv` | Los lugares normalizados y sus otras grafías |
-| `etiquetas.csv` | Qué etiqueta lleva cada documento |
-| `procedencias.csv` | De dónde salió cada documento |
-| `cuadro-de-clasificacion.csv` | La jerarquía de fondos, secciones y series |
-| `documentos/*.txt` | Una ficha de texto por documento descrito |
-| `LEEME.txt` | Explicación de todo lo anterior |
+| `documents.csv` | Un documento por fila, con toda su descripción |
+| `entries.csv` | Las partidas marcadas dentro de los folios |
+| `people-in-entries.csv` | Quién sale en cada partida, con su papel y su certeza |
+| `places.csv` | Los lugares normalizados y sus otras grafías |
+| `tags.csv` | Qué etiqueta lleva cada documento |
+| `provenances.csv` | De dónde salió cada documento |
+| `classification-scheme.csv` | La jerarquía de fondos, secciones y series |
+| `documents/*.txt` | Una ficha de texto por documento descrito |
+| `README.txt` | Explicación de todo lo anterior, en inglés |
 
 Los CSV usan punto y coma, que es lo que espera Excel en español, así que se
 abren con doble clic. Las fichas de texto llevan la transcripción completa, que
 en una celda de hoja de cálculo se lee mal.
 
-`personas-en-partidas.csv` es el que convierte el archivo en algo cruzable: una
+`people-in-entries.csv` es el que convierte el archivo en algo cruzable: una
 fila por persona y partida, con el papel, la certeza, la fecha y el lugar. Con
 él puedes preguntar en cualquier hoja de cálculo en cuántos bautismos fue
 padrino la misma persona, o qué atribuciones dudosas te quedan por confirmar.
@@ -533,7 +746,7 @@ del botón.
 |---|---|
 | `Intro` | Aceptar |
 | `C` | Corregir |
-| `N` | No es un acto |
+| `N` | No es un acto — después, `1`–`7` dicen qué es |
 | `→` | Saltar |
 | `V` | Ver el documento |
 
@@ -542,15 +755,40 @@ del botón.
 | Tecla | Acción |
 |---|---|
 | `E` | Plegar o desplegar el explorador |
+| `Tab` `Intro` | Recorrer lo que hay en pantalla, y pulsarlo |
+| `←` `→` `↑` `↓` | En una lista de documentos, pasar de una tarjeta a otra |
+| `X` | Marcar el documento (`Mayús+X`: todos hasta ese) |
+| `←` `→` | En el explorador, cerrar y abrir una rama |
 
 ---
 
 ## Si algo va mal
 
+**El contenedor se reinicia mientras lee el texto de los documentos** (código de
+salida 137)
+Se ha quedado sin memoria con un PDF muy grande. Al arrancar otra vez, Regesta se
+salta ese PDF y sigue con el resto. Para leerlo también, sube `mem_limit` en
+`docker-compose.yml` (por ejemplo a `4g`), vuelve a arrancar el contenedor y
+ejecuta `docker exec regesta npm run index-text`.
+
 **No aparece un documento que acabo de copiar**
-Pulsa *Buscar novedades* en Inicio. Si sigue sin aparecer, es posible que los
+Pulsa *Buscar documentos nuevos* en Inicio. Si sigue sin aparecer, es posible que los
 avisos del sistema no lleguen a través de la red: añade `REGESTA_POLLING: "1"`
-al `docker-compose.yml` y reinicia.
+al `docker-compose.yml` y reinicia. Hazlo solo si la carpeta está en un recurso
+de red (SMB, NFS). Si está en el mismo equipo, aunque Docker Desktop la monte
+desde Windows, los avisos funcionan y esa opción solo ralentiza el indexado:
+consulta al disco por cada archivo del archivo, y en uno grande, sobre un
+montaje lento, compite con el propio indexador. El repaso completo que se hace
+cada pocas horas recoge lo que se escape.
+
+**El contenedor se detiene solo, con código de salida 137**
+El sistema se quedó sin memoria (`docker inspect` muestra `OOMKilled: true`).
+Regesta lee el texto de un archivo cargándolo entero, así que uno de varios
+cientos de MB puede agotar la memoria de un contenedor pequeño. Los archivos de
+más de 300 MB se omiten y aparecen como no legibles; el límite se cambia con
+`REGESTA_MAX_TEXT_MB`, o dale más memoria al contenedor. Añade
+`restart: unless-stopped` al `docker-compose.yml` para que arranque de nuevo
+solo.
 
 **Los duplicados y las fichas por revisar no paran de crecer**
 Las versiones anteriores indexaban las copias de la carpeta `#snapshot` de
@@ -566,12 +804,34 @@ versión anterior: vuelve a compilar la imagen (lo explica el README).
 
 **La búsqueda no encuentra texto dentro de un PDF**
 Puede ser un escaneo sin capa de texto: una imagen dentro de un PDF. Eso
-necesitaría OCR, que no está implementado.
+necesitaría OCR, que no está implementado. O puede que aún no se haya leído, o
+que esté dañado: la pantalla de inicio lo dice. Para volver a intentarlo con los
+dañados: `docker exec regesta npm run index-text`.
 
 **Un documento sale con un año imposible**
 El año se leyó de un número del nombre del fichero que no era una fecha (una
-signatura, un número de página). Sale tachado y marcado. Corrígelo en la
-pestaña *Describir*.
+signatura, un número de página). Sale tachado y marcado. Corrígelo con el
+botón **Editar** de la ficha.
+
+**«Esa carpeta no se puede indexar desde aquí»**
+Desde la interfaz solo se pueden elegir `/documents` y las carpetas ya indexadas
+antes, porque lo que se indexa lo puede leer cualquiera de tu red. Si montas
+otra, ponlas todas en `REGESTA_ROOTS` (`/documents:/documents-2`) y reinicia.
+
+**«Regesta does not answer to the name…»** (Regesta no responde a ese nombre)
+Estás entrando por un nombre de dominio. Una web cualquiera podría usar uno suyo
+para colarse en tu archivo, así que el tuyo hay que declararlo: añádelo a
+`REGESTA_HOSTS` y reinicia. Las direcciones IP y los nombres locales (`nas`,
+`nas.local`) no necesitan nada.
+
+**Los actos salen como «Sin clasificar»**
+El perfil del archivo no conoce tu vocabulario. Ejecuta
+`npm run detect-profile -- --root "tu/carpeta"` y mira
+[profiles/README.md](../profiles/README.md) (en inglés).
+
+**El contenedor no ve mi carpeta**
+Dentro solo existe lo que montes. Revisa `volumes` en `docker-compose.yml` y
+reinicia.
 
 **Gramps dice que la copia no se puede leer**
 Comprueba la ruta: debe apuntar al `sqlite.db`, no a la carpeta. Y que esté
@@ -579,5 +839,5 @@ montada en el `docker-compose.yml`.
 
 **He borrado algo sin querer**
 Los documentos originales nunca se borran: Regesta no puede tocarlos. Si has
-borrado una etiqueta o un recorte, tendrás que rehacerlo. Restaura una copia de
-`regesta.db` si tenías una.
+borrado una etiqueta o una partida, tendrás que rehacerla, o
+[volver a una copia](#volver-a-una-copia).

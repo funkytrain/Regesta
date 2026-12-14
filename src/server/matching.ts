@@ -11,7 +11,7 @@
  * of certainty, to be confirmed or dismissed in the review queue.
  */
 
-import type { GrampsReader } from './gramps.js';
+import { EVENT, type GrampsReader } from './gramps.js';
 import { matchKey } from '../indexer/filename-parser.js';
 
 /** Years of tolerance between the document date and the tree event date. */
@@ -24,14 +24,20 @@ export const YEAR_TOLERANCE = 2;
  * death of a namesake in the same year. Types not listed narrow nothing,
  * because offering a reviewable candidate beats offering none.
  */
-const EVENTS_BY_RECORD_TYPE: Record<string, number[]> = {
-  baptism: [15, 16, 12, 22, 24, 30],
-  birth: [12, 15],
-  burial: [13, 19, 45, 25, 20],
-  marriage: [1, 6, 7, 3, 5, 2, 4],
-  marriage_licence: [1, 6, 7, 3, 4, 5, 2],
-  nuptial_blessing: [1, 6, 7],
-  confirmation: [23, 30],
+export const EVENTS_BY_RECORD_TYPE: Record<string, number[]> = {
+  baptism: [EVENT.BAPTISM, EVENT.CHRISTENING, EVENT.ADULT_CHRISTENING, EVENT.BIRTH],
+  birth: [EVENT.BIRTH, EVENT.BAPTISM, EVENT.CHRISTENING],
+  burial: [EVENT.DEATH, EVENT.BURIAL, EVENT.CREMATION, EVENT.CAUSE_OF_DEATH, EVENT.STILLBIRTH],
+  marriage: [
+    EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE, EVENT.MARRIAGE_CONTRACT,
+    EVENT.MARRIAGE_SETTLEMENT, EVENT.MARRIAGE_BANNS, EVENT.MARRIAGE_LICENCE,
+  ],
+  marriage_licence: [
+    EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE, EVENT.MARRIAGE_CONTRACT,
+    EVENT.MARRIAGE_LICENCE, EVENT.MARRIAGE_SETTLEMENT, EVENT.MARRIAGE_BANNS,
+  ],
+  nuptial_blessing: [EVENT.MARRIAGE, EVENT.ALTERNATE_MARRIAGE],
+  confirmation: [EVENT.CONFIRMATION, EVENT.FIRST_COMMUNION],
 };
 
 /** Role proposed for the subject, according to the record type. */
@@ -47,6 +53,17 @@ const ROLE_BY_RECORD_TYPE: Record<string, string> = {
 
 export type Certainty = 'certain' | 'probable' | 'uncertain';
 
+/** A sentence, and what goes in its gaps. */
+export type Why = [sentence: string, ...parts: Array<string | number | { event: string } | { why: Why }>];
+
+function explain([sentence, ...parts]: Why): string {
+  return sentence.replace(/\{(\d)\}/g, (_, i) => {
+    const x = parts[Number(i)]!;
+    if (typeof x !== 'object') return String(x);
+    return 'event' in x ? x.event.toLowerCase() : explain(x.why);
+  });
+}
+
 export interface Candidate {
   gramps_id: string;
   name: string;
@@ -58,6 +75,8 @@ export interface Candidate {
   certainty: Certainty;
   /** Why it is proposed: shown to the user so they can judge it. */
   reason: string;
+  /** The same, for the interface to say in its language. */
+  why: Why;
 }
 
 interface Event {
@@ -82,9 +101,12 @@ export class MatchIndex {
   /** Words in the name of each person in the tree. */
   private wordsOf = new Map<string, Set<string>>();
   private eventsOfPerson = new Map<string, Event[]>();
+  /** People with that name and nothing dated, whom no year can rule out. */
+  private undatedByKey = new Map<string, Set<string>>();
 
   constructor(gramps: GrampsReader) {
-    for (const e of gramps.eventsWithPerson()) {
+    const events = gramps.eventsWithPerson();
+    for (const e of events) {
       if (!e.year) continue; // with no date it disambiguates nothing
       const key = matchKey(e.person);
       if (!key) continue;
@@ -116,6 +138,20 @@ export class MatchIndex {
         }
       }
     }
+
+    // Only once every dated event is in is it known who has none.
+    for (const e of events) this.noteUndated(e.person_id, e.person);
+    for (const p of gramps.people?.() ?? []) this.noteUndated(p.gramps_id, p.name);
+  }
+
+  /** Notes down whoever has no dated event at all. */
+  private noteUndated(id: string, name: string): void {
+    if (this.eventsOfPerson.has(id)) return;
+    const key = matchKey(name);
+    if (!key) return;
+    let who = this.undatedByKey.get(key);
+    if (!who) this.undatedByKey.set(key, (who = new Set()));
+    who.add(id);
   }
 
   get names(): number {
@@ -189,6 +225,11 @@ export class MatchIndex {
     // recorded.
     const base = ofType.length > 0 ? ofType : all;
 
+    // Whether what the tree dates is the kind of fact this record is about. A
+    // baptism and the death of a namesake in the same year coincide, but one
+    // says nothing about the other.
+    const fits = ofType.length > 0;
+
     const inRange = base.filter((e) => Math.abs(e.year - year) <= YEAR_TOLERANCE);
     if (inRange.length === 0) return [];
 
@@ -202,7 +243,8 @@ export class MatchIndex {
       }
     }
 
-    const namesakes = new Set(base.map((e) => e.gramps_id)).size;
+    const namesakes = new Set(all.map((e) => e.gramps_id)).size;
+    const undated = this.undatedByKey.get(matchKey(name))?.size ?? 0;
     const sole = bestPerPerson.size === 1;
 
     const candidates: Candidate[] = [];
@@ -211,27 +253,36 @@ export class MatchIndex {
       const exact = offset === 0;
 
       let certainty: Certainty;
-      let reason: string;
+      const event = { event: e.type };
+      let why: Why;
       if (byParts) {
         // The tree calls them something else -- a middle name, a surname the
         // document omits -- so however well the date fits, this is for a
         // person to confirm, not the machine.
         certainty = sole ? 'probable' : 'uncertain';
-        reason = sole
-          ? `the tree has them as "${e.person}", and their ${e.type.toLowerCase()} is dated ${e.year}`
-          : `${bestPerPerson.size} people in the tree contain that name`;
+        why = sole
+          ? ['the tree has them as "{0}", and their {1} is dated {2}', e.person, event, e.year]
+          : ['{0} people in the tree contain that name', bestPerPerson.size];
+      } else if (sole && exact && !fits) {
+        certainty = 'probable';
+        why = ['the only one with that name and a date near {0}, but what the tree dates is their {1}', year, event];
+      } else if (sole && exact && undated > 0) {
+        // Any of them could be the one in the document: the tree just does not
+        // say when they lived.
+        certainty = 'probable';
+        why = ['their {0} is dated {1}, but the tree has {2} more with that name and no dates', event, year, undated];
       } else if (sole && exact) {
         certainty = 'certain';
-        reason =
+        why =
           namesakes > 1
-            ? `of ${namesakes} namesakes, only this one has an event in ${year}`
-            : `the only one in the tree with that name, and their ${e.type.toLowerCase()} is dated ${year}`;
+            ? ['of {0} namesakes, only this one has a fitting event ({1}) in {2}', namesakes, event, year]
+            : ['the only one in the tree with that name, and their {0} is dated {1}', event, year];
       } else if (sole) {
         certainty = 'probable';
-        reason = `the only one with that name, but their ${e.type.toLowerCase()} is dated ${e.year}`;
+        why = ['the only one with that name, but their {0} is dated {1}', event, e.year];
       } else {
         certainty = 'uncertain';
-        reason = `${bestPerPerson.size} namesakes with a nearby date`;
+        why = ['{0} namesakes with a nearby date', bestPerPerson.size];
       }
 
       candidates.push({
@@ -242,7 +293,8 @@ export class MatchIndex {
         year: e.year,
         offset,
         certainty,
-        reason,
+        reason: explain(why),
+        why,
       });
     }
 
@@ -278,15 +330,11 @@ export class MatchIndex {
       // thing; calling it certain would assert a marriage the tree denies.
       const contradictory = first.length > 0 && second.length > 0;
       const lower = (list: Candidate[]): Candidate[] =>
-        list.map((c) =>
-          c.certainty === 'certain'
-            ? {
-                ...c,
-                certainty: 'probable' as const,
-                reason: `${c.reason}, but the tree does not have them married to who the document says`,
-              }
-            : c,
-        );
+        list.map((c) => {
+          if (c.certainty !== 'certain') return c;
+          const why: Why = ['{0}, but the tree does not have them married to who the document says', { why: c.why }];
+          return { ...c, certainty: 'probable' as const, reason: explain(why), why };
+        });
       return contradictory
         ? { first: lower(first), second: lower(second), event: null }
         : { first, second, event: null };
@@ -295,15 +343,11 @@ export class MatchIndex {
     // The whole couple fits: both rise to certain, above what either name
     // would say on its own.
     const raise = (list: Candidate[]): Candidate[] =>
-      list.map((c) =>
-        c.event === shared.event
-          ? {
-              ...c,
-              certainty: 'certain' as const,
-              reason: `both spouses in the same ${c.event_type.toLowerCase()} of ${c.year}`,
-            }
-          : c,
-      );
+      list.map((c) => {
+        if (c.event !== shared.event) return c;
+        const why: Why = ['both spouses in the same {0} of {1}', { event: c.event_type }, c.year];
+        return { ...c, certainty: 'certain' as const, reason: explain(why), why };
+      });
 
     return { first: raise(first), second: raise(second), event: shared.event };
   }

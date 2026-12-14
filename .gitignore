@@ -20,3 +20,6 @@ skills-lock.json
 # and a copy of the Gramps tree: never publish these.
 docker-datos/
 docker-data/
+
+# Local notes and proposals, not part of the project.
+notes/

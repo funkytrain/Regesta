@@ -7,10 +7,11 @@
  * without opening the interface.
  */
 
+import '../env.js';
 import { resolve } from 'node:path';
 import { openDb } from '../server/db.js';
 
-const db = openDb(resolve(process.argv[2] ?? 'data/regesta.db'));
+const db = openDb(resolve(process.argv[2] ?? process.env.REGESTA_DB ?? 'data/regesta.db'));
 
 const n = (sql: string, ...p: unknown[]): number =>
   ((db.prepare(sql).get(...(p as never[])) as { n: number } | undefined)?.n ?? 0);

@@ -29,7 +29,8 @@ services:
       - /path/to/your/archive:/documents:ro
 
       # The only thing the application writes: its database and thumbnails.
-      # Back this folder up and you have all your cataloguing.
+      # Back this folder up and you have all your cataloguing. It also holds
+      # the automatic daily copies, in backups/.
       - ./data:/data
 
       # Optional. Your Gramps tree, also READ-ONLY. Regesta copies the
@@ -55,9 +56,11 @@ services:
       REGESTA_DB: /data/regesta.db
       REGESTA_THUMBNAILS: /data/thumbnails
 
-      # A full sweep of the folder every 6 hours, on top of continuous watching.
-      # It picks up whatever the file system notifications may miss.
-      REGESTA_SWEEP_MIN: "360"
+      # A full sweep of the folder every 10 minutes, on top of continuous
+      # watching. It picks up whatever the file system notifications miss,
+      # which with Docker Desktop on Windows is everything copied in from
+      # outside. The default, without this line, is every 6 hours (360).
+      REGESTA_SWEEP_MIN: "10"
 
       # If you copy documents to the server from another machine and they do
       # not show up on their own, set this to "1": it polls the disk instead
@@ -65,9 +68,21 @@ services:
       # share into the container.
       REGESTA_POLLING: "0"
 
+      # Only if you mount more than one folder: which ones may be chosen from
+      # the interface. With just /documents there is nothing to set.
+      # REGESTA_ROOTS: "/documents:/documents-2"
+
+      # Only if you reach Regesta through a domain of your own (a reverse
+      # proxy, a VPN name): any other domain is refused.
+      # REGESTA_HOSTS: "regesta.example.org"
+
+      # How many daily backups of the catalogue to keep. "0" turns them off.
+      # REGESTA_BACKUPS: "7"
+
       # Set to "0" to turn folder watching off entirely.
       # REGESTA_WATCH: "1"
 
     # A modest cap, so that an indexing pass over thousands of images does
-    # not starve the rest of a small home server. Raise it if you have room.
+    # not starve the rest of a small home server. Raise it if you have room,
+    # and do raise it (4g) if text extraction dies on very large PDFs.
     mem_limit: 1g

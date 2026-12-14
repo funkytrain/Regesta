@@ -23,11 +23,12 @@ machine and **never touches your original files**: it only reads them.
 11. [Reviewing the suggested records](#reviewing-the-suggested-records)
 12. [What is left to find](#what-is-left-to-find)
 13. [Duplicates](#duplicates)
-14. [Gramps](#gramps)
-15. [Adding new documents](#adding-new-documents)
-16. [Backups](#backups)
-17. [Keyboard shortcuts](#keyboard-shortcuts)
-18. [If something goes wrong](#if-something-goes-wrong)
+14. [Places and provenances](#places-and-provenances)
+15. [Gramps](#gramps)
+16. [Adding new documents](#adding-new-documents)
+17. [Backups](#backups)
+18. [Keyboard shortcuts](#keyboard-shortcuts)
+19. [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -55,28 +56,55 @@ indexed.
 
 This is also where you set the indexed folder and connect Gramps.
 
+The interface speaks English or Spanish: the one your browser asks for, or the
+one you pick under **Language**, above the latest documents. What is exported
+and what the command line says is always in English.
+
 ---
 
 ## Searching
 
-The search box at the top looks in two places at once: the file names and the
-text inside the documents.
+The search box at the top looks in two places at once: what is known about each
+document — its file name, its record and what you wrote about its entries,
+transcriptions included — and the text inside it. It always starts afresh, over
+the whole archive.
 
 ### What you can type
 
 - **A name.** `Isabel Perez` finds documents whose name contains it, and also
   the spelling variants your profile knows about — searching `Isabel` finds
   the `Ysabel` ones.
-- **A phrase in quotes.** `"escribano de Ayora"` is searched literally, and
-  only inside the document text. Useful for notarial records, where the name
-  you want may never appear in the file name.
+- **Several words.** All of them have to be there, in any order and with others
+  in between: `María García` also finds `María Antonia García`. Inside a
+  document they have to be close to each other, because a whole register holds
+  every name somewhere.
+- **A phrase in quotes.** `"escribano de Ayora"` is searched literally, word
+  for word.
 - **A year.** `1750` finds what is dated that year.
+- **Letters you are not sure of.** `%` stands for any letters, or none:
+  `ECHE%RRIA` finds both `ECHEVERRIA` and `ECHEBARRIA`, and `OLA%ZABAL`
+  both `OLAZABAL` and `OLAIZABAL`. `?` stands for exactly one:
+  `GONZAL?Z` finds `GONZALEZ` but not `GONZALES`. `*` and `_` work the same as
+  `%` and `?`. Under the filters, the list says which words each pattern found,
+  so you also see the spellings your archive holds.
+- **A word to leave out.** `GARCIA -MATRIMONIO` finds García's documents except
+  marriages, whether the word is in the name, in the description or inside the
+  document. It also works with a phrase: `-"ante mi"`.
+- **One word or another.** `PADRON O CENSO` (also `OR` or `|`) finds documents
+  with either of them. The other words are still required:
+  `PADRON O CENSO 1750`.
+
+The operators combine: `ECHE%RRIA -matrimonio` finds every spelling of the
+surname, without its marriages.
 
 ### The filters
 
-Under the search box: record type, format, date range, and whether the record
-still needs reviewing. They combine, and they survive while you move around,
+Above the list: record type, format and years, from one to another. They combine
+with each other, with what you typed and with what you click in the side browser,
 so you can narrow down step by step.
+
+Each filter in use is shown under the count. Click one to take it away, or
+**Clear all** to see everything again.
 
 ### The preview
 
@@ -89,14 +117,19 @@ content, the passage where your term appears is shown.
 
 ## The side browser
 
-Three ways through the same material:
+Five ways through the same material:
 
 - **Folders** — the real structure on your disk, the one you already know.
-- **Record types** — baptisms, marriages, burials, by century.
+- **Types** — baptisms, marriages, burials, by century; and what is not a record
+  (books, press clippings, photographs).
+- **Places** — the parishes and towns written in the records.
+- **People** — those linked to documents.
 - **Tags** — your own marks.
 
-Clicking a branch filters the list. The counts are cumulative: a folder also
-counts what is in its subfolders.
+Clicking a branch filters the list, and clicking it again lets go of it. While
+you are looking at a list, branches from different tabs add up: a folder, one of
+its record types, a tag. The counts are cumulative: a folder also counts what is
+in its subfolders.
 
 ### Handling it
 
@@ -108,7 +141,8 @@ key collapses and expands it, and it remembers between sessions.
 ## The document viewer
 
 Clicking a document opens it over the page, without losing your search. There
-is a viewer for each format: images, PDF, plain text, Word and saved web pages.
+is a viewer for each format: images (TIFF included), PDF, plain text, Word and
+saved web pages.
 
 A saved web page (`.html`, `.htm`) is shown as a still document: its scripts do
 not run and nothing is fetched from the internet, so a page saved as a single
@@ -120,10 +154,20 @@ file (with SingleFile, for instance) looks best.
 document you were looking at, which is how you follow a person from one
 record to the next.
 
+Your browser's **Back** button closes the document and returns to the list, and
+the address of each screen can be reloaded or bookmarked.
+
 ### Searching inside the document
 
 `F` opens the finder. It highlights every match and `Enter` steps through
 them. In a PDF it works across all the pages, not just the one on screen.
+
+The search box's operators work here too: `OLA%ZABAL` highlights both
+«Olazabal» and «Olaizabal», `GONZAL?Z` takes any one letter, and `JOHN OR PETER`
+either of them. Wildcards ask for the whole word: `GAR%A` does not stop at a
+piece of «Garzas». A word left out (`-word`) has nothing to highlight inside a
+document, so it is passed over. Without operators, the text is found as typed,
+spaces included.
 
 If you arrived from a search, the viewer opens at the first match already.
 
@@ -190,9 +234,9 @@ type the name and it is stored here only.
 ### Places
 
 The place field suggests the ones you have already used and matches by
-normalised key, so `Ayora` and `AYORA` are one place from the start. Two places
-can be merged later, and the absorbed spelling is kept as a variant: how the
-document named it is not lost.
+normalised key, so `Ayora` and `AYORA` are one place from the start. To merge two
+of them later, or correct one, see
+[Places and provenances](#places-and-provenances).
 
 ---
 
@@ -203,6 +247,13 @@ folders, but it is yours from there on — create the fonds and series your
 archive really has, describe them with the ISAD(G) fields, move them around,
 and hang documents off them.
 
+To hang documents off a unit, tick them in any list, press **Edit selected** and
+choose their **Place in the scheme**. For a single one, it is also at the bottom
+of its record.
+
+A unit that came from a folder goes on receiving the new files of that folder,
+even after you rename it or move it elsewhere in the scheme.
+
 Deleting a unit never deletes documents: whatever hung off it moves up a
 level.
 
@@ -210,21 +261,37 @@ level.
 
 ## Describing a document
 
-The **Describe** tab of the viewer, beside the image, because describing
-happens while looking at the document.
+The record beside the document shows what is known about it. Press **Edit** to
+change it and **Done** to go back to reading; describing happens while looking
+at the document, so it all stays on one screen. Each field saves itself.
+
+A **Title** is for what a name cannot stand for, such as a parish book or a
+census, and takes its place on the card. **End date** is for something that
+covers a period. The record type tree and the century filters go by the first
+date.
 
 If the record was read from the file name, the fields come pre-filled — you
 are correcting, not typing. What you write here overrides what the indexer
-deduced: the record type and date you give are the ones used by the Data tab,
+deduced: the record type and date you give are the ones used by the record,
 the record type tree, the filters and the sort order. Your files are not
 renamed.
+
+Not everything is a record. Under **Other documents** the type offers
+*Photograph*, *Book*, *Article or magazine*, *Press clipping*, *Research paper*,
+*Letter* and *Other document*. Choosing one of them takes the document out of
+the review as "not a record", and its file name is no longer taken for the
+people it is about. You can then clear **People**, or write who is in a
+photograph, without that making it a record. To mark many at once, filter by
+format or folder, select them and give them the type in **Edit documents**.
 
 ### Provenance
 
 Where the document came from: source archive, its own reference code, the
 date you consulted it, and whether it is your own photograph, a download or
-an official copy. It can be assigned in bulk to a whole folder, because a
-folder usually comes from a single visit.
+an official copy. To assign it to a whole folder at once, because a folder
+usually comes from a single visit: click the folder, **Select this page** after
+ticking one, and **Edit selected**. The archive, the date and the rest are filled
+in under [Places and provenances](#places-and-provenances).
 
 ---
 
@@ -235,6 +302,9 @@ Free marks of your own: *reviewed*, *to cross-check*, *maternal line*,
 a way of working, which is why they live apart from the scheme. Create them
 in the browser or from the viewer.
 
+Click a tag in the browser to see its documents. To combine several, tick their
+boxes: only the documents carrying **all** of them are listed.
+
 ---
 
 ## Reviewing the suggested records
@@ -243,8 +313,33 @@ The indexer reads each file name and proposes a record. Most are right, so
 reviewing is mostly confirming: the document and its record side by side, and
 one key decides.
 
+In a census, what follows the record type is the **place**, not a person:
+`CENSUS BRISTOL 1841 - WARD 9` proposes the place *BRISTOL - WARD 9*. A name
+after the year (`CENSUS TORREMOLAR 1881 ANDREW SMITH`) is still proposed as a
+person. A long title is offered neither as a place nor as people, and is left
+for you to review by hand.
+
+After the year, following a comma, the file may say where the entry is:
+`BAPTISM MARY BROWN 1802, ST ANNE - KINGSFORD` proposes the place
+*ST ANNE - KINGSFORD*. A register and folio cited there (`VOL 1740-1760`,
+`F. 9v`) are not taken for people, and the years of a register are not the date
+of the entry.
+
+What is not a name stays out of the people: notes in brackets (`(OLD COPY)`),
+forms of address (`MR`, `MRS`), words describing the document (`SIGNATURE`)
+and the page (`PAGE 6`). Nor are people offered for the titles of books and
+articles (`Catalogue of the Archive…`) or for your own text notes of no record
+type (`CONVERSATION WITH MARY BROWN.txt`). A file from which no type, name or
+place is read (`My village.jpg`, a camera number, a note with only a date)
+does not enter the queue. You can describe it by hand whenever you like.
+
 `Enter` accepts, `C` opens it for correction, `N` says it is not a record at
-all, `→` skips it.
+all, `→` skips it. After `N`, a number says what it is instead: `1` Photograph,
+`2` Book, `3` Article or magazine, `4` Press clipping, `5` Research paper,
+`6` Letter, `7` Other document; `Esc` takes it back. Its file name becomes its
+title, unless it is one a camera or a scanner gave (`IMG_2034`), and **Undo**
+takes both away again. What you skip comes back when you reach the end of the queue
+and start again.
 
 **Accept all the reliable ones at once** takes every record read with high
 confidence. The doubtful ones still come through one at a time.
@@ -260,7 +355,10 @@ lists the events with no record behind them.
 Facts from the last 25 years are left out: archives apply closure periods and
 those entries cannot be requested yet.
 
-It is your work plan for the next archive visit.
+The list goes by place, because a visit is to one archive: open a place to see
+what to look for there, and click a kind of record to list only that kind.
+**Download all as CSV** saves the same list as a spreadsheet to take with you;
+open a place and **Download this place as CSV** saves only that one.
 
 ---
 
@@ -271,6 +369,66 @@ document downloaded twice into different research folders.
 
 It only finds byte-identical files. Two photographs of the same page taken
 with different framing are not detected.
+
+---
+
+## Places and provenances
+
+The **Places** screen is for putting in order the names that pile up while you
+describe. It has two lists, which work alike.
+
+- **Edit** corrects a name wherever it is written down, and completes what is
+  known about it: the municipality and province of a place, or the archive and
+  date of a provenance.
+- **Merging**: tick two or more, choose which name stays, and press **Merge**.
+  This cannot be undone. What was known about each is kept, and so is how the
+  place was spelled: typing the old spelling in an entry leads to the same place.
+- **Delete** takes away what is no longer needed. A place can only be deleted if
+  nothing mentions it; deleting a provenance leaves its documents without one.
+
+Above the places, *names that may be written in more than one way* brings
+together those that sound alike, such as `Ues` and `Ybi`. Click a pair to tick
+it.
+
+### To link
+
+The third tab proposes a place for the documents that have none yet. It reads
+it from the names of their folder and file, compared with the places you
+already know: those on this list, those you have written in records and, if
+[Gramps](#gramps) is connected, those in your tree (marked *in your tree*).
+
+With Gramps connected it also looks at your tree. If the file names an act the
+tree has, with the same people, the same kind and the same year
+(`BAPTISM MARY BROWN 1802` and Mary Brown's baptism in 1802), it proposes the
+place where the tree says it was. That places too the certificates you keep
+all together in a folder with no place in its name.
+
+Each proposal says how sure it is, and why:
+
+- **Sure**: the folder or the file is called that (`Parishes/KINGSFORD`), the
+  place follows words such as *parish of* or *register office*, your tree has
+  the act with its place, or two of these agree.
+- **Likely**: it is named among other words, or it is the subject of a title.
+- **Doubtful**: it may be a surname (`BAPTISM ANN KINGSFORD`), where an archive
+  is (`ARCHIVES OF KINGSFORD`), a county or a region, your tree has several
+  people of that name baptised, married or buried in different places, or more
+  than one place is named.
+
+Proposals from a folder go together: **Folders** decides all the documents of a
+folder at once. What the tree places is grouped by folder and place: the
+baptisms of a folder of certificates that the tree puts in Kingsford are a
+single decision. What the file contradicts, or what only the file says, comes
+apart under **One by one**, with **View** to open the document.
+
+- **Link it** writes the place in the documents and adds it to the list of
+  places, linked to the tree when it comes from it.
+- **Not this place** stops proposing it for those documents.
+- **Link all N sure ones** accepts everything sure at once.
+- **Undo the batch** takes back what you last linked in one go, except in
+  documents whose place you have changed since.
+
+The place is only written in documents that had none: what you had written is
+never touched. **Show** narrows the list to one level.
 
 ---
 
@@ -290,15 +448,31 @@ Regesta copies that file into its own data folder and queries the copy,
 so Gramps can be open at the same time and nothing here can reach your tree.
 A button refreshes the copy when the tree changes.
 
+### What is shown of a person
+
+Their events in the tree, oldest first, with who else took part, the notes and
+the citations. Marriages are included, with both spouses, although Gramps keeps
+them in the family.
+
 ### Linking a document to a person
 
-In the document record, search the tree by name and pick the person. The link
-is stored in Regesta, never in Gramps.
+In the document record, search the tree by name and pick the person. A document
+can have several — the couple in a marriage, the heirs in a will, a household in
+a census: press **Edit** and add them one by one. Each can be removed on its
+own. The link is stored in Regesta, never in Gramps.
+
+Links made here carry no role. To say who was the father and who a witness, mark
+the entry on the image and add the people to it.
 
 The **People** screen does this in bulk: it proposes tree candidates for
 whoever gives each document its name, using the date to tell namesakes apart.
 Where the identification admits no doubt — a unique name and a matching date
-— everything can be linked in one go.
+— everything can be linked in one go. It is not certain, and is left for you to
+confirm, when what the tree dates is another kind of fact (a burial, for a
+baptism) or when it has namesakes with no dates.
+
+Its **Linked** view lists everyone already attached to a document, from the
+record or from an entry. Click a name to see their documents.
 
 ---
 
@@ -311,8 +485,27 @@ If they do not, the file system notifications are not reaching the container
 across the network. Set `REGESTA_POLLING` to `1` and it will poll the
 disk instead.
 
-Text inside new PDFs, Word files and web pages is picked up too. To re-extract
-everything: `npm run index-text`.
+Polling is a last resort, and it is only needed for a folder reached over a
+network share (SMB, NFS). Do not use it for a folder on the same machine, even
+one that Docker Desktop mounts from Windows: there the notifications work, and
+the sweep that runs every few hours catches anything that slips by. Polling
+asks the disk about every file in the archive, so on a large archive over a
+slow mount it competes with the indexer itself.
+
+Files can be renamed and moved between folders freely: Regesta recognises them
+by their contents and keeps everything you wrote. If a record read from the file
+name has not been reviewed yet, correcting the name corrects it.
+
+You can also switch to another folder altogether, from the home screen. What was
+in the previous one is kept, and comes back when you switch back to it.
+
+The text inside PDFs, Word files and web pages is read in the background. With a
+large archive, the first time takes a while: the home screen says how many are
+left, and until then searching inside them does not find everything.
+
+A file whose text could not be read is not tried again until it changes. To try
+those again, `npm run index-text`; in Docker,
+`docker exec regesta npm run index-text`.
 
 ---
 
@@ -321,8 +514,22 @@ everything: `npm run index-text`.
 What is irreplaceable is your cataloguing work — the documents themselves are
 still where they always were.
 
-Back up the data folder (`data/` by default). It holds the database and the
-thumbnails, and that is everything.
+Every day Regesta saves a complete copy of its database in `backups/`, inside
+the data folder (`data/` by default), and keeps the last seven. The home screen
+says when the latest one was made. `REGESTA_BACKUPS` changes how many are kept.
+
+Those copies are on the same disk as the original, so **copy the data folder
+somewhere else too**. If you want a single file, take the latest one in
+`backups/` and not `regesta.db`: while Regesta is running, part of your recent
+work is in other files beside it.
+
+### Going back to a backup
+
+1. Stop Regesta.
+2. In the data folder, move `regesta.db`, `regesta.db-wal` and `regesta.db-shm`
+   somewhere else. The last two may not be there.
+3. Copy the backup you want out of `backups/` and name it `regesta.db`.
+4. Start Regesta.
 
 ### A readable copy
 
@@ -362,7 +569,7 @@ starts, the work survives.
 |---|---|
 | `Enter` | Accept |
 | `C` | Correct |
-| `N` | Not a record |
+| `N` | Not a record — then `1`–`7` say what it is |
 | `→` | Skip |
 | `V` | View the document |
 
@@ -371,15 +578,37 @@ starts, the work survives.
 | Key | Action |
 |---|---|
 | `E` | Collapse or expand the browser |
+| `Tab` `Enter` | Go through what is on screen, and press it |
+| `←` `→` `↑` `↓` | In a list of documents, from one card to another |
+| `X` | Tick the document (`Shift+X`: all up to that one) |
+| `←` `→` | In the side browser, close and open a branch |
 
 ---
 
 ## If something goes wrong
 
+**The container restarts while reading the text of the documents** (exit code
+137) — It ran out of memory on a very large PDF. On starting again, Regesta skips
+that PDF and carries on with the rest. To read it too, raise `mem_limit` in
+`docker-compose.yml` (to `4g`, for instance), start the container again and run
+`docker exec regesta npm run index-text`.
+
+**The search finds nothing inside a document.** Its text may not have been read
+yet: the home screen says so. Or it may be a scan, with no text in it.
+
 **A document I just copied does not appear.** Folder watching may not be
 getting notifications across a network share. Set `REGESTA_POLLING` to
 `1` and restart, or press **Check for new documents** on the home screen to
-force a sweep.
+force a sweep. Only do so for a network share: on a folder mounted from the
+same machine it only slows indexing down.
+
+**The container stops by itself, with exit code 137.** The system ran out of
+memory (`docker inspect` shows `OOMKilled: true`). Regesta reads the text of a
+file by loading it whole, so a file of several hundred MB can exhaust the
+memory of a small container. Files over 300 MB are skipped and listed as
+unreadable; change the limit with `REGESTA_MAX_TEXT_MB`, or give the container
+more memory. Add `restart: unless-stopped` to `docker-compose.yml` so that it
+starts again by itself.
 
 **Duplicates and suggestions to review keep piling up.** Older versions
 indexed the copies inside Synology's `#snapshot` folder, one more set with every
@@ -405,3 +634,13 @@ flagged rather than hidden, so you can correct it by hand.
 
 **The container cannot see my folder.** Only what you mount exists inside it.
 Check the `volumes` section of `docker-compose.yml` and restart.
+
+**"That folder cannot be indexed from here."** Only `/documents` and the folders
+indexed before can be chosen from the interface, because whatever is indexed can
+be read by anyone on your network. If you mount another one, list them all in
+`REGESTA_ROOTS` (`/documents:/documents-2`) and restart.
+
+**"Regesta does not answer to the name…"** You are reaching it through a domain
+name. Any web page could use one of its own to get into your archive, so yours
+has to be declared: add it to `REGESTA_HOSTS` and restart. IP addresses and
+local names (`nas`, `nas.local`) need nothing.

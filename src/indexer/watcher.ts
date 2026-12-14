@@ -17,17 +17,17 @@
 import { watch, type FSWatcher } from 'chokidar';
 import { join, relative } from 'node:path';
 import type { DB } from '../server/db.js';
-import { inTransaction } from '../server/db.js';
 import { index, indexOne, markMissing } from './indexer.js';
-import { extractText } from './extract-text.js';
+import { TextReader } from './text-reader.js';
 import { inSkippedFolder } from './filename-parser.js';
 
 export interface WatcherOptions {
-  root: string;
+  /** The folder to watch. Null until the user chooses one: it then idles. */
+  root: string | null;
   thumbnailDir: string;
   /** Minutes between full sweeps. 0 disables them. */
   sweepMinutes?: number;
-  /** Also extract the text of new documents. */
+  /** Also read the text inside the documents. */
   withText?: boolean;
   log?: (message: string) => void;
 }
@@ -39,6 +39,8 @@ export interface WatcherState {
   lastChange: string | null;
   lastSweep: string | null;
   sweeping: boolean;
+  /** The reading of the text inside the documents. */
+  text: { reading: boolean; pending: number; unreadable: number };
 }
 
 /** Wait before processing a file: a long copy notifies several times. */
@@ -49,29 +51,44 @@ export class Watcher {
   private sweepTimer: NodeJS.Timeout | null = null;
   /** Notified files, each with its settle timer. */
   private queue = new Map<string, NodeJS.Timeout>();
+  /** The ones that stopped moving, waiting for their turn. */
+  private ready = new Set<string>();
+  /** What is under way, so that stopping can wait for it. */
+  private processing: Promise<void> | null = null;
+  private sweepUnderWay: Promise<void> | null = null;
+  private folderChange: Promise<unknown> = Promise.resolve();
+  /** Goes up on stopping: a sweep from before then is abandoned. */
+  private generation = 0;
 
-  readonly state: WatcherState = {
-    active: false,
-    pending: 0,
-    processed: 0,
-    lastChange: null,
-    lastSweep: null,
-    sweeping: false,
-  };
+  private readonly texts: TextReader;
+  readonly state: WatcherState;
 
   constructor(
     private readonly db: DB,
     private readonly op: WatcherOptions,
-  ) {}
+  ) {
+    this.texts = new TextReader(db, (m) => this.log(m));
+    this.state = {
+      active: false,
+      pending: 0,
+      processed: 0,
+      lastChange: null,
+      lastSweep: null,
+      sweeping: false,
+      text: this.texts.state,
+    };
+  }
 
   private log(message: string): void {
     this.op.log?.(message);
   }
 
   start(): void {
-    if (this.watcher) return;
+    const root = this.op.root;
+    // No folder chosen yet: nothing to watch until changeRoot() gives one.
+    if (this.watcher || !root) return;
 
-    this.watcher = watch(this.op.root, {
+    this.watcher = watch(root, {
       // Does not report what already exists at start-up: the sweep handles
       // that.
       ignoreInitial: true,
@@ -82,18 +99,23 @@ export class Watcher {
       // The same folders the indexer skips. Without #snapshot, chokidar walked
       // every Synology snapshot and exhausted the system's file watchers
       // (ENOSPC).
-      ignored: (path) => inSkippedFolder(relative(this.op.root, path)),
+      ignored: (path) => inSkippedFolder(relative(root, path)),
       // On a network share system notifications do not always arrive; polling
       // is more expensive but reliable. Enabled only when needed.
       usePolling: process.env.REGESTA_POLLING === '1',
       interval: 30_000,
+      // chokidar polls binary files (images, PDFs...) at its own, much shorter
+      // interval, 300 ms by default. With thousands of files that is tens of
+      // thousands of stat calls a second, which starves the thread pool the
+      // indexer also reads and hashes files with.
+      binaryInterval: 30_000,
     });
 
     this.watcher
       .on('add', (path) => this.enqueue(path))
       .on('change', (path) => this.enqueue(path))
       .on('unlink', (path) => {
-        markMissing(this.db, this.op.root, path);
+        markMissing(this.db, root, path);
         this.state.lastChange = new Date().toISOString();
         this.log(`gone: ${path}`);
       })
@@ -115,7 +137,7 @@ export class Watcher {
       });
 
     this.state.active = true;
-    this.log(`watching ${this.op.root}`);
+    this.log(`watching ${root}`);
 
     const minutes = this.op.sweepMinutes ?? 360;
     if (minutes > 0) {
@@ -135,18 +157,40 @@ export class Watcher {
       path,
       setTimeout(() => {
         this.queue.delete(path);
-        void this.process(path);
+        this.ready.add(path);
+        this.processing ??= this.processReady().finally(() => {
+          this.processing = null;
+        });
       }, SETTLE_MS),
     );
-    this.state.pending = this.queue.size;
+    this.countPending();
+  }
+
+  private countPending(): void {
+    this.state.pending = this.queue.size + this.ready.size;
+  }
+
+  /**
+   * Processes the files one by one. A whole folder copied at once settles at
+   * once, and making hundreds of thumbnails at the same time takes more memory
+   * than a NAS has.
+   */
+  private async processReady(): Promise<void> {
+    // What is added meanwhile is reached too.
+    for (const path of this.ready) {
+      this.ready.delete(path);
+      await this.process(path);
+    }
   }
 
   private async process(path: string): Promise<void> {
+    const root = this.op.root;
+    if (!root) return;
     try {
-      const id = await indexOne(this.db, this.op.root, path, this.op.thumbnailDir);
+      const id = await indexOne(this.db, root, path, this.op.thumbnailDir);
       if (id === null) return;
 
-      if (this.op.withText !== false) await this.extract(id, path);
+      this.readTexts();
 
       this.state.processed++;
       this.state.lastChange = new Date().toISOString();
@@ -154,41 +198,16 @@ export class Watcher {
     } catch (e) {
       this.log(`could not index ${path}: ${String(e)}`);
     } finally {
-      this.state.pending = this.queue.size;
+      this.countPending();
     }
   }
 
-  /** Extracts the text of the freshly indexed document, if it has any. */
-  private async extract(id: number, path: string): Promise<void> {
-    const doc = this.db
-      .prepare('SELECT extension, hash FROM document WHERE id = ?')
-      .get(id) as { extension: string | null; hash: string } | undefined;
-    if (!doc?.extension) return;
-
-    const already = this.db
-      .prepare('SELECT hash FROM document_text WHERE document_id = ?')
-      .get(id) as { hash: string } | undefined;
-    if (already?.hash === doc.hash) return;
-
-    const r = await extractText(path, doc.extension);
-    if (!r) return;
-
-    inTransaction(this.db, () => {
-      this.db.prepare('DELETE FROM document_text WHERE document_id = ?').run(id);
-      this.db
-        .prepare(
-          `INSERT INTO document_text (document_id, text, characters, pages, no_text_layer, hash)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(id, r.text, r.text.length, r.pages, r.noTextLayer ? 1 : 0, doc.hash);
-
-      this.db.prepare('DELETE FROM document_search WHERE document_id = ?').run(id);
-      if (!r.noTextLayer) {
-        this.db
-          .prepare('INSERT INTO document_search (text, document_id) VALUES (?, ?)')
-          .run(r.text, id);
-      }
-    });
+  /** Reads, in the background, the text of whatever has not been read yet. */
+  private readTexts(): void {
+    if (this.op.withText === false || !this.op.root) return;
+    this.texts
+      .run(this.op.root)
+      .catch((e) => this.log(`reading the text of the documents failed: ${String(e)}`));
   }
 
   /**
@@ -197,17 +216,33 @@ export class Watcher {
    * server was stopped, files moved between folders.
    */
   async sweep(): Promise<void> {
-    if (this.state.sweeping) return;
+    if (this.sweepUnderWay) return;
+    this.sweepUnderWay = this.sweepOnce().finally(() => {
+      this.sweepUnderWay = null;
+    });
+    await this.sweepUnderWay;
+  }
+
+  private async sweepOnce(): Promise<void> {
+    const root = this.op.root;
+    if (!root) return;
+    const mine = this.generation;
+    const cancelled = (): boolean => mine !== this.generation;
     this.state.sweeping = true;
     this.log('full sweep');
 
     try {
       const r = await index(this.db, {
-        root: this.op.root,
+        root,
         thumbnailDir: this.op.thumbnailDir,
+        cancelled,
       });
+      if (cancelled()) return;
       this.state.lastSweep = new Date().toISOString();
       if (r.added || r.updated || r.missing) {
+        // Otherwise the interface keeps saying "no changes" about files the
+        // sweep itself has just picked up.
+        this.state.lastChange = this.state.lastSweep;
         this.log(`sweep: ${r.added} added, ${r.updated} updated, ${r.missing} missing`);
       }
     } catch (e) {
@@ -215,6 +250,7 @@ export class Watcher {
     } finally {
       this.state.sweeping = false;
     }
+    if (!cancelled()) this.readTexts();
   }
 
   /**
@@ -224,25 +260,39 @@ export class Watcher {
    * natural thing is for watching to follow the new folder straight away.
    */
   async changeRoot(next: string): Promise<void> {
-    if (next === this.op.root) return;
-
-    await this.stop();
-    this.op.root = next;
-    this.start();
+    // One change at a time: between two, the sweep of the first would go on
+    // filing under the second folder what it finds in the first.
+    const change = this.folderChange.then(async () => {
+      if (next === this.op.root) return;
+      await this.stop();
+      this.op.root = next;
+      this.start();
+      // Not awaited here, or changing again would have to wait for it. But it
+      // has started: stopping abandons it.
+      return { sweep: this.sweep() };
+    });
+    this.folderChange = change.catch(() => {});
 
     // The sweep is awaited before treating the change as done: fired without
     // waiting, it could overlap with the flagging of missing files and leave
     // the new folder's counts half finished.
-    await this.sweep();
+    await (await change)?.sweep;
   }
 
   async stop(): Promise<void> {
     for (const t of this.queue.values()) clearTimeout(t);
     this.queue.clear();
+    this.ready.clear();
+    this.countPending();
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.texts.cancel();
+    this.generation++;
     await this.watcher?.close();
     this.watcher = null;
     this.state.active = false;
+    // At most, what is left of one file each.
+    await Promise.all([this.processing, this.sweepUnderWay]);
+    this.texts.cancel();
   }
 }
 

@@ -24,6 +24,46 @@
   --shadow: 0 1px 3px rgba(34, 29, 23, .08);
 }
 
+/* Served from here: the application has to work with no internet connection,
+   and reading a document should tell no one that it is being read. Both fonts
+   are under the SIL Open Font License (see fonts/). */
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Spectral"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/fonts/spectral-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Spectral"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/fonts/spectral-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Spectral"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/fonts/spectral-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Spectral"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/fonts/spectral-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #ece5da;
@@ -75,7 +115,14 @@ button {
   border-radius: var(--radius);
 }
 button:hover { border-color: var(--accent); color: var(--accent); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+summary:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main:focus, .viewer:focus, .batch-panel:focus { outline: none; }
+
+/* Only seen when Tab reaches it. */
+.skip { position: absolute; left: -100vw; top: .5rem; z-index: 100; }
+.skip:focus { left: .5rem; }
 
 /* Links take the accent colour from the palette. The browser default blue is
    illegible over the warm backgrounds of this application, and in dark mode it
@@ -101,7 +148,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 .searchbox { display: flex; gap: .4rem; flex: 1; min-width: 240px; max-width: 560px; }
 .searchbox input {
-  flex: 1; font: inherit; padding: .45rem .7rem;
+  flex: 1; min-width: 0; font: inherit; padding: .45rem .7rem;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); color: var(--ink);
 }
@@ -109,6 +156,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .sections { display: flex; gap: .3rem; flex-wrap: wrap; }
 .sections button { border-color: transparent; background: transparent; padding: .35rem .7rem; }
 .sections button.active { background: var(--accent-bg); color: var(--accent); border-color: var(--line-soft); }
+
+/* Language: in the bar, at the end, out of the way of the contents. */
+.lang-pick { margin-left: auto; font: inherit; font-size: .85rem; padding: .3rem .4rem; }
 
 /* ---------- Contenido ---------- */
 
@@ -167,13 +217,27 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
   background: var(--surface); border-right: 1px solid var(--line);
 }
 
+/* The tabs scroll sideways when they do not all fit: they never shrink or wrap,
+   and the collapse button stays put at the right edge. */
 .br-tabs {
   display: flex; border-bottom: 1px solid var(--line); flex: none;
+  overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
+.br-tabs::-webkit-scrollbar { display: none; }
 .br-tabs button {
-  flex: 1; border: none; background: transparent; border-radius: 0;
-  padding: .55rem .3rem; font-size: .8rem; color: var(--ink-faint);
-  border-bottom: 2px solid transparent;
+  flex: 1 0 auto; border: none; background: transparent; border-radius: 0;
+  padding: .55rem .6rem; font-size: .75rem; color: var(--ink-faint);
+  border-bottom: 2px solid transparent; white-space: nowrap;
+}
+.br-tabs .br-collapse {
+  position: sticky; right: 0; flex: none; background: var(--surface);
+}
+/* Fade on the right edge: a hint that there is more to scroll to. */
+.br-tabs.has-more::after {
+  content: ''; position: sticky; right: 2rem; flex: none; width: 1rem;
+  margin-left: -1rem; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--surface));
 }
 .br-tabs button.active {
   color: var(--accent); border-bottom-color: var(--accent); font-weight: 500;
@@ -220,6 +284,23 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 }
 .br-title:first-child { margin-top: .2rem; }
 
+.node-exp[hidden] { display: none; }
+/* Under filters, what has nothing left: still there, but clearly a dead end. */
+.node-exp.zero { opacity: .45; }
+.node-exp.zero.active { opacity: 1; }
+.br-filter-row { position: relative; margin-bottom: .4rem; }
+.br-filter {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: .8rem;
+  padding: .3rem 1.6rem .3rem .5rem;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.br-filter-clear {
+  position: absolute; right: .15rem; top: 50%; transform: translateY(-50%);
+  border: 0; background: none; padding: .1rem .4rem; font-size: 1rem; line-height: 1;
+  color: var(--ink-faint); cursor: pointer;
+}
+.br-filter-clear:hover { color: var(--ink); }
+.br-filter-clear[hidden] { display: none; }
 .br-empty { font-size: .8rem; color: var(--ink-faint); padding: .6rem .4rem; line-height: 1.5; }
 
 /* Etiquetas */
@@ -240,6 +321,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
    is not littered with crosses. */
 .tag-row { display: flex; align-items: center; }
 .tag-row .node-exp { flex: 1; min-width: 0; }
+.tag-check { flex: none; margin: 0 0 0 .35rem; accent-color: var(--accent); cursor: pointer; }
 .remove-tag {
   flex: none; border: none; background: transparent; color: var(--ink-faint);
   padding: .2rem .35rem; font-size: .75rem; line-height: 1;
@@ -274,22 +356,81 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 /* ---------- Description record ---------- */
 
-.record-pestanas {
-  display: flex; gap: .2rem; margin: -.3rem -.3rem 1rem;
-  border-bottom: 1px solid var(--line);
+.record-head {
+  display: flex; align-items: center; gap: .7rem; margin-bottom: .6rem;
 }
-.record-pestanas button {
-  border: none; background: transparent; border-radius: 0;
-  padding: .45rem .7rem; font-size: .82rem; color: var(--ink-faint);
-  border-bottom: 2px solid transparent;
+.record-head .form-status { margin: 0; }
+.record-head button { font-size: .8rem; padding: .25rem .8rem; }
+.viewer-record:not(.editing) .edit-only,
+.viewer-record:not(.editing) [data-unlink] { display: none; }
+#record-read[hidden], #record-write[hidden] { display: none; }
+#field-gramps, #record-file { margin-top: 1rem; }
+.record-people { margin-top: -.4rem; color: var(--ink-soft); }
+#record-read h4 {
+  margin: .9rem 0 .25rem; font-size: .72rem; font-weight: 500;
+  text-transform: uppercase; letter-spacing: .06em; color: var(--ink-faint);
 }
-.record-pestanas button.active {
-  color: var(--accent); border-bottom-color: var(--accent); font-weight: 500;
+.record-text { margin: 0; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; }
+.record-recorded { margin: 0; padding-left: 1.1rem; font-size: .86rem; }
+.record-recorded span { color: var(--ink-faint); }
+
+.people-switch { display: flex; gap: .3rem; justify-content: center; margin-bottom: 1rem; }
+.people-switch button.active { color: var(--accent); border-color: var(--accent); }
+.linked-people { max-width: 40rem; margin: 0 auto; }
+.linked-people input { width: 100%; font: inherit; padding: .4rem .6rem; margin-bottom: .6rem; }
+.linked-people ul { list-style: none; margin: 0; padding: 0; }
+.linked-people li button {
+  display: flex; width: 100%; gap: .7rem; align-items: baseline; text-align: left;
+  border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
 }
-.described-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--good); vertical-align: middle; margin-left: .1rem;
+.linked-people li .count { margin-left: auto; color: var(--ink-faint); }
+
+/* ---------- Places and provenances ---------- */
+
+.manage { max-width: 56rem; margin: 0 auto; }
+.mg-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.mg-head .search-summary { margin: 0 auto 0 0; }
+.mg-head input, .mg-bar select { font: inherit; padding: .4rem .6rem; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.mg-bar {
+  position: sticky; top: -1.5rem; z-index: 5; min-height: 3rem;
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  padding: .4rem .6rem; background: var(--bg); border-bottom: 1px solid var(--line);
 }
+.mg-merge { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-right: auto; }
+.mg-bar p { margin: 0; }
+.mg-merge p { color: var(--ink-faint); }
+.manage:focus { outline: none; }
+.mg-bar select { max-width: 16rem; }
+.mg-list { list-style: none; margin: 0; padding: 0; }
+.mg-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .2rem .8rem; align-items: center;
+  padding: .5rem .6rem; border-bottom: 1px solid var(--line-soft);
+}
+.mg-row[hidden] { display: none; }
+.mg-name > * { display: block; overflow-wrap: anywhere; }
+.mg-name > :not(strong) { font-size: .82rem; color: var(--ink-soft); }
+.mg-count { font-size: .85rem; color: var(--ink-faint); white-space: nowrap; }
+a.mg-count { color: var(--accent); }
+.mg-actions { display: flex; gap: .3rem; }
+.mg-actions button { padding: .2rem .6rem; font-size: .85rem; }
+.mg-form {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem;
+  padding: .7rem; margin: .3rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.mg-long { grid-column: 1 / -1; }
+.mg-buttons { display: flex; gap: .5rem; align-items: center; }
+.mg-buttons p { margin: 0; }
+@media (max-width: 600px) {
+  .mg-row { grid-template-columns: auto minmax(0, 1fr); }
+  .mg-row > .mg-count, .mg-row > .mg-actions { grid-column: 2; }
+}
+.mg-alike { margin: 0 0 .6rem; color: var(--ink-soft); }
+.mg-alike ul { list-style: none; margin: .4rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.mg-alike button { font-size: .85rem; padding: .2rem .6rem; }
+.br-manage { margin: .8rem .6rem; font-size: .82rem; }
+.gramps-more { margin-top: .5rem; }
+.gramps-more > summary { cursor: pointer; font-size: .82rem; color: var(--ink-soft); margin-bottom: .5rem; }
 
 .record-form { display: flex; flex-direction: column; gap: .7rem; }
 
@@ -307,6 +448,38 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .field textarea { resize: vertical; line-height: 1.5; min-height: 2.2rem; }
 .field input:focus, .field textarea:focus, .field select:focus {
   border-color: var(--accent); outline: none;
+}
+
+/* Readings offered under a typed date. They suggest; they never block. */
+.date-assist {
+  display: flex; flex-direction: column; gap: .3rem;
+  padding: .5rem .6rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow);
+}
+.date-note { margin: 0; font-size: .75rem; color: var(--ink-soft); }
+.date-note.date-warn {
+  color: var(--warning); background: var(--warning-bg);
+  padding: .25rem .4rem; border-radius: var(--radius);
+}
+.date-reading {
+  display: flex; justify-content: space-between; align-items: baseline; gap: .6rem;
+  width: 100%; text-align: left; font: inherit; font-size: .84rem;
+  padding: .3rem .5rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); cursor: pointer;
+}
+.date-reading:hover, .date-reading:focus-visible {
+  border-color: var(--accent); background: var(--accent-bg); color: var(--accent);
+}
+.date-reading code { font-size: .75rem; color: var(--ink-faint); }
+.date-reading-fixed, .date-reading-fixed:hover { cursor: default; background: none; }
+.date-assist .date-order {
+  display: flex; align-items: center; gap: .5rem; margin-top: .1rem;
+  font-size: .72rem; color: var(--ink-faint);
+}
+.date-assist .date-order select {
+  font: inherit; font-size: .75rem; padding: .15rem .3rem;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink);
 }
 
 .advanced-field summary {
@@ -480,12 +653,21 @@ main {
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); padding: .6rem .7rem;
 }
+.gramps-person + .gramps-person, .gramps-person + .gramps-search { margin-top: .5rem; }
+.gramps-person summary { cursor: pointer; font-size: .8rem; color: var(--ink-soft); }
+.gramps-person details[open] summary { margin-bottom: .5rem; }
 .gp-cabecera { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 .gp-cabecera strong { flex: 1; font-size: .9rem; }
 .gp-cabecera code {
   font-family: "IBM Plex Mono", monospace; font-size: .72rem; color: var(--accent);
   background: var(--accent-bg); padding: .05rem .3rem; border-radius: 2px;
 }
+.gp-badge {
+  font-size: .65rem; text-transform: uppercase; letter-spacing: .04em;
+  padding: .05rem .35rem; border-radius: 2px; color: var(--accent); background: var(--accent-bg);
+}
+.gp-badge-local { color: var(--ink-soft); background: var(--line-soft); }
+.gramps-new { border-style: dashed; }
 .gp-remove {
   border: none; background: transparent; color: var(--ink-faint);
   padding: .1rem .3rem; font-size: .75rem;
@@ -537,7 +719,11 @@ main {
 .doc:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 /* The highlighted card sits above its neighbours, so its preview is not
    covered by the next row. */
-.doc:hover, .doc:focus-visible { z-index: 10; }
+.doc:hover, .doc:has(:focus-visible) { z-index: 10; }
+.doc-open {
+  display: flex; flex-direction: column; flex: 1; width: 100%;
+  padding: 0; border: none; background: none; text-align: left;
+}
 
 .doc-img {
   aspect-ratio: 3 / 4;
@@ -573,6 +759,11 @@ main {
   display: flex; gap: .4rem; align-items: baseline; flex-wrap: wrap;
   font-size: .75rem; color: var(--ink-faint); margin-top: .2rem;
 }
+/* A line of people under the meta line, cut with an ellipsis if long. */
+.doc-who {
+  font-size: .75rem; color: var(--ink-soft); margin-top: .15rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .doc-type { text-transform: uppercase; letter-spacing: .05em; font-size: .68rem; }
 .doc-year { font-variant-numeric: tabular-nums; }
 
@@ -600,6 +791,21 @@ main {
   background: var(--surface); color: var(--ink); cursor: pointer;
 }
 
+.per-page select#sel-type { max-width: 11rem; }
+.years-filter input {
+  width: 4.2rem; font: inherit; font-size: .85rem; padding: .2rem .45rem;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+}
+
+/* The filters in use: clicking one takes it away. */
+.filter-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.3rem 0 1rem; }
+.filter-chip {
+  font-size: .8rem; padding: .2rem .6rem; border-radius: 12px;
+  background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent);
+}
+.filter-clear { font-size: .8rem; padding: .2rem .6rem; border-color: transparent; background: none; }
+
 /* ---------- Preview on hover ---------- */
 
 .preview {
@@ -620,12 +826,20 @@ main {
    would stay stuck after the first tap. */
 @media (hover: hover) and (pointer: fine) {
   .doc:hover .preview,
-  .doc:focus-visible .preview { display: flex; }
+  .doc:has(:focus-visible) .preview { display: flex; }
 }
 
 .preview strong { font-weight: 600; line-height: 1.35; }
 .pv-spouse { color: var(--ink-soft); }
 .pv-record { color: var(--ink-soft); }
+.pv-tags { display: flex; gap: .25rem; flex-wrap: wrap; }
+.pv-abstract {
+  color: var(--ink-soft);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pv-who { display: flex; flex-direction: column; gap: .1rem; }
+.pv-where { display: flex; flex-direction: column; }
+.pv-folder { color: var(--ink-faint); font-size: .72rem; word-break: break-all; }
 .pv-series { color: var(--ink-faint); font-size: .76rem; }
 .pv-technical { color: var(--ink-faint); font-size: .74rem; font-variant-numeric: tabular-nums; }
 .pv-warning { color: var(--warning); font-size: .76rem; }
@@ -673,7 +887,12 @@ main {
 .bc-fill { height: 100%; background: var(--good); border-radius: 4px; }
 
 .row-laguna { grid-template-columns: 110px 1fr auto; }
-.row-laguna[hidden] { display: none; }
+.gap-place { border-bottom: 1px solid var(--line-soft); }
+.gap-place summary { padding: .6rem .2rem; cursor: pointer; font-weight: 500; }
+.gap-place summary:hover { color: var(--accent); }
+.gap-place .count { margin-left: .4rem; color: var(--ink-faint); font-weight: 400; font-size: .85rem; }
+.gap-place .list { margin: 0 0 1rem 1rem; }
+.figure[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); }
 .gap-record {
   font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
   color: var(--accent); background: var(--accent-bg);
@@ -730,6 +949,21 @@ main {
   padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 2px;
   color: var(--ink-faint); background: var(--bg);
 }
+/* «Not a record» asks what the document is instead. */
+.rev-kinds { display: flex; flex-direction: column; gap: .5rem; }
+.rev-kinds-question { margin: 0; font-size: .9rem; font-weight: 500; }
+.rev-kinds-list { display: flex; flex-direction: column; gap: .3rem; }
+.rev-kinds-list button {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: .6rem; padding: .4rem .8rem; font-size: .9rem;
+}
+.rev-kinds kbd {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .7rem;
+  padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--ink-faint); background: var(--bg);
+}
+.rev-kinds #rev-kinds-cancel { align-self: flex-start; }
+
 .rev-help { margin: .8rem 0 0; font-size: .75rem; color: var(--ink-faint); }
 .rev-help kbd {
   font-family: "IBM Plex Mono", monospace; font-size: .7rem;
@@ -878,6 +1112,10 @@ main {
 /* ---------- Entries marked within the folio ---------- */
 
 .crop-layer { position: absolute; inset: 0; pointer-events: none; }
+.marks-hidden .crop-layer { display: none; }
+#viewer-marks[aria-pressed="true"] {
+  background: var(--accent-bg); color: var(--accent); border-color: var(--accent);
+}
 
 .crop {
   position: absolute; pointer-events: auto;
@@ -978,7 +1216,7 @@ main {
 .viewer-html { overflow: hidden; }
 #html-frame { display: block; width: 100%; height: 100%; border: 0; background: white; }
 
-.viewer-pdf { cursor: grab; }
+.viewer-pdf { cursor: grab; overflow: auto; }
 .viewer-pdf.arrastrando { cursor: grabbing; }
 /* While dragging, the page text must not get selected. */
 .viewer-pdf.arrastrando .pdf-sheets { user-select: none; }
@@ -987,12 +1225,14 @@ main {
   display: flex; flex-direction: column; align-items: center; gap: 1rem;
   padding: 1rem;
 }
+/* Enlarged, it can be wider than the panel: it grows with its pages, so that
+   both edges can be reached. */
+.pdf-sheets.zoomed { width: max-content; min-width: 100%; }
 .pdf-sheet {
-  position: relative;
+  position: relative; flex: none; overflow: hidden;
   box-shadow: var(--shadow); background: white;
-  max-width: 100%;
 }
-.pdf-sheet canvas { display: block; max-width: 100%; height: auto; }
+.pdf-sheet canvas { display: block; width: 100%; height: 100%; }
 .pdf-number {
   position: absolute; top: .4rem; right: .5rem;
   font-size: .7rem; color: var(--ink-faint);
@@ -1063,7 +1303,8 @@ main {
 /* ---------- Search inside the document ---------- */
 
 .doc-finder {
-  position: absolute; top: 3.3rem; right: 1rem; z-index: 40;
+  /* Over the document, not over the record beside it. */
+  position: absolute; top: 3.3rem; right: calc(var(--sheet-width, 330px) + 1.5rem); z-index: 40;
   display: flex; align-items: center; gap: .3rem;
   padding: .4rem .5rem;
   background: var(--surface); border: 1px solid var(--line);
@@ -1128,6 +1369,8 @@ main {
   grid-area: record; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem;
   background: var(--surface); border-left: 1px solid var(--line);
 }
+/* Notes from Gramps carry long links, which must wrap in a narrow panel. */
+.viewer-record { overflow-wrap: anywhere; }
 .viewer-record dl { margin: 0; display: grid; grid-template-columns: 90px 1fr; gap: .35rem .7rem; font-size: .88rem; }
 .viewer-record dt { color: var(--ink-faint); }
 .viewer-record dd { margin: 0; word-break: break-word; }
@@ -1329,6 +1572,7 @@ main {
     grid-template-areas: "bar" "canvas" "record";
   }
   .viewer-record { max-height: 38vh; border-left: none; border-top: 1px solid var(--line); }
+  .doc-finder { right: 1rem; }
   .adjustments { right: 12px; top: 3.2rem; width: min(236px, calc(100vw - 24px)); }
 
   /* With no column of its own, the entry floats over the folio: describing it
@@ -1345,3 +1589,68 @@ main {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+
+/* ---------- Batch editing ---------- */
+.doc-select {
+  position: absolute; top: .4rem; left: .4rem; z-index: 3;
+  width: 1.15rem; height: 1.15rem; border-radius: 3px;
+  padding: 0; border: 2px solid var(--ink-faint); background: var(--surface);
+  opacity: 0; transition: opacity .1s;
+}
+.doc:hover .doc-select, .doc:has(:focus-visible) .doc-select, .doc.selected .doc-select,
+body:has(#batch-bar) .doc-select { opacity: 1; }
+/* A finger does not hover: there it is always on view. */
+@media (hover: none) { .doc-select { opacity: 1; } }
+/* The viewer covers the list, and whatever is selected in it. */
+body:has(.viewer:not([hidden])) .batch-bar { display: none; }
+.doc.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.doc.selected .doc-select { background: var(--accent); border-color: var(--accent); }
+.doc.selected .doc-select::after {
+  content: "✓"; position: absolute; inset: 0; color: #fff; font-size: .8rem;
+  line-height: 1; display: grid; place-items: center;
+}
+.batch-bar {
+  position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 50;
+  display: flex; align-items: center; gap: .6rem; padding: .5rem .8rem;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: var(--shadow); font-size: .85rem;
+}
+.batch-panel {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .35);
+  display: flex; justify-content: flex-end;
+}
+.batch-card {
+  width: min(26rem, 100%); height: 100%; overflow-y: auto; padding: 1rem 1.2rem;
+  background: var(--surface); display: flex; flex-direction: column; gap: .8rem;
+}
+.batch-head { display: flex; justify-content: space-between; align-items: center; }
+.batch-head h2 { margin: 0; font-size: 1.05rem; }
+.batch-card .field { display: flex; flex-direction: column; gap: .25rem; }
+.batch-card input, .batch-card select {
+  font: inherit; padding: .3rem .5rem; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--bg); color: var(--ink);
+}
+.batch-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: auto; }
+.tag-button.parcial { border-style: dashed; color: var(--accent); }
+#viewer-marks[hidden] { display: none; }
+
+/* Places waiting to be linked: the level first, so the eye reads down it. */
+.pl-row { grid-template-columns: 5.2rem minmax(0, 1fr) auto; }
+.pl-row > .tag { justify-self: start; }
+.pl-row .tag.cert-certain { background: var(--accent-bg); color: var(--accent); }
+.pl-row .tag.cert-probable { background: var(--warning-bg); color: var(--warning); }
+.pl-row .tag.cert-uncertain { background: var(--surface); color: var(--ink-faint); border: 1px solid var(--line); }
+.pl-tree { font-weight: 400; font-size: .8rem; color: var(--ink-faint); }
+.pl-path { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .78rem !important; }
+.pl-sample summary { cursor: pointer; color: var(--ink-faint); }
+.pl-sample ul { margin: .2rem 0 0; padding-left: 1.1rem; }
+.pl-intro { color: var(--ink-soft); font-size: .88rem; margin: 0 0 .6rem; }
+
+.pl-level { display: flex; align-items: center; gap: .4rem; margin-left: auto; }
+.pl-section h3 { margin: 1.2rem 0 .3rem; font-size: 1rem; }
+.pl-section[hidden] { display: none; }
+
+/* The words a pattern with wildcards was taken to mean. */
+.search-expanded { margin: -.5rem 0 1rem; font-size: .85rem; color: var(--ink-soft); }
+.search-expanded p { margin: .15rem 0; overflow-wrap: anywhere; }
