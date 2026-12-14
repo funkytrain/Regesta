@@ -17,6 +17,9 @@ import { matchKey } from '../indexer/filename-parser.js';
 /** Years of tolerance between the document date and the tree event date. */
 export const YEAR_TOLERANCE = 2;
 
+/** More namesakes than this, and a record with no date proposes nobody. */
+export const MAX_UNDATED_NAMESAKES = 5;
+
 /**
  * Gramps event types admissible for each record type.
  *
@@ -222,6 +225,67 @@ export class MatchIndex {
     ];
   }
 
+  /**
+   * Candidates for a record that gives no date.
+   *
+   * Without a year nothing tells namesakes apart, so what is offered is
+   * deliberately modest: never certain, and only for record types the tree
+   * has events for. The one person with that name, with the kind of event the
+   * record is about, is probable; any other reading -- several namesakes, or a
+   * name found only within a longer one -- is left uncertain for a person to
+   * choose. Too many namesakes say nothing useful, so none are offered.
+   */
+  forUndated(name: string, recordType?: string | null): Candidate[] {
+    const codes = recordType ? EVENTS_BY_RECORD_TYPE[recordType] : undefined;
+    if (!codes) return [];
+
+    const ids = new Set<string>();
+    for (const e of this.eventsFor(name)) ids.add(e.gramps_id);
+    for (const id of this.undatedByKey.get(matchKey(name)) ?? []) ids.add(id);
+    let byParts = false;
+    if (ids.size === 0) {
+      byParts = true;
+      for (const e of this.bySubset(name)) ids.add(e.gramps_id);
+    }
+    if (ids.size === 0) return [];
+
+    // The event the record is about, earliest first: it is what the screen
+    // shows beside the name, so the person can see whom is being proposed.
+    const fitting = (id: string): Event[] =>
+      (this.eventsOfPerson.get(id) ?? [])
+        .filter((e) => codes.includes(e.type_code))
+        .sort((a, b) => a.year - b.year);
+    // Whoever has the kind of event the record is about comes before a
+    // namesake who has none; if nobody does, all are kept.
+    const typed = [...ids].filter((id) => fitting(id).length > 0);
+    const pool = typed.length > 0 ? typed : [...ids];
+    if (pool.length > MAX_UNDATED_NAMESAKES) return [];
+
+    const sole = pool.length === 1 && !byParts;
+    return pool
+      .map((id): Candidate => {
+        const best = fitting(id)[0];
+        const person = this.eventsOfPerson.get(id)?.[0]?.person ?? this.undatedNames.get(id) ?? name;
+        const why: Why = sole
+          ? ['the only one in the tree with that name, and the document gives no date to check it against']
+          : byParts && pool.length === 1
+            ? ['the tree has them as "{0}", and the document gives no date to check it against', person]
+            : ['{0} people in the tree with that name, and the document gives no date to tell them apart', pool.length];
+        return {
+          gramps_id: id,
+          name: person,
+          event: best?.event_id ?? '',
+          event_type: best?.type ?? '',
+          year: best?.year ?? 0,
+          offset: 0,
+          certainty: sole ? 'probable' : 'uncertain',
+          reason: explain(why),
+          why,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** Events of a person in the tree, by their identifier. */
   eventsByGrampsId(grampsId: string): Event[] {
     return this.eventsOfPerson.get(grampsId) ?? [];
@@ -341,13 +405,13 @@ export class MatchIndex {
   forCouple(
     name: string,
     name2: string | null,
-    year: number,
+    year: number | null,
     recordType?: string | null,
   ): { first: Candidate[]; second: Candidate[]; event: string | null } {
-    const first = this.for(name, year, recordType);
+    const first = year === null ? this.forUndated(name, recordType) : this.for(name, year, recordType);
     if (!name2) return { first, second: [], event: null };
 
-    const second = this.for(name2, year, recordType);
+    const second = year === null ? this.forUndated(name2, recordType) : this.for(name2, year, recordType);
 
     const firstEvents = new Set(first.map((c) => c.event).filter(Boolean));
     const shared = second.find((c) => c.event && firstEvents.has(c.event));
@@ -369,12 +433,14 @@ export class MatchIndex {
     }
 
     // The whole couple fits: both rise to certain, above what either name
-    // would say on its own.
+    // would say on its own. With no date to confirm it, the most that is said
+    // is probable: they were married to each other, but not when the document
+    // says.
     const raise = (list: Candidate[]): Candidate[] =>
       list.map((c) => {
         if (c.event !== shared.event) return c;
         const why: Why = ['both spouses in the same {0} of {1}', { event: c.event_type }, c.year];
-        return { ...c, certainty: 'certain' as const, reason: explain(why), why };
+        return { ...c, certainty: year === null ? ('probable' as const) : ('certain' as const), reason: explain(why), why };
       });
 
     return { first: raise(first), second: raise(second), event: shared.event };

@@ -373,6 +373,11 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 .record-text { margin: 0; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; }
 .record-recorded { margin: 0; padding-left: 1.1rem; font-size: .86rem; }
 .record-recorded span { color: var(--ink-faint); }
+.record-recorded .gp-badge { color: var(--accent); }
+.rec-gramps {
+  font-family: "IBM Plex Mono", monospace; font-size: .72rem; color: var(--accent);
+  background: var(--accent-bg); padding: .05rem .3rem; border-radius: 2px;
+}
 
 .people-switch { display: flex; gap: .3rem; justify-content: center; margin-bottom: 1rem; }
 .people-switch button.active { color: var(--accent); border-color: var(--accent); }

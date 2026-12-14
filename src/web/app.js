@@ -1391,7 +1391,12 @@ function readPanel(d) {
       d.recorded?.length
         ? `<h4>${tr('People recorded in it')}</h4>
            <ul class="record-recorded">${d.recorded
-             .map((p) => `<li>${esc(p.name)} <span>${esc(roleLabel(p.role))}</span></li>`)
+             .map(
+               (p) =>
+                 `<li>${esc(p.name)} <span>${esc(roleLabel(p.role))}</span>${
+                   p.gramps_id ? ` <span class="gp-badge">Gramps</span> <code class="rec-gramps">${esc(p.gramps_id)}</code>` : ''
+                 }</li>`,
+             )
              .join('')}</ul>`
         : ''
     }`;

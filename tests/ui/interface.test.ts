@@ -2,6 +2,7 @@ import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 import { startApp, type App } from './app.ts';
+import { linkPerson } from '../../src/server/people.ts';
 
 let app: App;
 let page: Page;
@@ -289,6 +290,21 @@ describe('the interface', () => {
     } finally {
       app.db.prepare("DELETE FROM place_link").run();
       app.db.prepare("DELETE FROM place WHERE name = 'Varios'").run();
+    }
+  });
+
+  test('a person linked from the queue shows their tree identifier in the record', async () => {
+    const doc = app.db.prepare("SELECT id FROM document WHERE name LIKE '%ANA GIL%'").get() as { id: number };
+    linkPerson(app.db, doc.id, 'I9999', 'Ana Gil', 'subject', 'certain');
+    try {
+      await openDocument('ANA GIL');
+      const recorded = await page.textContent('.record-recorded') ?? '';
+      assert.match(recorded, /Ana Gil/);
+      assert.match(recorded, /Gramps\s*I9999/);
+    } finally {
+      app.db.prepare('DELETE FROM link WHERE entry_id IN (SELECT id FROM entry WHERE document_id = ?)').run(doc.id);
+      app.db.prepare('DELETE FROM entry WHERE document_id = ?').run(doc.id);
+      app.db.prepare("DELETE FROM person WHERE gramps_id = 'I9999'").run();
     }
   });
 });

@@ -316,6 +316,82 @@ describe('matching - the tree names them longer than the document does', () => {
   });
 });
 
+describe('matching - a record with no date', () => {
+  const index = new MatchIndex(
+    tree([
+      { person_id: 'I1', person: 'Abelardo Senen Martinez Molto', year: 1681, event_id: 'E1' },
+      { person_id: 'I2', person: 'Adela Serrano Sanchez', year: 1750, event_id: 'E2' },
+      { person_id: 'I3', person: 'Adela Serrano Sanchez', year: 1790, event_id: 'E3' },
+      { person_id: 'I4', person: 'Jose Campos Alvarez', year: 1894, event_id: 'E4', type_code: 1, type: 'Matrimonio' },
+      { person_id: 'I5', person: 'Jose Campos Alvarez', year: 1920, event_id: 'E5', type_code: 12, type: 'Muerte' },
+    ]),
+  );
+
+  test('the only person with that name is probable, never certain', () => {
+    const [c, ...rest] = index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', 'baptism');
+    assert.equal(rest.length, 0);
+    assert.equal(c?.gramps_id, 'I1');
+    assert.equal(c?.certainty, 'probable');
+    assert.equal(c?.year, 1681, 'the event is shown so the person can judge');
+  });
+
+  test('namesakes are all offered, as uncertain', () => {
+    const found = index.forUndated('ADELA SERRANO SANCHEZ', 'baptism');
+    assert.deepEqual(found.map((c) => c.gramps_id).sort(), ['I2', 'I3']);
+    assert.ok(found.every((c) => c.certainty === 'uncertain'));
+  });
+
+  test('whoever has the event the record is about comes before a namesake without it', () => {
+    const [c, ...rest] = index.forUndated('JOSE CAMPOS ALVAREZ', 'marriage');
+    assert.equal(rest.length, 0);
+    assert.equal(c?.gramps_id, 'I4');
+  });
+
+  test('a name found only within a longer one is uncertain', () => {
+    const [c] = index.forUndated('ABELARDO MARTINEZ MOLTO', 'baptism');
+    assert.equal(c?.gramps_id, 'I1');
+    assert.equal(c?.certainty, 'uncertain');
+  });
+
+  test('a record type the tree has no events for proposes nobody', () => {
+    assert.deepEqual(index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', 'census'), []);
+    assert.deepEqual(index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', null), []);
+  });
+
+  test('a name nobody bears proposes nobody', () => {
+    assert.deepEqual(index.forUndated('PEDRO SIN ARBOL', 'baptism'), []);
+  });
+
+  test('too many namesakes say nothing: nobody is proposed', () => {
+    const crowd = new MatchIndex(
+      tree(Array.from({ length: 6 }, (_, i) => ({
+        person_id: `I${i}`, person: 'Juan Perez Gil', year: 1700 + i, event_id: `E${i}`,
+      }))),
+    );
+    assert.deepEqual(crowd.forUndated('JUAN PEREZ GIL', 'baptism'), []);
+  });
+
+  test('a person with no dated event is still found', () => {
+    const i = new MatchIndex(tree([], [{ gramps_id: 'I9', name: 'Rosa Gil Ortiz' }]));
+    const [c] = i.forUndated('ROSA GIL ORTIZ', 'baptism');
+    assert.equal(c?.gramps_id, 'I9');
+    assert.equal(c?.certainty, 'probable');
+  });
+
+  test('both spouses in the same wedding are probable, not certain', () => {
+    const i = new MatchIndex(
+      tree([
+        { person_id: 'I1', person: 'Luis Soto Rey', year: 1800, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
+        { person_id: 'I2', person: 'Ana Gil Mora', year: 1800, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
+      ]),
+    );
+    const r = i.forCouple('LUIS SOTO REY', 'ANA GIL MORA', null, 'marriage');
+    assert.equal(r.event, 'E-boda');
+    assert.equal(r.first[0]?.certainty, 'probable');
+    assert.equal(r.second[0]?.certainty, 'probable');
+  });
+});
+
 describe('matching - proposed role', () => {
   test('each record type proposes the role of its subject', () => {
     assert.equal(suggestedRole('baptism'), 'subject');
