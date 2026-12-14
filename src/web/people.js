@@ -210,6 +210,7 @@ function paintMatch() {
             <dt>${tr('Role')}</dt><dd>${esc(roleLabel(s.role))}</dd>
           </dl>
 
+          ${s.unreviewed ? `<p class="rev-help">${tr('Not reviewed yet: the name comes from the file name, so check it against the image.')}</p>` : ''}
           ${s.people.map((p, i) => personBlock(p, i)).join('')}
 
           <div class="rev-actions">
@@ -266,7 +267,7 @@ function personBlock(p, idx) {
                data-person="${idx}" ${chosen.has(c.gramps_id) ? 'checked' : ''}>
         <span class="sug-name">${esc(c.name)}</span>
         <span class="tag cert-${esc(c.certainty)}">${esc(tr(c.certainty))}</span>
-        <span class="sug-reason">${tr('{0} of {1}', esc(tr(c.event_type)), c.year)} · ${esc(explain(c.why))}</span>
+        <span class="sug-reason">${c.event_type ? tr('{0} of {1}', esc(tr(c.event_type)), c.year) + ' · ' : ''}${esc(explain(c.why))}</span>
       </label>`,
     )
     .join('');
