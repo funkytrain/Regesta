@@ -84,8 +84,8 @@
       <span class="image-only" id="viewer-zoom">100 %</span>
       <button class="image-only" id="viewer-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
       <button class="image-only" id="viewer-fit" title="Fit to the window (0)">Fit</button>
-      <button class="image-only" id="viewer-lens" title="Reading: negative and high contrast (L)">Reading</button>
-      <button class="image-only" id="viewer-panel" title="Image adjustments (A)" aria-expanded="false">Adjust</button>
+      <button class="tone-only" id="viewer-lens" title="Reading: negative and high contrast (L)">Reading</button>
+      <button class="tone-only" id="viewer-panel" title="Image adjustments (A)" aria-expanded="false">Adjust</button>
       <button class="image-only" id="viewer-crop" title="Mark an entry within the folio (M)"
               aria-pressed="false">Mark entry</button>
       <button class="image-only" id="viewer-marks" title="Show or hide the marked entries"
@@ -170,11 +170,11 @@
       <span>Sepia <output id="v-sepia">0 %</output></span>
       <input type="range" id="c-sepia" min="0" max="100" value="0" step="5">
     </label>
-    <label class="control">
+    <label class="control image-only">
       <span>Sharpen <output id="v-sharpen">0</output></span>
       <input type="range" id="c-sharpen" min="0" max="100" value="0" step="5">
     </label>
-    <label class="control">
+    <label class="control image-only">
       <span>Threshold <output id="v-threshold">off</output></span>
       <input type="range" id="c-threshold" min="0" max="100" value="0" step="5">
     </label>
@@ -183,7 +183,7 @@
       <button id="b-negative" aria-pressed="false">Negative</button>
       <button id="b-greyscale" aria-pressed="false">Greyscale</button>
     </div>
-    <div class="adjustments-group">
+    <div class="adjustments-group image-only">
       <button id="b-rotate-left" title="Rotate 90° anticlockwise" aria-label="Rotate 90° anticlockwise">↺</button>
       <button id="b-rotate-right" title="Rotate 90° clockwise" aria-label="Rotate 90° clockwise">↻</button>
       <button id="b-mirror" aria-pressed="false" title="Flip horizontally" aria-label="Flip horizontally">⇋</button>

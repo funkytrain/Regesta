@@ -1344,6 +1344,11 @@ main {
 
 /* The controls of each viewer only appear where they are of use. */
 .viewer:not(.es-imagen) .image-only { display: none; }
+/* Tone adjustments serve images and PDFs alike. */
+.viewer:not(.es-imagen):not(.es-pdf) .tone-only { display: none; }
+/* The PDF pages are canvases: the filter is set once on their container and
+   each canvas picks it up, so page numbers and search marks stay as they are. */
+.pdf-sheet canvas { filter: var(--pdf-filter, none); }
 .viewer:not(.es-text) .text-only { display: none; }
 .viewer:not(.es-pdf) .pages-only,
 .viewer:not(.es-pdf) .pdf-only { display: none; }

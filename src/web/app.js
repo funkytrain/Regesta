@@ -2471,8 +2471,8 @@ async function showByFormat(d) {
   );
 
   if (family !== 'pdf') pdfViewer.close();
-  // Image adjustments do not apply outside the image viewer.
-  if (family !== 'image') togglePanel(false);
+  // Tone adjustments apply to images and PDFs, not to the other viewers.
+  if (family !== 'image' && family !== 'pdf') togglePanel(false);
 
   // The viewer is made visible before rendering: a hidden panel measures
   // zero, and the PDF would be drawn at a minuscule scale.
@@ -2886,6 +2886,12 @@ function applyFilters() {
   if (adjustments.saturation !== 100) f.push(`saturate(${adjustments.saturation / 100})`);
   if (adjustments.brightness !== 100) f.push(`brightness(${adjustments.brightness / 100})`);
   if (adjustments.contrast !== 100) f.push(`contrast(${adjustments.contrast / 100})`);
+
+  // The PDF takes the tone and colour part only: sharpening and the
+  // threshold work on the image file, which a PDF page is not.
+  const pdfFilter = [...f];
+  if (adjustments.negative) pdfFilter.push('invert(1)');
+  document.getElementById('pdf-sheets').style.setProperty('--pdf-filter', pdfFilter.join(' ') || 'none');
 
   // Sharpening does not exist in CSS: it uses the SVG filter the page
   // declares. The threshold is separate, because it replaces the whole
@@ -4456,7 +4462,7 @@ function togglePanel(show) {
   botonPanel.setAttribute('aria-pressed', String(visible));
   // The canvas changes width when the panel opens or closes; if the image
   // was fitted, it is refitted to the new size.
-  if (stillFitted()) requestAnimationFrame(fitToWindow);
+  if (viewer.classList.contains('es-imagen') && stillFitted()) requestAnimationFrame(fitToWindow);
 }
 
 botonPanel.addEventListener('click', () => togglePanel());
@@ -4506,11 +4512,16 @@ document.getElementById('b-rotate-right').addEventListener('click', () => {
 });
 document.getElementById('b-reset').addEventListener('click', () => {
   resetAdjustments();
-  fitToWindow();
+  if (viewer.classList.contains('es-imagen')) fitToWindow();
 });
 
 enableDrag();
 enablePdfDrag();
+
+/** Whether the viewer on screen takes tone adjustments: images and PDFs. */
+function canAdjust() {
+  return viewer.classList.contains('es-imagen') || viewer.classList.contains('es-pdf');
+}
 
 function onViewerKey(e) {
   if (viewer.hidden) return;
@@ -4585,11 +4596,11 @@ function onViewerKey(e) {
       break;
     case 'l':
     case 'L':
-      readingMode();
+      if (canAdjust()) readingMode();
       break;
     case 'a':
     case 'A':
-      togglePanel();
+      if (canAdjust()) togglePanel();
       break;
     case 'm':
     case 'M':
@@ -4597,13 +4608,15 @@ function onViewerKey(e) {
       break;
     case 'i':
     case 'I':
+      if (!canAdjust()) break;
       adjustments.negative = !adjustments.negative;
       applyFilters();
       break;
     case 'r':
     case 'R':
+      if (!canAdjust()) break;
       resetAdjustments();
-      fitToWindow();
+      if (viewer.classList.contains('es-imagen')) fitToWindow();
       break;
     default:
       break;
