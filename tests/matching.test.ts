@@ -169,6 +169,25 @@ describe('matching - what cannot be told for certain', () => {
     }
   });
 
+  test('the only person with that name and no dates at all is proposed as probable', () => {
+    const i = new MatchIndex(tree([baptism], [{ gramps_id: 'I9', name: 'Maria Lopez Vidal' }]));
+    const [c, ...rest] = i.for('MARIA LOPEZ VIDAL', 1790, 'baptism');
+    assert.equal(rest.length, 0);
+    assert.equal(c?.gramps_id, 'I9');
+    assert.equal(c?.certainty, 'probable');
+    assert.match(c!.reason, /no dates/);
+  });
+
+  test('two undated namesakes are not proposed', () => {
+    const i = new MatchIndex(
+      tree([baptism], [
+        { gramps_id: 'I9', name: 'Maria Lopez Vidal' },
+        { gramps_id: 'I10', name: 'Maria Lopez Vidal' },
+      ]),
+    );
+    assert.deepEqual(i.for('MARIA LOPEZ VIDAL', 1790, 'baptism'), []);
+  });
+
   test('nobody is taken for their own namesake', () => {
     const i = new MatchIndex(
       tree([baptism, { ...baptism, year: null, event_id: 'E3' }], [{ gramps_id: 'I1', name: 'Juan Perez Gil' }]),

@@ -428,6 +428,10 @@ export default {
     'es la única persona del árbol con ese nombre, y su {0} es de {1}',
   'the only one with that name, but their {0} is dated {1}':
     'es la única persona con ese nombre, pero su {0} es de {1}',
+  'the only one in the tree with that name, but the tree gives them no dates to check against':
+    'es la única persona del árbol con ese nombre, pero el árbol no le da fechas con las que comprobarlo',
+  'Not reviewed yet: the name comes from the file name, so check it against the image.':
+    'Sin revisar: el nombre sale del nombre del archivo, así que compruébalo con la imagen.',
   '{0} namesakes with a nearby date': '{0} homónimos con una fecha cercana',
   '{0}, but the tree does not have them married to who the document says':
     '{0}, pero en el árbol no consta que se casara con quien dice el documento',

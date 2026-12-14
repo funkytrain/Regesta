@@ -26,6 +26,8 @@ interface MatchRow {
   read_year: number | null;
   role: string;
   couple: boolean;
+  /** The reading of the file name has not been reviewed yet. */
+  unreviewed: boolean;
   people: Array<{ name: string; candidates: Candidate[] }>;
 }
 
@@ -81,7 +83,7 @@ function matchPending(
 ): MatchRow[] {
   const rows = db
     .prepare(
-      `SELECT d.id, d.name AS file, d.thumbnail, d.extension,
+      `SELECT d.id, d.name AS file, p.status, d.thumbnail, d.extension,
               ${typeSql('de')} AS record_type,
               p.name AS name_1, p.name_2, de.people,
               ${yearSql('de')} AS year, p.year AS read_year,
@@ -91,12 +93,13 @@ function matchPending(
        LEFT JOIN description de ON de.document_id = d.id
        LEFT JOIN unit u ON u.id = d.unit_id
        WHERE d.present = 1
-         AND p.status = 'accepted'
+         AND p.status IN ('accepted', 'pending')
        ORDER BY p.year, d.id`,
     )
     .all() as Array<{
     id: number;
     file: string;
+    status: string;
     thumbnail: string | null;
     extension: string | null;
     record_type: string | null;
@@ -142,6 +145,18 @@ function matchPending(
     }
     if (blocks.every((b) => b.candidates.length === 0)) continue;
 
+    // Nobody has confirmed what the file name says, so however well it fits
+    // nothing is certain: it stays for a person to look at and never goes in
+    // with the bulk link.
+    const unreviewed = f.status !== 'accepted';
+    if (unreviewed) {
+      for (const b of blocks) {
+        b.candidates = b.candidates.map((c) =>
+          c.certainty === 'certain' ? { ...c, certainty: 'probable' as const } : c,
+        );
+      }
+    }
+
     // A document with some of its people already linked stays in the queue
     // for the rest: whoever was left out is still waiting. Those linked leave
     // the screen. A person counts as linked when one of their candidates is,
@@ -166,6 +181,7 @@ function matchPending(
       read_year: f.read_year,
       role: suggestedRole(f.record_type),
       couple: event !== null && pending.length === blocks.length,
+      unreviewed,
       people: pending,
     });
   }
@@ -533,8 +549,9 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
   /**
    * Queue of documents whose person can be identified in the tree.
    *
-   * Only those with a reviewed record get in: matching against an unconfirmed
-   * reading of the file name would be building on sand.
+   * Records not yet reviewed get in too, but marked as such and never
+   * certain: the reading of the file name is only a guess until someone
+   * confirms it, and the person linking can see that.
    *
    * `after` is the last document of the previous batch, as in the review.
    */
@@ -563,9 +580,8 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
           })
         : filtered;
 
-      // Only reviewed records are matched. An empty queue means something
-      // different when nothing has been reviewed yet, and the screen has to
-      // be able to say which.
+      // An empty queue means something different when nothing has been
+      // reviewed yet, and the screen has to be able to say which.
       const reviewed = (
         db
           .prepare(

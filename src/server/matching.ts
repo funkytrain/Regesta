@@ -103,6 +103,8 @@ export class MatchIndex {
   private eventsOfPerson = new Map<string, Event[]>();
   /** People with that name and nothing dated, whom no year can rule out. */
   private undatedByKey = new Map<string, Set<string>>();
+  /** Names as the tree writes them, for those with nothing dated. */
+  private undatedNames = new Map<string, string>();
 
   constructor(gramps: GrampsReader) {
     const events = gramps.eventsWithPerson();
@@ -149,6 +151,7 @@ export class MatchIndex {
     if (this.eventsOfPerson.has(id)) return;
     const key = matchKey(name);
     if (!key) return;
+    this.undatedNames.set(id, name);
     let who = this.undatedByKey.get(key);
     if (!who) this.undatedByKey.set(key, (who = new Set()));
     who.add(id);
@@ -194,6 +197,31 @@ export class MatchIndex {
     return out;
   }
 
+  /**
+   * The one person in the tree with this name when the tree dates nothing
+   * about them: no year can confirm or rule them out, but if nobody else
+   * bears the name, it is still worth proposing. Never certain.
+   */
+  private onlyUndated(name: string): Candidate[] {
+    const who = this.undatedByKey.get(matchKey(name));
+    if (!who || who.size !== 1) return [];
+    const id = [...who][0]!;
+    const why: Why = ['the only one in the tree with that name, but the tree gives them no dates to check against'];
+    return [
+      {
+        gramps_id: id,
+        name: this.undatedNames.get(id) ?? name,
+        event: '',
+        event_type: '',
+        year: 0,
+        offset: 0,
+        certainty: 'probable',
+        reason: explain(why),
+        why,
+      },
+    ];
+  }
+
   /** Events of a person in the tree, by their identifier. */
   eventsByGrampsId(grampsId: string): Event[] {
     return this.eventsOfPerson.get(grampsId) ?? [];
@@ -216,7 +244,7 @@ export class MatchIndex {
       all = this.bySubset(name);
       byParts = true;
     }
-    if (all.length === 0) return [];
+    if (all.length === 0) return this.onlyUndated(name);
 
     const codes = recordType ? EVENTS_BY_RECORD_TYPE[recordType] : undefined;
     const ofType = codes ? all.filter((e) => codes.includes(e.type_code)) : [];
@@ -321,8 +349,8 @@ export class MatchIndex {
 
     const second = this.for(name2, year, recordType);
 
-    const firstEvents = new Set(first.map((c) => c.event));
-    const shared = second.find((c) => firstEvents.has(c.event));
+    const firstEvents = new Set(first.map((c) => c.event).filter(Boolean));
+    const shared = second.find((c) => c.event && firstEvents.has(c.event));
 
     if (!shared) {
       // Both are in the tree but in different weddings: the document and the

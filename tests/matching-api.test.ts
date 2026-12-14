@@ -89,16 +89,33 @@ describe('queue de matches', () => {
     assert.equal(row.people[0].candidates[0].certainty, 'certain');
   });
 
-  test('an unreviewed record does not enter the queue', async () => {
+  test('an unreviewed record enters the queue, marked and never certain', async () => {
     const id = document('sin-revisar.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism', {
       status: 'pending',
     });
     const { data } = await queue();
-    assert.equal(
-      data.results.some((r: any) => r.document === id),
-      false,
-      'matching against an unconfirmed reading would be building on sand',
-    );
+    const row = data.results.find((r: any) => r.document === id);
+    assert.ok(row, 'the unreviewed record is offered');
+    assert.equal(row.unreviewed, true);
+    assert.equal(row.people[0].candidates[0].gramps_id, 'I2');
+    assert.equal(row.people[0].candidates[0].certainty, 'probable');
+  });
+
+  test('the bulk link leaves unreviewed records alone', async () => {
+    const id = document('sin-revisar-2.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism', {
+      status: 'pending',
+    });
+    await aceptarSeguras();
+    const { data } = await queue();
+    assert.ok(data.results.some((r: any) => r.document === id), 'still waiting');
+  });
+
+  test('a rejected reading never enters the queue', async () => {
+    const id = document('rechazado.jpg', 'ADELA SERRANO SANCHEZ', 1750, 'baptism', {
+      status: 'rejected',
+    });
+    const { data } = await queue();
+    assert.equal(data.results.some((r: any) => r.document === id), false);
   });
 
   test('a name absent from the tree produces no row', async () => {
