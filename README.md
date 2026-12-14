@@ -189,11 +189,9 @@ docker run -d \
   ghcr.io/funkytrain/regesta:latest
 ```
 
-*(Note for maintainers: if the first GHCR publish from CI creates a private package, set its visibility to Public once in the repository's **Packages** settings).*
-
 ### Building locally instead of pulling
 
-If you prefer building the image locally on your own server, uncomment `# build: .` in `docker-compose.yml` and run:
+If you prefer building the image locally on your own server, `docker-compose.yml` already carries `build: .`, so just run:
 
 ```bash
 docker compose build
@@ -205,9 +203,12 @@ On a Synology NAS, building with BuildKit can fail with
 DSM ships an older builder; build with the classic builder instead:
 
 ```bash
-sudo DOCKER_BUILDKIT=0 docker build -t regesta:latest .
+sudo DOCKER_BUILDKIT=0 docker build -t ghcr.io/funkytrain/regesta:latest .
 sudo docker compose up -d --no-build --force-recreate
 ```
+
+Use the same commands after updating the code: restarting the container alone
+keeps running the old image.
 
 ## The archive profile
 

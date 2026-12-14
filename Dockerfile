@@ -5,7 +5,7 @@
 #
 # To build locally on your own machine instead:
 #   docker compose build
-# (or uncomment # build: . in docker-compose.yml).
+# (docker-compose.yml carries `build: .` for exactly that).
 
 FROM node:22-slim AS base
 WORKDIR /app

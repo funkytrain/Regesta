@@ -7,8 +7,12 @@
 
 services:
   regesta:
-    # build: .
+    # The ready-made image, published from CI: `docker compose pull` fetches it.
+    # `build: .` stays on so that `docker compose build` compiles your own
+    # copy of the code under the same name, to try a change before it is
+    # released. Delete the line if you only ever pull.
     image: ghcr.io/funkytrain/regesta:latest
+    build: .
     container_name: regesta
     restart: unless-stopped
 
