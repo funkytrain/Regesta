@@ -612,14 +612,14 @@ starts again by itself.
 
 **Duplicates and suggestions to review keep piling up.** Older versions
 indexed the copies inside Synology's `#snapshot` folder, one more set with every
-snapshot. Rebuild the image: on its first start Regesta removes those copies and
+snapshot. Update or rebuild the image: on its first start Regesta removes those copies and
 logs how many, keeping any that carry your own work.
 
 **The container shows as "unhealthy" and the log fills with `ENOSPC`.** The
 system has run out of file watchers. Regesta skips Synology's `#snapshot`,
 `@eaDir` and `#recycle` folders, and when watchers do run out it stops watching
 and relies on the periodic sweep. If you still see this, you are running an
-older version: rebuild the image (see the README).
+older version: update or rebuild the image (see the README).
 
 **The record types come out as "Unclassified".** The archive profile does not
 know your vocabulary. Run `npm run detect-profile -- --root "your/folder"`

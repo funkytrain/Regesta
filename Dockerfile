@@ -1,8 +1,11 @@
 # Regesta - container image.
 #
-# Built for x86-64, which is what most home servers and NAS boxes run. If
-# yours is ARM (a Raspberry Pi, an Apple Silicon Mac), build the image on the
-# machine that will run it and it will work the same.
+# Pre-built multi-arch images (linux/amd64 and linux/arm64) are published
+# to GitHub Container Registry: ghcr.io/funkytrain/regesta:latest
+#
+# To build locally on your own machine instead:
+#   docker compose build
+# (docker-compose.yml carries `build: .` for exactly that).
 
 FROM node:22-slim AS base
 WORKDIR /app

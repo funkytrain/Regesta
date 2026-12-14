@@ -161,19 +161,49 @@ npm run index -- --root "/path/to/your/archive"
 npm run dev      # http://localhost:8080
 ```
 
-With Docker, edit the three paths in `docker-compose.yml` and:
+With Docker, edit the three paths in `docker-compose.yml` and start:
 
 ```bash
 docker compose up -d
 ```
 
-On a Synology NAS, `docker compose build` can fail with
-`failed to receive status: rpc error: code = Canceled desc = context canceled`.
-The Docker that ships with DSM has an old BuildKit. Build with the classic
-builder instead, then start without building:
+By default, this pulls the pre-built multi-arch image (`linux/amd64` and `linux/arm64`) from the GitHub Container Registry (`ghcr.io/funkytrain/regesta:latest`). To update to the latest image:
 
 ```bash
-sudo DOCKER_BUILDKIT=0 docker build -t regesta:latest .
+docker compose pull
+docker compose up -d
+```
+
+Or without Docker Compose, using `docker run` directly (add `-v /path/to/your/gramps/tree:/gramps:ro` if using Gramps):
+
+```bash
+docker run -d \
+  --name regesta \
+  --restart unless-stopped \
+  --user 1000:1000 \
+  -p 8080:8080 \
+  -e TZ=Europe/Madrid \
+  -e REGESTA_PROFILE=es-parish \
+  -v /path/to/your/archive:/documents:ro \
+  -v ./data:/data \
+  ghcr.io/funkytrain/regesta:latest
+```
+
+### Building locally instead of pulling
+
+If you prefer building the image locally on your own server, `docker-compose.yml` already carries `build: .`, so just run:
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+On a Synology NAS, building with BuildKit can fail with
+`failed to receive status: rpc error: code = Canceled desc = context canceled`.
+DSM ships an older builder; build with the classic builder instead:
+
+```bash
+sudo DOCKER_BUILDKIT=0 docker build -t ghcr.io/funkytrain/regesta:latest .
 sudo docker compose up -d --no-build --force-recreate
 ```
 
