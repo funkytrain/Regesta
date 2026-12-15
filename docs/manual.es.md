@@ -66,7 +66,7 @@ Lo primero que ves al abrir `http://tu-nas:8080`.
 | **Por formato** | Imágenes, PDF, texto, Word. Pulsa uno para filtrar |
 | **Copia legible** | Exportar lo que has descrito, y cuándo se hizo la última copia |
 | **Idioma** | Español o inglés |
-| **Últimos documentos** | Los mejor catalogados, para entrar directo |
+| **Documentos destacados** | Los mejor catalogados, para entrar directo |
 
 ---
 

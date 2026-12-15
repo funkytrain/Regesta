@@ -145,7 +145,7 @@ async function showHome() {
 
     <div id="export-panel"></div>
 
-    <h2>${tr('Latest documents')}</h2>
+    <h2>${tr('Featured documents')}</h2>
     <div class="grid" id="latest"></div>
   `;
 
