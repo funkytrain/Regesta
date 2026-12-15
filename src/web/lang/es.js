@@ -163,7 +163,7 @@ export default {
   'Duplicate groups': 'Grupos de duplicados',
   'By record type': 'Por tipo de acto',
   'By format': 'Por formato',
-  'Latest documents': 'Últimos documentos',
+  'Featured documents': 'Documentos destacados',
   Images: 'Imágenes',
   Text: 'Texto',
   'Web pages': 'Páginas web',

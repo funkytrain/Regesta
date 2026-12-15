@@ -3,7 +3,7 @@
  * describing. The same list for both: correct one, merge several, delete.
  */
 
-import { esc, fetchJson, sendJson } from './common.js';
+import { esc, fetchJson, fold, sendJson } from './common.js';
 import { formatNumber, plural, tr } from './i18n.js';
 import { showPlaceLinks } from './place-links.js';
 
@@ -211,8 +211,8 @@ export async function showPlaces(main, view, changed) {
 
   const filter = () => {
     for (const li of root.querySelectorAll('.mg-row')) {
-      const name = li.querySelector('.mg-name')?.textContent.toLowerCase() ?? '';
-      li.hidden = !li.querySelector('form') && !name.includes(wanted);
+      const name = li.querySelector('.mg-name')?.textContent ?? '';
+      li.hidden = !li.querySelector('form') && !fold(name).includes(wanted);
     }
   };
 
@@ -334,7 +334,7 @@ export async function showPlaces(main, view, changed) {
 
   root.addEventListener('input', (e) => {
     if (!e.target.matches('.mg-filter')) return;
-    wanted = e.target.value.trim().toLowerCase();
+    wanted = fold(e.target.value.trim());
     filter();
   });
 

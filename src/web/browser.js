@@ -15,7 +15,7 @@
  *                    working.
  */
 
-import { esc } from './common.js';
+import { esc, fold } from './common.js';
 import { formatNumber, plural, tr } from './i18n.js';
 
 const CENTURIES = {
@@ -184,8 +184,8 @@ export function renderRecordTypes(types, selection) {
 const typed = { 'br-people-filter': '', 'br-places-filter': '' };
 
 const fits = (id, name) => {
-  const wanted = typed[id].trim().toLowerCase();
-  return !wanted || name.toLowerCase().includes(wanted);
+  const wanted = fold(typed[id].trim());
+  return !wanted || fold(name).includes(wanted);
 };
 
 const filterBox = (id, label) => `

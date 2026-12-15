@@ -1,7 +1,7 @@
 /** People: who in the tree each document is about. */
 
 import { formatNumber, plural, tr } from './i18n.js';
-import { esc, fetchJson } from './common.js';
+import { esc, fetchJson, fold } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer } from './state.js';
 import { isBrowserFilter, setBrowserFilter } from './browser.js';
 import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel } from './app.js';
@@ -77,9 +77,9 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'linked-filter') return;
-  const wanted = e.target.value.trim().toLowerCase();
+  const wanted = fold(e.target.value.trim());
   for (const li of document.querySelectorAll('.linked-people li')) {
-    li.hidden = !li.textContent.toLowerCase().includes(wanted);
+    li.hidden = !fold(li.textContent).includes(wanted);
   }
 });
 

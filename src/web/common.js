@@ -30,6 +30,11 @@ export function esc(s) {
   );
 }
 
+/** Text as compared by a filter box: no accents, lowercase (as the main search does). */
+export function fold(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 /** Says beside a form how the saving of one of its fields went. */
 export function noteSaving(notice, error) {
   if (!notice) return;
