@@ -67,6 +67,20 @@ function linkedByDocument(
   return out;
 }
 
+/** Who has been ruled out for each document. */
+function rejectedByDocument(db: DB): Map<number, Set<string>> {
+  const rows = db.prepare('SELECT document_id, gramps_id FROM match_rejection').all() as Array<{
+    document_id: number;
+    gramps_id: string;
+  }>;
+  const out = new Map<number, Set<string>>();
+  for (const r of rows) {
+    const ids = out.get(r.document_id) ?? new Set<string>();
+    out.set(r.document_id, ids.add(r.gramps_id));
+  }
+  return out;
+}
+
 /**
  * Matches against the tree everything that is described and not yet linked.
  *
@@ -113,6 +127,7 @@ function matchPending(
   }>;
 
   const linked = linkedByDocument(db, !withRecordLinks);
+  const rejected = rejectedByDocument(db);
   const out: MatchRow[] = [];
 
   for (const f of rows) {
@@ -147,6 +162,16 @@ function matchPending(
         candidates: f.year ? idx.for(n, f.year, f.record_type) : idx.forUndated(n, f.record_type),
       }));
     }
+    // Whoever was ruled out for this document is not proposed for it again. A
+    // name left with nobody for that reason leaves the screen: saying it is not
+    // in the tree would be wrong.
+    const no = rejected.get(f.id);
+    if (no) {
+      blocks = blocks.flatMap((b) => {
+        const candidates = b.candidates.filter((c) => !no.has(c.gramps_id));
+        return candidates.length === 0 && b.candidates.length > 0 ? [] : [{ ...b, candidates }];
+      });
+    }
     if (blocks.every((b) => b.candidates.length === 0)) continue;
 
     // Nobody has confirmed what the file name says, so however well it fits
@@ -169,7 +194,7 @@ function matchPending(
     let pending = blocks;
     const l = linked.get(f.id);
     if (l) {
-      if (l.count >= blocks.length) continue;
+      if (l.count >= names.length) continue;
       pending = blocks.filter((b) => !b.candidates.some((c) => l.ids.has(c.gramps_id)));
       if (!pending.some((b) => b.candidates.length > 0)) continue;
     }
@@ -184,7 +209,7 @@ function matchPending(
       year: f.year,
       read_year: f.read_year,
       role: suggestedRole(f.record_type),
-      couple: event !== null && pending.length === blocks.length,
+      couple: event !== null && pending.length === names.length,
       unreviewed,
       people: pending,
     });
@@ -596,8 +621,21 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
           .get() as { n: number }
       ).n;
 
+      // Only for what goes on screen: reading the whole tree's people would
+      // cost far more than the batch needs.
+      const results = upcoming.slice(0, limit).map((row) => ({
+        ...row,
+        people: row.people.map((p) => ({
+          ...p,
+          candidates: p.candidates.map((c) => ({
+            ...c,
+            portrait: ctx.gramps?.portrait?.(c.gramps_id) ?? null,
+          })),
+        })),
+      }));
+
       return {
-        results: upcoming.slice(0, limit),
+        results,
         total: filtered.length,
         certain_count: all.filter(isFullyCertain).length,
         reviewed,
@@ -632,6 +670,33 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
 
     return { saved, documents: certain_count.length };
   });
+
+  /**
+   * Rules tree people out for a document, or with `undo` takes that back.
+   * Kept in Regesta: nothing is written to Gramps.
+   */
+  app.post<{ Body: { document?: number; gramps_ids?: string[]; undo?: boolean } }>(
+    '/api/matches/reject',
+    async (request, reply) => {
+      const { document, gramps_ids: ids, undo } = request.body ?? {};
+      if (!Array.isArray(ids) || ids.length === 0 || ids.some((i) => typeof i !== 'string' || !i)) {
+        return reply.code(400).send({ error: 'Missing the person' });
+      }
+      if (!db.prepare('SELECT 1 FROM document WHERE id = ?').get(document ?? 0)) {
+        return reply.code(404).send({ error: 'No such document' });
+      }
+
+      const statement = db.prepare(
+        undo
+          ? 'DELETE FROM match_rejection WHERE document_id = ? AND gramps_id = ?'
+          : 'INSERT OR IGNORE INTO match_rejection (document_id, gramps_id) VALUES (?, ?)',
+      );
+      inTransaction(db, () => {
+        for (const id of ids) statement.run(document!, id);
+      });
+      return { ok: true };
+    },
+  );
 
   /**
    * Confirms suggested links.

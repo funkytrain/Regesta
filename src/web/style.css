@@ -1015,6 +1015,13 @@ main {
 .sug-reason {
   grid-column: 2 / -1; font-size: .74rem; color: var(--ink-faint); line-height: 1.35;
 }
+.sug-facts {
+  grid-column: 2 / -1; display: flex; flex-direction: column;
+  font-size: .76rem; line-height: 1.4;
+}
+.sug-facts b { font-weight: 500; color: var(--ink-faint); }
+.sug-facts code { font-size: .7rem; color: var(--ink-faint); }
+.sug-reject { grid-column: 2 / -1; justify-self: end; padding: .15rem .5rem; font-size: .74rem; }
 .sug-option .tag.cert-probable,
 .sug-option .tag.cert-uncertain { background: var(--warning-bg); color: var(--warning); }
 .sug-option .tag.cert-certain { background: var(--accent-bg); color: var(--accent); }

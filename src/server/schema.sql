@@ -228,6 +228,15 @@ CREATE TABLE IF NOT EXISTS place_link (
 
 CREATE INDEX IF NOT EXISTS idx_place_link_batch ON place_link(batch);
 
+-- A tree person the user has said a document is not about, so that they are
+-- not proposed for it again. Anyone else in the tree still can be.
+CREATE TABLE IF NOT EXISTS match_rejection (
+  document_id  INTEGER NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+  gramps_id    TEXT NOT NULL,
+  decided_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (document_id, gramps_id)
+);
+
 -- Joins a person to an entry stating what part they played. The `certainty`
 -- field exists because in genealogy many attributions are probable rather
 -- than certain, and without recording that, a hypothesis ends up read as a
