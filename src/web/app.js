@@ -1746,15 +1746,11 @@ function updateDateAssist(field) {
     )
     .join('');
 
-  // Already in stored form: nothing to choose, but keep showing how it reads,
-  // so a typo such as 1865-02-31 is seen as soon as the last digit is typed.
+  // Already in stored form: keep showing how it reads (so a typo such as
+  // 1865-02-31 is seen at once) and let a click confirm/dismiss like any other.
   const readings = r.candidates
-    .map((c) =>
-      r.isIso
-        ? `<div class="date-reading date-reading-fixed">
-        <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
-      </div>`
-        : `<button type="button" class="date-reading" data-date-pick="${c.iso}">
+    .map(
+      (c) => `<button type="button" class="date-reading" data-date-pick="${c.iso}">
         <span>${esc(readableCandidate(c))}</span><code>${c.iso}</code>
       </button>`,
     )
