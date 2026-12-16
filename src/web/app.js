@@ -1793,9 +1793,13 @@ document.addEventListener('click', (e) => {
   if (!pick) return;
   const field = dateAssistField;
   if (!field?.isConnected) return;
-  field.value = pick.dataset.datePick;
-  // The ordinary input handler saves it, exactly as if it had been typed.
-  field.dispatchEvent(new Event('input', { bubbles: true }));
+  // A date already in stored form only closes the panel: saving it unchanged
+  // would count as describing the record and settle its review.
+  if (field.value !== pick.dataset.datePick) {
+    field.value = pick.dataset.datePick;
+    // The ordinary input handler saves it, exactly as if it had been typed.
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   removeDateAssist();
   field.focus();
 });
