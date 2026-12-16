@@ -1,10 +1,10 @@
 /** People: who in the tree each document is about. */
 
 import { formatNumber, plural, tr } from './i18n.js';
-import { esc, fetchJson, fold } from './common.js';
+import { esc, fetchJson, fold, sendJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer } from './state.js';
 import { isBrowserFilter, setBrowserFilter } from './browser.js';
-import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel } from './app.js';
+import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel, showDate } from './app.js';
 
 /**
  * Identifies in Gramps whoever gives each document its name.
@@ -14,7 +14,8 @@ import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel
  * between two namesakes is always the date, so each candidate is shown with
  * the year of the fact that supports it.
  */
-// `after` and `busy` work as in the review.
+// `after` and `busy` work as in the review. `skipped` is what ← brings back:
+// each entry is a document as it was, and whoever was ruled out in that step.
 const matches = {
   queue: [], idx: 0, skipped: [], done: 0, total: 0, certain_count: 0, reviewed: 0, chosen: new Map(),
   after: null, busy: false,
@@ -216,10 +217,14 @@ function paintMatch() {
           <div class="rev-actions">
             <button id="sug-accept" class="rev-yes">${tr('Link')} <kbd>${tr('Enter')}</kbd></button>
             <button id="sug-skip">${tr('Not now')} <kbd>→</kbd></button>
+            ${s.people.some((p) => p.candidates.length > 0)
+              ? `<button id="sug-none">${s.people.flatMap((p) => p.candidates).length > 1 ? tr('None of them') : tr('Not this person')} <kbd>N</kbd></button>`
+              : ''}
           </div>
           <p class="rev-help">
             ${tr('What you link can be changed later, from the entry.')}
-            <br><kbd>←</kbd> ${tr('back to the last skipped /')} <kbd>→</kbd> ${tr('skip without deciding')}
+            <br><kbd>←</kbd> ${tr('back to the last skipped or ruled out /')} <kbd>→</kbd> ${tr('skip without deciding')}
+            <br>${tr('Whoever you rule out is not proposed for this document again. Anyone else in the tree still can be.')}
             ${s.people.length > 1 ? '<br>' + tr('Anyone you leave unticked stays pending: the document will come back for them.') : ''}
           </p>
         </div>
@@ -237,6 +242,16 @@ function paintMatch() {
       },
     })),
   );
+}
+
+/** When, where and whose, which is what tells namesakes apart. */
+function portraitLines({ gramps_id: id, portrait }) {
+  const lines = (portrait?.events ?? []).map(
+    (e) => `<b>${esc(tr(e.type))}</b> ${esc([e.date && showDate(e.date), e.place].filter(Boolean).join(' · ') || '—')}`,
+  );
+  if (portrait?.parents.length) lines.push(`<b>${tr('Parents')}</b> ${esc(portrait.parents.join(', '))}`);
+  if (portrait?.spouses.length) lines.push(`<b>${tr('Spouse')}</b> ${esc(portrait.spouses.join(', '))}`);
+  return `<span class="sug-facts"><code>${esc(id)}</code>${lines.map((l) => `<span>${l}</span>`).join('')}</span>`;
 }
 
 /** A spouse or the subject, with their candidates from the tree. */
@@ -267,7 +282,11 @@ function personBlock(p, idx) {
                data-person="${idx}" ${chosen.has(c.gramps_id) ? 'checked' : ''}>
         <span class="sug-name">${esc(c.name)}</span>
         <span class="tag cert-${esc(c.certainty)}">${esc(tr(c.certainty))}</span>
+        ${portraitLines(c)}
         <span class="sug-reason">${c.event_type ? tr('{0} of {1}', esc(tr(c.event_type)), c.year) + ' · ' : ''}${esc(explain(c.why))}</span>
+        ${p.candidates.length > 1
+          ? `<button type="button" class="sug-reject" data-reject="${esc(c.gramps_id)}">${tr('Not this person')}</button>`
+          : ''}
       </label>`,
     )
     .join('');
@@ -324,7 +343,12 @@ async function decideMatch(action) {
     }
   }
 
-  if (action === 'skip') matches.skipped.push(s);
+  if (action === 'skip') matches.skipped.push({ row: s });
+  await advance();
+}
+
+/** Moves on to the next document, fetching another batch if this one is done. */
+async function advance() {
   matches.chosen.clear();
   matches.idx++;
   if (matches.idx >= matches.queue.length && matches.total > 0) {
@@ -338,6 +362,39 @@ async function decideMatch(action) {
     }
   }
   renderMatch();
+}
+
+/**
+ * Rules people out for the document on screen: they are not proposed for it
+ * again. With nobody left to choose from, the document leaves the queue.
+ */
+async function rejectCandidates(ids) {
+  const s = matches.queue[matches.idx];
+  if (!s || matches.busy || ids.length === 0) return;
+
+  matches.busy = true;
+  try {
+    const r = await sendJson('POST', '/api/matches/reject', { document: s.document, gramps_ids: ids });
+    if (!r.ok) throw new Error(tr('not saved'));
+  } catch {
+    return; // offline: the candidate stays, so the decision is not lost
+  } finally {
+    matches.busy = false;
+  }
+
+  matches.skipped.push({ row: s, rejected: ids });
+  const people = s.people.flatMap((p) => {
+    const candidates = p.candidates.filter((c) => !ids.includes(c.gramps_id));
+    return candidates.length === 0 && p.candidates.length > 0 ? [] : [{ ...p, candidates }];
+  });
+  if (people.some((p) => p.candidates.length > 0)) {
+    matches.queue[matches.idx] = { ...s, people, couple: s.couple && people.length === s.people.length };
+    matches.chosen.clear();
+    renderMatch();
+    return;
+  }
+  matches.total = Math.max(0, matches.total - 1);
+  await advance();
 }
 
 /**
@@ -371,12 +428,35 @@ async function acceptCertainMatches() {
   await showMatches();
 }
 
-/** Brings back the last document skipped, as the review does. */
-function backMatch() {
+/** Brings back the last document skipped, or whoever was last ruled out. */
+async function backMatch() {
   if (matches.busy) return;
-  const s = matches.skipped.pop();
-  if (!s) return;
-  matches.queue.splice(matches.idx, 0, s);
+  const last = matches.skipped.at(-1);
+  if (!last) return;
+  const { row, rejected } = last;
+
+  if (rejected) {
+    matches.busy = true;
+    try {
+      const r = await sendJson('POST', '/api/matches/reject', {
+        document: row.document, gramps_ids: rejected, undo: true,
+      });
+      if (!r.ok) throw new Error(tr('not saved'));
+    } catch {
+      return;
+    } finally {
+      matches.busy = false;
+    }
+  }
+
+  matches.skipped.pop();
+  // Still on screen if only some of its candidates were ruled out.
+  if (matches.queue[matches.idx]?.document === row.document) {
+    matches.queue[matches.idx] = row;
+  } else {
+    matches.queue.splice(matches.idx, 0, row);
+    if (rejected) matches.total++;
+  }
   matches.chosen.clear();
   renderMatch();
 }
@@ -392,7 +472,15 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#sug-accept')) void decideMatch('link');
+  const reject = e.target.closest('[data-reject]');
+  if (reject) {
+    // Inside the label: without this the click would tick the box too.
+    e.preventDefault();
+    void rejectCandidates([reject.dataset.reject]);
+    return;
+  }
+  if (e.target.closest('#sug-none')) void rejectAll();
+  else if (e.target.closest('#sug-accept')) void decideMatch('link');
   else if (e.target.closest('#sug-skip')) void decideMatch('skip');
   else if (e.target.closest('#sug-next')) void showMatches();
   else if (e.target.closest('#sug-go-review')) void goTo('review');
@@ -402,6 +490,11 @@ document.addEventListener('click', (e) => {
     if (s) void openDocument(s.document, -1);
   }
 });
+
+const rejectAll = () =>
+  rejectCandidates([
+    ...new Set((matches.queue[matches.idx]?.people ?? []).flatMap((p) => p.candidates.map((c) => c.gramps_id))),
+  ]);
 
 // Matching shortcuts, only while that screen is in front.
 document.addEventListener('keydown', (e) => {
@@ -420,7 +513,11 @@ document.addEventListener('keydown', (e) => {
       void decideMatch('skip');
       break;
     case 'ArrowLeft':
-      backMatch();
+      void backMatch();
+      break;
+    case 'n':
+    case 'N':
+      void rejectAll();
       break;
     case 'v':
     case 'V': {

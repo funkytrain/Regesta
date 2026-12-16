@@ -1679,7 +1679,7 @@ function getDateOrder() {
 }
 
 /** A stored date in the order the user chose; text that is not ISO stays as typed. */
-function showDate(value) {
+export function showDate(value) {
   return formatDate(value, getDateOrder());
 }
 

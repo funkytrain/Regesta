@@ -471,6 +471,14 @@ Where the identification admits no doubt — a unique name and a matching date
 confirm, when what the tree dates is another kind of fact (a burial, for a
 baptism) or when it has namesakes with no dates.
 
+Each candidate comes with their identifier, the dates and places the tree has
+for their birth, baptism, marriage and death, their parents and their spouse.
+
+If you are sure it is not them, press **Not this person** (or **None of them**,
+key `N`): they are not proposed for that document again. The document comes back
+if someone else in the tree later fits. **Not now**, instead, only skips it. `←`
+takes back the last step while you stay on that screen.
+
 Its **Linked** view lists everyone already attached to a document, from the
 record or from an entry. Click a name to see their documents.
 

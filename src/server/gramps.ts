@@ -206,7 +206,20 @@ interface Links {
   events: Map<string, Set<string>>;
   /** Who appears in each event and in what role, by the handle of the event. */
   participants: Map<string, GrampsEvent['participants']>;
+  /** Names of the parents and of the spouses, by the handle of the person. */
+  parents: Map<string, string[]>;
+  spouses: Map<string, string[]>;
 }
+
+/** What tells one namesake from another. */
+export interface GrampsPortrait {
+  events: Array<{ type: string; date: string | null; place: string | null }>;
+  parents: string[];
+  spouses: string[];
+}
+
+/** The events that say who someone was, before any other. */
+const VITAL_EVENTS = new Set(['Birth', 'Baptism', 'Christening', 'Marriage', 'Death', 'Burial']);
 
 export class GrampsReader {
   private db: DatabaseSync | null = null;
@@ -510,6 +523,27 @@ export class GrampsReader {
     return events.sort((x, y) => (order(x) < order(y) ? -1 : order(x) > order(y) ? 1 : 0));
   }
 
+  /**
+   * A person in short: when and where they lived, and whose child and spouse
+   * they were. It is what is shown to choose between namesakes.
+   */
+  portrait(grampsId: string): GrampsPortrait | null {
+    const p = this.person(grampsId);
+    if (!p) return null;
+
+    const all = this.eventsOfPerson(p.handle);
+    const vital = all.filter((e) => VITAL_EVENTS.has(e.type));
+    // With little vital data, a residence or an occupation still places them.
+    const others = vital.length < 2 ? all.filter((e) => !VITAL_EVENTS.has(e.type)).slice(0, 3) : [];
+    const links = this.linksOf();
+
+    return {
+      events: [...vital, ...others].map(({ type, date, place }) => ({ type, date, place })),
+      parents: links.parents.get(p.handle) ?? [],
+      spouses: links.spouses.get(p.handle) ?? [],
+    };
+  }
+
   private linksOf(): Links {
     this.links ??= this.computeLinks();
     return this.links;
@@ -521,7 +555,9 @@ export class GrampsReader {
    * marriages above all, which no person mentions.
    */
   private computeLinks(): Links {
-    const links: Links = { events: new Map(), participants: new Map() };
+    const links: Links = {
+      events: new Map(), participants: new Map(), parents: new Map(), spouses: new Map(),
+    };
     const names = new Map<string, { gramps_id: string; name: string }>();
 
     const add = (person: string, event: string, role: string): void => {
@@ -558,8 +594,22 @@ export class GrampsReader {
       if (!this.hasTable('family')) return links;
       for (const f of this.db!.prepare('SELECT json_data FROM family').all() as Array<{ json_data: unknown }>) {
         const o = readBlob(f.json_data) as
-          | (Refs & { father_handle?: string | null; mother_handle?: string | null })
+          | (Refs & {
+              father_handle?: string | null;
+              mother_handle?: string | null;
+              child_ref_list?: Array<{ ref?: string }>;
+            })
           | null;
+        const couple = [o?.father_handle, o?.mother_handle].map((h) => (h ? names.get(h) : undefined));
+        for (const child of o?.child_ref_list ?? []) {
+          if (!child?.ref) continue;
+          const theirs = couple.flatMap((c) => (c ? [c.name] : []));
+          links.parents.set(child.ref, [...(links.parents.get(child.ref) ?? []), ...theirs]);
+        }
+        [o?.father_handle, o?.mother_handle].forEach((spouse, i) => {
+          const other = couple[1 - i];
+          if (spouse && other) links.spouses.set(spouse, [...(links.spouses.get(spouse) ?? []), other.name]);
+        });
         for (const r of o?.event_ref_list ?? []) {
           for (const spouse of [o?.father_handle, o?.mother_handle]) {
             if (r?.ref && spouse) add(spouse, r.ref, 'Spouse');

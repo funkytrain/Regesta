@@ -604,6 +604,15 @@ cabe duda —un nombre único y una fecha que coincide—, se pueden enlazar tod
 golpe. Te deja confirmar a ti los casos en que lo que fecha el árbol es otro tipo
 de hecho (una defunción, para un bautismo) o en que hay homónimos sin fechas.
 
+De cada candidato se ven su identificador, las fechas y lugares de nacimiento,
+bautismo, matrimonio y defunción que tenga el árbol, sus padres y su cónyuge.
+
+Si estás seguro de que no es esa persona, pulsa **No es esta persona** (o **No es
+ninguna**, tecla `N`): no se le vuelve a proponer para ese documento. El documento
+reaparece si más adelante hay en el árbol otra persona que pueda ser. **Ahora no**,
+en cambio, solo lo salta. Con `←` deshaces lo último mientras sigas en esa
+pantalla.
+
 ### Ver quién está ya enlazado
 
 En **Personas**, la vista **Enlazadas** lista a todas las personas unidas a algún

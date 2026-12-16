@@ -105,6 +105,34 @@ describe('GrampsReader · events de familia', () => {
     reader.close();
   });
 
+  test('the portrait of a person says their events, parents and spouse', () => {
+    const copy = join(dir, 'portrait.db');
+    construir(copy);
+    const bd = new DatabaseSync(copy);
+    bd.prepare('INSERT INTO person VALUES (?, ?, ?, ?, ?)').run('h-hijo', 'I3', 'Juan', 'Lorenzo', '{}');
+    bd.prepare('UPDATE family SET json_data = ? WHERE handle = ?').run(
+      JSON.stringify({
+        father_handle: 'h-alonso',
+        mother_handle: 'h-cathalina',
+        child_ref_list: [{ ref: 'h-hijo' }],
+        event_ref_list: [{ ref: 'h-boda' }],
+      }),
+      'h-fam',
+    );
+    bd.close();
+
+    const reader = new GrampsReader(copy);
+    assert.deepEqual(reader.portrait('I3'), {
+      events: [],
+      parents: ['Alonso Lorenzo Royo', 'Cathalina de Beltran'],
+      spouses: [],
+    });
+    const alonso = reader.portrait('I1')!;
+    assert.deepEqual(alonso.spouses, ['Cathalina de Beltran']);
+    assert.deepEqual(alonso.events.map((e) => `${e.date} ${e.type}`), ['1690 Baptism', '1717 Marriage']);
+    reader.close();
+  });
+
   test('an event listed by the person and by the family appears once', () => {
     const copy = join(dir, 'both.db');
     construir(copy);

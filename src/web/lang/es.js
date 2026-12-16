@@ -405,6 +405,12 @@ export default {
   Role: 'Papel',
   Link: 'Enlazar',
   'Not now': 'Ahora no',
+  'Not this person': 'No es esta persona',
+  'None of them': 'No es ninguna',
+  Parents: 'Padres',
+  'back to the last skipped or ruled out /': 'volver a lo último saltado o descartado /',
+  'Whoever you rule out is not proposed for this document again. Anyone else in the tree still can be.':
+    'A quien descartes no se le vuelve a proponer para este documento. Cualquier otra persona del árbol sí puede salir.',
   'What you link can be changed later, from the entry.': 'Lo que enlaces se puede cambiar después, desde la partida.',
   'Not in the tree, or recorded under another spelling': 'No está en el árbol, o figura con otra grafía',
   'Anyone you leave unticked stays pending: the document will come back for them.': 'A quien dejes sin marcar le queda pendiente: el documento volverá a salir por esa persona.',

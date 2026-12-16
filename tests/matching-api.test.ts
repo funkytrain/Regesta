@@ -431,3 +431,39 @@ describe('several people in one document', () => {
     assert.equal(row.people[1].candidates.length, 0);
   });
 });
+
+describe('ruled out', () => {
+  const reject = (document: number, gramps_ids: string[], undo = false) =>
+    app.inject({ method: 'POST', url: '/api/matches/reject', payload: { document, gramps_ids, undo } });
+  const offered = async (id: number) =>
+    (await queue('?limit=50')).data.results.find((r: any) => r.document === id);
+
+  test('is not proposed for that document again, only for that one, until undone', async () => {
+    const id = document('not-him.jpg', 'ABELARDO MARTINEZ MOLTO', 1681, 'baptism');
+    const other = document('him.jpg', 'ABELARDO MARTINEZ MOLTO', 1681, 'baptism');
+
+    assert.equal((await reject(id, ['I1'])).statusCode, 200);
+    assert.equal(await offered(id), undefined);
+    assert.ok(await offered(other));
+    await aceptarSeguras();
+    assert.equal(bd.prepare('SELECT COUNT(*) AS n FROM entry WHERE document_id = ?').get(id)!.n, 0);
+
+    await reject(id, ['I1'], true);
+    assert.ok(await offered(id));
+  });
+
+  test('one spouse ruled out leaves the other on offer', async () => {
+    const id = document('half-wrong.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
+      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    });
+    await reject(id, ['I3']);
+    const row = await offered(id);
+    assert.deepEqual(row.people.map((p: any) => p.name), ['BERNARDINA RODRIGUEZ PIÑOL']);
+    assert.equal(row.couple, false);
+  });
+
+  test('needs a document and someone', async () => {
+    assert.equal((await reject(999999, ['I1'])).statusCode, 404);
+    assert.equal((await reject(1, [])).statusCode, 400);
+  });
+});
