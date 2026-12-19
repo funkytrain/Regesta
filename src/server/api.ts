@@ -17,6 +17,7 @@ import { registerPlaceLinks } from './place-links.js';
 import { registerProvenances } from './provenances.js';
 import { registerEntries } from './entries.js';
 import { registerExport } from './export-api.js';
+import { registerProfileApi } from './profile-setting.js';
 import { imagePages, registerFiles } from './files.js';
 import { registerGramps } from './gramps-api.js';
 import { linkedPeople, PERSON_DOCUMENTS } from './people.js';
@@ -61,6 +62,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   registerGramps(app, ctx);
   registerFiles(app, ctx);
   registerExport(app, ctx);
+  registerProfileApi(app, db);
 
   /** Summary for the home screen. */
   app.get('/api/summary', async () => {

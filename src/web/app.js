@@ -33,6 +33,7 @@ import { showPeople } from './people.js';
 import { showGaps } from './gaps.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
+import { showSettings } from './settings.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -3901,7 +3902,7 @@ function moveInList(step) {
  * The address says what is on screen, so that Back, Forward, reloading and
  * bookmarks work. It lives after the '#': the server never sees it.
  */
-const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates'];
+const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates', 'settings'];
 
 /** Name in the address and field of the state, for each search filter. */
 const URL_FILTERS = [
@@ -3988,6 +3989,7 @@ export function goTo(section, options = {}) {
     places: () => showPlaces(main, state.placesView, () => void renderBrowser()),
     gaps: showGaps,
     duplicates: showDuplicates,
+    settings: () => showSettings(main),
   })[section]?.().catch((e) => {
     main.innerHTML = `<p>${tr('Could not load: {0}', esc(e.message))}</p>`;
   });

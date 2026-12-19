@@ -1684,3 +1684,21 @@ body:has(.viewer:not([hidden])) .batch-bar { display: none; }
 /* The words a pattern with wildcards was taken to mean. */
 .search-expanded { margin: -.5rem 0 1rem; font-size: .85rem; color: var(--ink-soft); }
 .search-expanded p { margin: .15rem 0; overflow-wrap: anywhere; }
+
+/* ---------- Settings ---------- */
+
+.settings { max-width: 44rem; }
+.settings h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+.settings-now { margin: .6rem 0 .8rem; }
+.profile-list { display: flex; flex-direction: column; gap: .35rem; }
+.profile-option {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .7rem; cursor: pointer;
+  padding: .55rem .75rem; background: var(--surface);
+  border: 1px solid var(--line-soft); border-radius: var(--radius);
+}
+.profile-option.chosen { border-color: var(--accent); background: var(--accent-bg); }
+.profile-name { font-weight: 500; }
+.profile-tag { font-size: .75rem; color: var(--ink-faint); }
+.profile-tag.tested { color: var(--good); }
+.profile-change { margin-top: 1rem; min-height: 1.5rem; }
+.profile-change button { font-size: .85rem; padding: .3rem .9rem; margin-right: .4rem; }

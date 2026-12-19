@@ -33,8 +33,9 @@ terminal están siempre en inglés.
 16. [Añadir documentos nuevos](#añadir-documentos-nuevos)
 17. [Cambiar la carpeta indexada](#cambiar-la-carpeta-indexada)
 18. [Copias de seguridad](#copias-de-seguridad)
-19. [Atajos de teclado](#atajos-de-teclado)
-20. [Si algo va mal](#si-algo-va-mal)
+19. [Ajustes](#ajustes)
+20. [Atajos de teclado](#atajos-de-teclado)
+21. [Si algo va mal](#si-algo-va-mal)
 
 ---
 
@@ -748,6 +749,35 @@ del botón.
 > **Por qué importa:** si dentro de diez años esta aplicación no arranca, tu
 > trabajo de catalogación sigue siendo legible. Los documentos originales no se
 > copian aquí: siguen donde siempre, en tu carpeta del NAS.
+
+---
+
+## Ajustes
+
+Lo que es del archivo y no de tu pantalla.
+
+### Idioma de los nombres de archivo
+
+El **perfil** es el vocabulario de los nombres de tus archivos: qué palabra dice
+*bautismo*, qué erratas se toleran, qué letras cuentan como la misma al comparar
+nombres. No es el idioma de la interfaz, que se elige arriba y es solo tuyo: un
+archivo de ficheros en español se lee en español lo mire quien lo mire, y en el
+idioma en que lo mire.
+
+Al elegir otro, antes de nada se muestra lo que haría: cuántas fichas propuestas se
+volverían a leer y cuántos nombres de personas y lugares se compararían de otra
+manera. No cambia nada hasta que lo confirmas. Entonces:
+
+- Las fichas propuestas que aún esperan se leen de nuevo con el vocabulario nuevo.
+- Lo que aceptaste, corregiste o descartaste no se toca, y no cambia ningún
+  documento ni ningún nombre.
+- Se recalculan las claves con que se comparan los nombres, y con ellas el cruce
+  con tu árbol de Gramps.
+
+El perfil elegido aquí gana a la variable `REGESTA_PROFILE`, y la pantalla dice cuál
+de las dos está en uso. Si usas un archivo propio mediante esa variable, sigue en
+uso hasta que elijas aquí uno de los incluidos. Los perfiles marcados como
+*ejemplo elaborado* no se han probado en un archivo real.
 
 ---
 

@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { openDb, writeSetting } from '../server/db.js';
 import { index, findDuplicates } from './indexer.js';
+import { useSavedProfile } from '../server/profile-setting.js';
 
 const { values } = parseArgs({
   options: {
@@ -28,6 +29,8 @@ if (!values.root) {
 
 const root = resolve(values.root);
 const db = openDb(resolve(values.db));
+// The same profile as the server: the one chosen in Settings, if any.
+useSavedProfile(db);
 writeSetting(db, 'document_root', root);
 
 console.log(`Indexing ${root}`);

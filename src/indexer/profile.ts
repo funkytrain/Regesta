@@ -77,6 +77,11 @@ export interface ArchiveProfile {
   /** Language of the vocabulary, as an ISO 639-1 code. Informative. */
   language?: string;
   /**
+   * True only for a profile that has been used against a real archive. The
+   * rest are worked examples, and the settings screen says so.
+   */
+  tested?: boolean;
+  /**
    * Shape of the file name, for documentation. The parser does not read this
    * literally: it looks for the record type at the start, the year as the
    * last group of four digits, and the page as a trailing short number.
@@ -171,6 +176,16 @@ export interface ArchiveProfile {
 
 /** Profile currently loaded. */
 let current: ArchiveProfile | null = null;
+
+/**
+ * Counts every change of profile. What was worked out from the vocabulary
+ * (the index of the tree, by match key) is only good for the profile it was
+ * worked out with, and remembers this number to know when it is not.
+ */
+let epoch = 0;
+export function profileEpoch(): number {
+  return epoch;
+}
 
 /**
  * Validates a profile read from disk.
@@ -277,7 +292,7 @@ export function loadProfileFrom(path: string): ArchiveProfile {
  * Directory holding the bundled profiles. It sits beside the built code, so
  * it works the same from source and from the container.
  */
-function profilesDir(): string {
+export function profilesDir(): string {
   for (const candidate of [
     join(HERE, '..', '..', 'profiles'),
     join(HERE, '..', 'profiles'),
@@ -309,6 +324,23 @@ export function profile(): ArchiveProfile {
 /** Replaces the active profile. Used by the tests and by profile detection. */
 export function setProfile(p: ArchiveProfile | null): void {
   current = p;
+  epoch++;
+}
+
+/**
+ * Runs something as if another profile were the active one, and puts the
+ * active one back. For looking at what a profile would do without choosing
+ * it: nothing worked out meanwhile outlives the call, so it does not count as
+ * a change of profile.
+ */
+export function withProfile<T>(p: ArchiveProfile, fn: () => T): T {
+  const before = current;
+  current = p;
+  try {
+    return fn();
+  } finally {
+    current = before;
+  }
 }
 
 /* ---------- Derived forms, compiled once ---------- */

@@ -52,8 +52,9 @@ services:
       TZ: Europe/Madrid
 
       # The archive profile: the vocabulary of your file names. Bundled ones
-      # are es-parish (the default), en-parish and pt-parish. See
-      # profiles/README.md for writing your own.
+      # are es-parish (the default), en-parish, ca-parish and pt-parish. What is
+      # chosen in Settings wins over this. See profiles/README.md for writing
+      # your own.
       REGESTA_PROFILE: es-parish
 
       REGESTA_PORT: "8080"

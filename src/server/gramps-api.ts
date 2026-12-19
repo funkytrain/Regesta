@@ -9,6 +9,7 @@ import { typeSql, yearSql } from './effective.js';
 import { EVENT } from './gramps.js';
 import type { GrampsReader } from './gramps.js';
 import { MatchIndex, suggestedRole } from './matching.js';
+import { profileEpoch } from '../indexer/profile.js';
 import type { Candidate } from './matching.js';
 import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson } from './people.js';
 import { roles } from '../indexer/filename-parser.js';
@@ -229,8 +230,14 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
    * and discarded when the copy is refreshed: a new tree means new names.
    */
   let indice: MatchIndex | null = null;
+  // Its keys come from the profile: another profile, another index.
+  let indiceDelPerfil = profileEpoch();
   const indiceSugerencias = (): MatchIndex | null => {
     if (!ctx.gramps?.open()) return null;
+    if (indiceDelPerfil !== profileEpoch()) {
+      indice = null;
+      indiceDelPerfil = profileEpoch();
+    }
     return (indice ??= new MatchIndex(ctx.gramps));
   };
   const olvidarIndice = (): void => {
