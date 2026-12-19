@@ -9,12 +9,14 @@
  * comes once a folder has been read. It never creates anything: no documents
  * of its own are mixed into the archive.
  *
- * Started from the Tour button, and from the notice of the demo archive.
+ * Started from Settings, from the reminder on Home before the first reading,
+ * and from the notice of the demo archive.
  */
 
 import { tr } from './i18n.js';
 import { fetchJson } from './common.js';
 import { closeViewer, goTo, openDocument } from './app.js';
+import { state } from './state.js';
 
 /**
  * Each step points at something (`target`, a selector) on a screen (`screen`)
@@ -123,12 +125,12 @@ const STEPS = () => [
 
 const END_WITH_DOCUMENTS = () => ({
   title: tr('That is all'),
-  text: tr('You can repeat the tour whenever you like from the <strong>Tour</strong> button.'),
+  text: tr('You can repeat the tour whenever you like from <strong>Settings</strong>.'),
 });
 const END_WITHOUT_DOCUMENTS = () => ({
   title: tr('There is more to see'),
   text: tr(`Once a folder has been read, the tour goes on with the scheme, the review, the
-  viewer and the citations. Start it again then from the <strong>Tour</strong> button.`),
+  viewer and the citations. Start it again then from <strong>Settings</strong>.`),
 });
 
 let tour = null;
@@ -148,6 +150,38 @@ async function appear(selector, ms = 4000) {
 }
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A screen is painted when what said it was loading is gone. */
+async function painted(ms = 4000) {
+  const started = Date.now();
+  await pause(30);
+  while (document.querySelector('#main .loading') && Date.now() - started < ms) await pause(40);
+}
+
+/**
+ * Closes the viewer, and waits for the history to have gone back: closing it
+ * steps back in the history, which takes effect a moment later, and going to
+ * another screen before then would be undone by it.
+ */
+async function leaveViewer() {
+  const back = history.state?.viewer
+    ? new Promise((r) => window.addEventListener('popstate', r, { once: true }))
+    : null;
+  closeViewer();
+  if (back) await Promise.race([back, pause(600)]);
+}
+
+/** Waits for something to stop moving (a list drawing itself, a panel opening). */
+async function still(el) {
+  let before = '';
+  for (let i = 0; i < 25; i++) {
+    const r = el.getBoundingClientRect();
+    const now = [r.x, r.y, r.width, r.height].map(Math.round).join();
+    if (now === before) return;
+    before = now;
+    await pause(20);
+  }
+}
 
 export async function startTour() {
   if (tour) return;
@@ -169,12 +203,19 @@ export async function startTour() {
       <div class="tour-buttons">
         <button type="button" data-tour="back">${tr('Back')}</button>
         <button type="button" data-tour="next" class="primary"></button>
-        <button type="button" data-tour="close" class="link">${tr('Leave the tour')}</button>
+        <button type="button" data-tour="close" class="tour-link">${tr('Leave the tour')}</button>
       </div>
     </div>`;
+  // Nothing is shown until the first step is ready to be shown whole.
+  layer.querySelector('.tour-card').style.visibility = 'hidden';
   document.body.append(layer);
 
-  tour = { layer, steps, index: -1, openedViewer: false, token: 0, hasDocuments };
+  // Fetched now, so that reaching the viewer does not wait for it.
+  const firstDocument = hasDocuments
+    ? fetchJson('/api/search?page=1').then((f) => f?.results?.[0]?.id ?? null).catch(() => null)
+    : Promise.resolve(null);
+
+  tour = { layer, steps, index: -1, openedViewer: false, token: 0, hasDocuments, firstDocument, screen: state.section };
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', place);
   await show(0);
@@ -184,24 +225,19 @@ async function show(index) {
   const t = tour;
   if (!t) return;
   const token = ++t.token;
-  t.index = Math.max(0, Math.min(index, t.steps.length - 1));
-  const step = t.steps[t.index];
-  const last = t.index === t.steps.length - 1;
-
+  const at = Math.max(0, Math.min(index, t.steps.length - 1));
+  const step = t.steps[at];
   const card = t.layer.querySelector('.tour-card');
-  card.querySelector('.tour-count').textContent = tr('{0} of {1}', t.index + 1, t.steps.length);
-  card.querySelector('h2').textContent = step.title;
-  card.querySelector('.tour-text').innerHTML = step.text.replace(/\s+/g, ' ');
-  card.querySelector('[data-tour="back"]').hidden = t.index === 0;
-  const next = card.querySelector('[data-tour="next"]');
-  next.textContent = last ? tr('Finish') : tr('Next');
+
+  // The step on screen stays as it is while the next one is got ready, and
+  // can not be pressed again meanwhile. Text and spotlight change together,
+  // once there is something to point at: changing the text first and moving
+  // later is what made it jump.
   card.classList.add('busy');
 
-  // Get to the screen the step is about.
   if (step.viewer) {
     if (!t.openedViewer) {
-      const found = await fetchJson('/api/search?page=1').catch(() => null);
-      const first = found?.results?.[0]?.id;
+      const first = await t.firstDocument;
       if (token !== t.token) return;
       if (first) {
         await openDocument(first, -1).catch(() => {});
@@ -213,27 +249,39 @@ async function show(index) {
     }
   } else {
     if (t.openedViewer) {
-      closeViewer();
       t.openedViewer = false;
+      await leaveViewer();
     }
-    if (step.screen) {
+    if (step.screen && step.screen !== t.screen) {
       goTo(step.screen);
-      await pause(450);
+      await painted();
     }
   }
   if (token !== t.token) return;
+  if (!step.viewer && step.screen) t.screen = step.screen;
 
-  t.target = step.target ? await appear(step.target, step.optional ? 1200 : 4000) : null;
+  const target = step.target ? await appear(step.target, step.optional ? 1200 : 4000) : null;
   if (token !== t.token) return;
 
   // What is not there to point at is skipped, if the step says it may be.
-  if (!t.target && step.optional) {
-    return show(t.index + (t.direction === -1 ? -1 : 1));
+  if (!target && step.optional) {
+    return show(at + (t.direction === -1 ? -1 : 1));
   }
+  if (target) await still(target);
+  if (token !== t.token) return;
 
+  t.index = at;
+  t.target = target;
+  const last = at === t.steps.length - 1;
+  card.querySelector('.tour-count').textContent = tr('{0} of {1}', at + 1, t.steps.length);
+  card.querySelector('h2').textContent = step.title;
+  card.querySelector('.tour-text').innerHTML = step.text.replace(/\s+/g, ' ');
+  card.querySelector('[data-tour="back"]').hidden = at === 0;
+  const next = card.querySelector('[data-tour="next"]');
+  next.textContent = last ? tr('Finish') : tr('Next');
   card.classList.remove('busy');
   place();
-  next.focus();
+  next.focus({ preventScroll: true });
 }
 
 /** Puts the spotlight on the target and the card where it covers least. */
@@ -250,8 +298,7 @@ function place() {
 
   if (!t.target || !t.target.isConnected) {
     spot.hidden = true;
-    card.style.left = `${Math.max(margin, (vw - cw) / 2)}px`;
-    card.style.top = `${Math.max(margin, (vh - ch) / 3)}px`;
+    moveCard(card, Math.max(margin, (vw - cw) / 2), Math.max(margin, (vh - ch) / 3));
     return;
   }
 
@@ -282,18 +329,31 @@ function place() {
   else if (fitsLeft) [x, y] = [left - margin - cw, clampY(top)];
   else if (fitsRight) [x, y] = [right + margin, clampY(top)];
   else [x, y] = [clampX((vw - cw) / 2), clampY(vh - ch - margin)];
-  card.style.left = `${x}px`;
-  card.style.top = `${y}px`;
+  moveCard(card, x, y);
 }
 
-function end(finished) {
+/** The first time the card is put where it goes, not slid there from the corner. */
+function moveCard(card, x, y) {
+  const first = !tour.placed;
+  tour.placed = true;
+  card.style.visibility = '';
+  if (first) card.style.transition = 'none';
+  card.style.left = `${x}px`;
+  card.style.top = `${y}px`;
+  if (first) {
+    void card.offsetWidth;
+    card.style.transition = '';
+  }
+}
+
+async function end(finished) {
   const t = tour;
   if (!t) return;
   tour = null;
   document.removeEventListener('keydown', onKey, true);
   window.removeEventListener('resize', place);
   t.layer.remove();
-  if (t.openedViewer) closeViewer();
+  if (t.openedViewer) await leaveViewer();
   // Finished, the tour leaves you at the start; left halfway, where you were.
   if (finished) goTo('home');
 }
@@ -316,7 +376,7 @@ function onKey(e) {
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#tour-start, #demo-tour')) {
+  if (e.target.closest('[data-tour-start]')) {
     e.preventDefault();
     void startTour();
     return;

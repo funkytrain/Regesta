@@ -358,7 +358,7 @@ describe('the interface', () => {
       await go('#/home');
       await page.waitForSelector('.demo-notice');
       assert.match(await page.textContent('.demo-notice') ?? '', /demo archive/);
-      await page.click('#demo-tour');
+      await page.click('.demo-notice [data-tour-start]');
       await page.waitForSelector('.tour-layer');
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.tour-layer').count(), 0);

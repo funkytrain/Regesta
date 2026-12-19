@@ -55,7 +55,7 @@ plano, que se leen sin Regesta.
 
 ## Pantalla de inicio
 
-**El recorrido.** El botón **Recorrido**, en la barra de arriba, recorre las partes principales
+**El recorrido.** **Hacer el recorrido**, en Ajustes (y, antes de la primera lectura, en el aviso de Inicio), recorre las partes principales
 señalando cada una en la pantalla real: la búsqueda, las pantallas, tu carpeta, el cuadro, la
 revisión, el visor, las citas, las personas y Ajustes. Con documentos indexados pasa por tu
 propio archivo; sin nada indexado enseña solo lo que no los necesita y avisa de que el resto

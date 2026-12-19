@@ -86,6 +86,12 @@ export async function showSettings(main) {
 
           <div id="profile-change" class="profile-change" role="status" aria-live="polite">${message}</div>
         </section>
+
+        <section>
+          <h2>${tr('Help')}</h2>
+          <p class="search-summary">${tr('A guided tour of the main parts of the archive, pointing at each one on the screen. You can take it again whenever you like.')}</p>
+          <p><button type="button" data-tour-start>${tr('Take the tour')}</button></p>
+        </section>
       </div>`;
   };
 

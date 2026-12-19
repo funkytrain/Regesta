@@ -48,7 +48,7 @@ text, readable without this application.
 
 ## Home screen
 
-**The tour.** The **Tour** button, in the top bar, walks through the main parts pointing at
+**The tour.** **Take the tour**, in Settings (and, before the first reading, in the reminder on Home), walks through the main parts pointing at
 each one on the real screen: search, the screens, your folder, the scheme, the review, the
 viewer, citations, people and Settings. With documents indexed it goes through your own
 archive; with nothing indexed it shows only what needs no documents and says that the rest

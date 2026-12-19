@@ -398,7 +398,7 @@ async function renderFolder() {
       hint = `<p class="gramps-pista">${tr(
         'Before indexing, check the language of your file names in <a href="#/settings" data-go="settings">Settings</a>. Now: <strong>{0}</strong>.',
         esc(profileName(p.active)),
-      )}</p>`;
+      )} ${tr('New here? <button type="button" class="tour-link" data-tour-start>Take the tour</button>.')}</p>`;
     }
   }
 
@@ -4009,6 +4009,9 @@ export function goTo(section, options = {}) {
     duplicates: showDuplicates,
     settings: () => showSettings(main),
   })[section]?.().catch((e) => {
+    // A screen left before it finished loading must not paint its error over
+    // the one that took its place.
+    if (state.section !== section) return;
     main.innerHTML = `<p>${tr('Could not load: {0}', esc(e.message))}</p>`;
   });
 }

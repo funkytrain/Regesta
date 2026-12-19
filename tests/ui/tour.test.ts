@@ -8,6 +8,13 @@ import { startApp, type App } from './app.ts';
  * indexed, only what needs no documents when nothing is.
  */
 
+/** Starts the tour where it lives: in Settings. */
+async function startFromSettings(page: Page, url: string): Promise<void> {
+  await page.goto(url + '#/settings');
+  await page.click('[data-tour-start]');
+  await page.waitForSelector('.tour-card');
+}
+
 /** Goes through the tour pressing Next, and says what each step was and whether it lit something. */
 async function walk(page: Page): Promise<Array<{ title: string; lit: boolean }>> {
   const steps: Array<{ title: string; lit: boolean }> = [];
@@ -36,9 +43,10 @@ describe('the tour of an archive that has been read', () => {
     await page.waitForSelector('.figures');
     // Nothing to warn about the language of the names once there is something indexed.
     assert.equal(await page.locator('#folder-panel [data-go="settings"]').count(), 0);
+    // The bar at the top has no button for it.
+    assert.equal(await page.locator('.sections [data-tour-start], header [data-tour-start]').count(), 0);
 
-    await page.click('#tour-start');
-    await page.waitForSelector('.tour-card');
+    await startFromSettings(page, app.url);
     assert.match((await page.textContent('.tour-count')) ?? '', /^1 of \d+$/);
 
     const steps = await walk(page);
@@ -54,11 +62,17 @@ describe('the tour of an archive that has been read', () => {
     assert.match(page.url(), /#\/home/);
   });
 
+  test('it comes back to Home when it finishes, wherever it started', async () => {
+    const { page } = app;
+    await startFromSettings(page, app.url);
+    await walk(page);
+    await page.waitForSelector('.figures');
+    assert.match(page.url(), /#\/home/);
+  });
+
   test('Escape leaves it, and closes what it opened', async () => {
     const { page } = app;
-    await page.goto(app.url + '#/home');
-    await page.click('#tour-start');
-    await page.waitForSelector('.tour-card');
+    await startFromSettings(page, app.url);
     // Forward to the viewer.
     for (let i = 0; i < 20 && (await page.textContent('.tour-card h2')) !== 'The viewer'; i++) {
       await page.waitForFunction(() => !document.querySelector('.tour-card.busy'));
@@ -74,9 +88,7 @@ describe('the tour of an archive that has been read', () => {
 
   test('the arrow keys move through it without moving the documents behind', async () => {
     const { page } = app;
-    await page.goto(app.url + '#/home');
-    await page.click('#tour-start');
-    await page.waitForSelector('.tour-card');
+    await startFromSettings(page, app.url);
     await page.waitForFunction(() => !document.querySelector('.tour-card.busy'));
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => /^2 of/.test(document.querySelector('.tour-count')?.textContent ?? ''));
@@ -103,8 +115,9 @@ describe('the tour of an installation with nothing read yet', () => {
 
   test('shows only what needs no documents, and says there is more', async () => {
     const { page } = app;
+    // On Home, before the first reading, there is a way in for whoever is new.
     await page.goto(app.url + '#/home');
-    await page.click('#tour-start');
+    await page.click('#folder-panel [data-tour-start]');
     await page.waitForSelector('.tour-card');
     const steps = await walk(page);
     const titles = steps.map((s) => s.title);
