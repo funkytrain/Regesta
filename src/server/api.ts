@@ -132,6 +132,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       range,
       duplicates: duplicates.n,
       ultimaPasada: ultima,
+      // The archive made up for trying the program out (npm run demo).
+      demo: readSetting(db, 'demo') === '1',
     };
   });
 

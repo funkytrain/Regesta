@@ -1688,3 +1688,19 @@ body:has(.viewer:not([hidden])) .batch-bar { display: none; }
 .profile-tag.tested { color: var(--good); }
 .profile-change { margin-top: 1rem; min-height: 1.5rem; }
 .profile-change button { font-size: .85rem; padding: .3rem .9rem; margin-right: .4rem; }
+
+/* ---------- First use and demo ---------- */
+
+.welcome {
+  margin: 0 0 1.4rem; padding: 1rem 1.2rem; background: var(--accent-bg);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.welcome h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.welcome p { margin: .4rem 0; }
+.welcome-step { font-size: .75rem; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
+.welcome select { font: inherit; padding: .35rem .5rem; max-width: 100%; }
+.welcome ul, .welcome ol { margin: .5rem 0 .5rem 1.2rem; padding: 0; }
+.welcome li { margin: .35rem 0; }
+.welcome li button { font-size: .78rem; margin-left: .5rem; padding: .15rem .6rem; }
+.welcome .link { background: none; border: none; color: var(--ink-soft); text-decoration: underline; cursor: pointer; font-size: .85rem; }
+.welcome.demo { background: var(--warning-bg); }
