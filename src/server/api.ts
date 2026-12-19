@@ -435,7 +435,11 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
     const description = db
       .prepare(
-        `SELECT d.*, pr.name AS provenance_name
+        `SELECT d.*, pr.name AS provenance_name,
+                pr.source_archive AS provenance_archive,
+                pr.original_reference AS provenance_reference,
+                pr.consulted_on AS provenance_consulted_on,
+                pr.url AS provenance_url
          FROM description d
          LEFT JOIN provenance pr ON pr.id = d.provenance_id
          WHERE d.document_id = ?`,
