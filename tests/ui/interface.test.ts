@@ -332,5 +332,21 @@ describe('the interface', () => {
     } finally {
       await page.request.put(app.url + '/api/profile', { data: { id: 'es-parish' } });
     }
+  test('the record can be cited, in either format', async () => {
+    await openDocument('ANA GIL');
+    assert.equal(await page.isHidden('#record-cite-panel'), true);
+
+    await page.click('#record-cite');
+    await page.waitForSelector('#cite-text');
+    const gramps = await page.inputValue('#cite-text');
+    assert.match(gramps, /Accessed \d+ \w+ \d{4}\./);
+    assert.match(gramps, /Ana Gil/);
+
+    await page.selectOption('#cite-style', 'text');
+    assert.match(await page.inputValue('#cite-text'), /^«.*Ana Gil.*»|: «.*Ana Gil/);
+    assert.equal(await page.locator('[data-copy="source"]').count(), 0);
+
+    await page.click('#record-cite');
+    assert.equal(await page.isHidden('#record-cite-panel'), true);
   });
 });

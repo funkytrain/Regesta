@@ -385,6 +385,27 @@ demás se rellenan en [Lugares y procedencias](#lugares-y-procedencias).
 Es el dato que se pierde si no se anota en el momento: dentro de cinco años no
 recordarás si aquel PDF vino de FamilySearch o del Archivo Diocesano.
 
+### Citar un documento
+
+**Citar**, junto a **Editar** en la ficha, da la referencia del documento lista para
+pegar en un informe o en Gramps. Se construye con la ficha tal como está en ese
+momento: archivo y ruta de clasificación, signatura, folio, título y fecha, la
+dirección de la procedencia si la tiene, y la fecha de consulta (la de la
+procedencia; la de hoy, si no tiene).
+
+Dos formatos, que se recuerdan de una vez a otra:
+
+- **Gramps** da la fuente y el *volumen/página* por separado, con botones para
+  copiar cada uno, porque Gramps los pide en campos distintos, y la fecha en la
+  forma que Gramps lee. Un periodo de años no va en el campo de fecha y se deja
+  en la nota.
+- **Texto libre** es una nota a pie de página: dónde está, qué es y cuándo,
+  terminando con la consulta.
+
+La cita sale en el idioma de la interfaz. No se inventa nada: lo que la ficha no
+tiene se omite, y debajo del texto se dice qué falta para que no tomes una cita
+incompleta por completa.
+
 ---
 
 ## Etiquetas

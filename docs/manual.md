@@ -294,6 +294,27 @@ usually comes from a single visit: click the folder, **Select this page** after
 ticking one, and **Edit selected**. The archive, the date and the rest are filled
 in under [Places and provenances](#places-and-provenances).
 
+### Citing a document
+
+**Cite**, next to **Edit** in the record, gives the reference of the document
+ready to paste into a report or into Gramps. It is built from the record as it is
+at that moment: archive and classification path, reference code, folio, title and
+date, the address of the provenance if it has one, and the date of the
+consultation (the one in the provenance; today, if it has none).
+
+Two formats, remembered from one time to the next:
+
+- **Gramps** gives the source and the *volume/page* apart, with separate buttons
+  to copy each, because Gramps asks for them in separate fields, and the date in
+  the form Gramps reads. A span of years is left out of the date field and kept in
+  the note.
+- **Free text** is a footnote: where it is, what it is and when, ending with the
+  consultation.
+
+The citation is in the language of the interface. Nothing is invented: what the
+record does not have is left out, and below the text it says what is missing so
+you do not take a partial citation for a complete one.
+
 ---
 
 ## Tags

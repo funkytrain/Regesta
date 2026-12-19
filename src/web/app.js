@@ -26,6 +26,7 @@ import {
   WARNINGS,
   writePreference,
 } from './state.js';
+import './cite.js';
 import { showClassification, unitOptions } from './scheme.js';
 import { nextReview, renderReview, review, showReview } from './review.js';
 import { showPeople } from './people.js';
@@ -1290,8 +1291,11 @@ export async function openDocument(id, idx, options = {}) {
   visorFicha.innerHTML = `
     <div class="record-head">
       <button type="button" id="record-edit">${tr('Edit')}</button>
+      <button type="button" id="record-cite" aria-expanded="false"
+              title="${tr('Reference of this document, to paste into a report or Gramps')}">${tr('Cite')}</button>
       <p class="form-status" id="form-status" role="status"></p>
     </div>
+    <div id="record-cite-panel" class="cite-panel" hidden></div>
     <div id="record-read">${readPanel(d)}</div>
     <div id="record-write" hidden>${descriptionForm(d)}</div>
     <div class="field" id="field-gramps" data-gramps-doc="${d.id}"></div>
