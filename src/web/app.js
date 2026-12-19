@@ -34,6 +34,9 @@ import { showGaps } from './gaps.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
 import { showSettings } from './settings.js';
+import { renderDemoNotice } from './demo.js';
+import { renderGettingStarted } from './start.js';
+import './tour.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -117,9 +120,9 @@ async function showHome() {
 
   main.innerHTML = `
     <h1>${tr('Your archive')}</h1>
-    <div id="folder-panel"></div>
+    <div id="demo-notice"></div>
+    <div id="getting-started"></div>
     <div id="watching"></div>
-    <div id="gramps-state"></div>
     <div class="figures">
       <div class="figure">
         <div class="n">${formatNumber(r.documents)}</div>
@@ -145,20 +148,17 @@ async function showHome() {
     <h2>${tr('By format')}</h2>
     <div class="figures">${formatos}</div>
 
-    <div id="export-panel"></div>
-
     <h2>${tr('Featured documents')}</h2>
     <div class="grid" id="latest"></div>
   `;
 
+  renderDemoNotice(r);
+  void renderGettingStarted(r);
   void renderWatching();
 
   // Well-read records are shown, not the earliest by year: the lowest years
   // in the archive are precisely the mistaken ones, and opening with them
   // would give a false impression of what is inside.
-  void renderGrampsStatus();
-  void renderFolder();
-  void renderExport();
 
   const latest = await fetchJson('/api/search?perPage=24&sort=best');
   state.results = latest.results;
@@ -373,7 +373,7 @@ export function clearFilters() {
  * The container only sees what has been mounted into it, so the available
  * folders are offered instead of asking the user to guess a path.
  */
-async function renderFolder() {
+export async function renderFolder() {
   const slot = document.getElementById('folder-panel');
   if (!slot) return;
 
@@ -468,6 +468,7 @@ document.addEventListener('submit', async (e) => {
         if (v.sweeping) return;
         clearInterval(esperar);
         if (state.section === 'home') void goTo('home');
+        else if (state.section === 'settings') void renderFolder();
       } catch {
         clearInterval(esperar);
       }
@@ -484,7 +485,7 @@ document.addEventListener('submit', async (e) => {
  * the description made by hand must still be readable. The documents are
  * still on disk; what is irreplaceable is the cataloguing work.
  */
-async function renderExport() {
+export async function renderExport() {
   const slot = document.getElementById('export-panel');
   if (!slot) return;
 
@@ -499,15 +500,6 @@ async function renderExport() {
   const when = r.last
     ? tr('Last export: {0}', new Date(r.last).toLocaleString(locale))
     : tr('You have not exported anything yet');
-
-  const b = r.backup;
-  const backups = b
-    ? `<p class="gramps-pista">
-        ${tr('Automatic backups, the last {0} days, in {1}', formatNumber(b.keep), esc(b.dir))} ·
-        ${b.last ? tr('latest: {0}', new Date(b.last).toLocaleString(locale)) : tr('none yet')}
-      </p>
-      ${b.error ? `<p class="gramps-error">${tr('The last automatic backup failed: {0}', esc(b.error))}</p>` : ''}`
-    : `<p class="gramps-pista">${tr('Automatic backups are turned off.')}</p>`;
 
   slot.innerHTML = `
     <div class="gramps-panel">
@@ -538,7 +530,6 @@ async function renderExport() {
           .join(' · ')}
       </p>
       <p class="gramps-error" id="export-state"></p>
-      ${backups}
     </div>`;
 }
 
@@ -572,7 +563,7 @@ document.addEventListener('click', async (e) => {
 });
 
 /** State of the Gramps tree on the home screen. */
-async function renderGrampsStatus() {
+export async function renderGrampsStatus() {
   const slot = document.getElementById('gramps-state');
   if (!slot) return;
 
@@ -1678,7 +1669,7 @@ document.addEventListener('change', (e) => {
  * decides which reading of an ambiguous date comes first and how stored dates
  * are shown. Nothing typed is blocked: the field only offers readings.
  */
-function getDateOrder() {
+export function getDateOrder() {
   const saved = readTextPreference('regesta.dateOrder', '');
   return saved in DATE_ORDERS ? saved : guessOrder(navigator.language);
 }
@@ -2809,7 +2800,7 @@ function viewerBack() {
 
 document.getElementById('viewer-back').addEventListener('click', viewerBack);
 
-function closeViewer(options = {}) {
+export function closeViewer(options = {}) {
   if (!options.fromUrl) {
     if (history.state?.viewer) history.back();
     else history.replaceState(null, '', urlFor());
@@ -3991,6 +3982,9 @@ export function goTo(section, options = {}) {
     duplicates: showDuplicates,
     settings: () => showSettings(main),
   })[section]?.().catch((e) => {
+    // A screen left before it finished loading must not paint its error over
+    // the one that took its place.
+    if (state.section !== section) return;
     main.innerHTML = `<p>${tr('Could not load: {0}', esc(e.message))}</p>`;
   });
 }

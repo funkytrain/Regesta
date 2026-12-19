@@ -50,7 +50,8 @@ RUN npm pkg set \
     scripts.index="node dist/indexer/cli.js" \
     scripts.index-text="node dist/indexer/index-text.js" \
     scripts.detect-profile="node dist/indexer/detect-profile-cli.js" \
-    scripts.stats="node dist/indexer/stats.js"
+    scripts.stats="node dist/indexer/stats.js" \
+    scripts.demo="node dist/demo/cli.js"
 # The archive profiles: the vocabulary of your naming convention. Mount your
 # own over this directory if you keep it outside the image.
 COPY profiles ./profiles

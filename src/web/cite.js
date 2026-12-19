@@ -10,17 +10,38 @@ import { tr, language } from './i18n.js';
 import { buildCitation } from './citation.js';
 import { state } from './state.js';
 
-const KEY = 'regesta.citationStyle';
-const STYLES = ['gramps', 'text'];
+const STYLE = 'regesta.citationStyle';
+const DATE_RULE = 'regesta.citationDate';
+export const CITATION_STYLES = ['gramps', 'text'];
+export const CITATION_DATE_RULES = ['provenance', 'today'];
 
-function chosenStyle() {
+function read(key, allowed, fallback) {
   try {
-    const s = localStorage.getItem(KEY);
-    return STYLES.includes(s) ? s : 'gramps';
+    const v = localStorage.getItem(key);
+    return allowed.includes(v) ? v : fallback;
   } catch {
-    return 'gramps';
+    return fallback;
   }
 }
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* it only lasts this session */
+  }
+}
+
+/** The format the panel opens in. Kept in this browser, like the language of the screen. */
+export const chosenStyle = () => read(STYLE, CITATION_STYLES, 'gramps');
+export const setCitationStyle = (v) => write(STYLE, v);
+
+/**
+ * Which date a citation says it was consulted on: the one in the provenance
+ * (the day at the archive), or today's.
+ */
+export const citationDateRule = () => read(DATE_RULE, CITATION_DATE_RULES, 'provenance');
+export const setCitationDateRule = (v) => write(DATE_RULE, v);
 
 /** What could not be filled in, said so the user knows the citation is partial. */
 function missingNames() {
@@ -78,8 +99,8 @@ function panelHtml(c, style) {
       <button type="button" data-copy="all">${tr('Copy')}</button>
       ${
         style === 'gramps'
-          ? `<button type="button" data-copy="source">${tr('Copy source')}</button>
-             <button type="button" data-copy="page">${tr('Copy volume/page')}</button>`
+          ? `<button type="button" data-copy="source"${c.source ? '' : ' disabled'}>${tr('Copy source')}</button>
+             <button type="button" data-copy="page"${c.page ? '' : ' disabled'}>${tr('Copy volume/page')}</button>`
           : ''
       }
       <span class="form-status" id="cite-status" role="status"></span>
@@ -97,7 +118,7 @@ async function openPanel(panel, button) {
   // Another document may have been opened while this one was being fetched.
   if (id !== state.documentoAbierto || !panel.isConnected) return;
   panel.dataset.document = String(id);
-  panel._citation = buildCitation(d, language);
+  panel._citation = buildCitation(d, language, new Date(), { consulted: citationDateRule() });
   panel.innerHTML = panelHtml(panel._citation, chosenStyle());
   panel.hidden = false;
   button.setAttribute('aria-expanded', 'true');
@@ -141,10 +162,6 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id !== 'cite-style') return;
   const panel = document.getElementById('record-cite-panel');
-  try {
-    localStorage.setItem(KEY, e.target.value);
-  } catch {
-    /* it only lasts this session */
-  }
+  setCitationStyle(e.target.value);
   if (panel?._citation) panel.innerHTML = panelHtml(panel._citation, chosenStyle());
 });

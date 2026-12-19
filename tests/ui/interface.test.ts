@@ -334,6 +334,44 @@ describe('the interface', () => {
     }
   });
 
+  test('Settings holds the folder, the backups, the export and the choices of this browser', async () => {
+    await go('#/settings');
+    await page.waitForSelector('#backup-now');
+    // What used to be on Home.
+    assert.equal(await page.locator('#folder-panel .gramps-panel').count(), 1);
+    assert.equal(await page.locator('#export-panel').count(), 1);
+    await go('#/home');
+    await page.waitForSelector('.figures');
+    assert.equal(await page.locator('#folder-panel').count(), 0);
+    assert.equal(await page.locator('#export-panel').count(), 0);
+
+    await go('#/settings');
+    await page.waitForSelector('#backup-now');
+    // A copy now, and the setting of how many are kept.
+    await page.click('#backup-now');
+    await page.waitForFunction(() => document.getElementById('backup-panel')?.textContent?.includes('Copy made.'));
+    assert.match(await page.textContent('#backup-panel') ?? '', /The latest copy:/);
+    await page.selectOption('#backup-keep', '3');
+    await page.waitForFunction(() => document.getElementById('backup-panel')?.textContent?.includes('Saved.'));
+    assert.equal(await page.inputValue('#backup-keep'), '3');
+
+    // The choices of this browser.
+    await page.selectOption('#pref-date-order', 'MDY');
+    assert.match(await page.textContent('#pref-date-example') ?? '', /10\/11\/1876/);
+    await page.selectOption('#pref-citation-style', 'text');
+    await page.selectOption('#pref-citation-date', 'today');
+    await page.reload();
+    await page.waitForSelector('#pref-date-order');
+    assert.equal(await page.inputValue('#pref-date-order'), 'MDY');
+    assert.equal(await page.inputValue('#pref-citation-style'), 'text');
+    assert.equal(await page.inputValue('#pref-citation-date'), 'today');
+    await page.evaluate(() => {
+      localStorage.removeItem('regesta.dateOrder');
+      localStorage.removeItem('regesta.citationStyle');
+      localStorage.removeItem('regesta.citationDate');
+    });
+  });
+
   test('the record can be cited, in either format', async () => {
     await openDocument('ANA GIL');
     assert.equal(await page.isHidden('#record-cite-panel'), true);
@@ -350,5 +388,20 @@ describe('the interface', () => {
 
     await page.click('#record-cite');
     assert.equal(await page.isHidden('#record-cite-panel'), true);
+  });
+
+  test('in a demo archive Home says that everything is made up', async () => {
+    app.db.prepare("INSERT INTO setting (key, value) VALUES ('demo', '1')").run();
+    try {
+      await go('#/home');
+      await page.waitForSelector('.demo-notice');
+      assert.match(await page.textContent('.demo-notice') ?? '', /demo archive/);
+      await page.click('.demo-notice [data-tour-start]');
+      await page.waitForSelector('.tour-layer');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.tour-layer').count(), 0);
+    } finally {
+      app.db.prepare("DELETE FROM setting WHERE key = 'demo'").run();
+    }
   });
 });

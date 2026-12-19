@@ -48,6 +48,17 @@ text, readable without this application.
 
 ## Home screen
 
+**The tour.** **Take the tour**, in Settings (and, before the first reading, in the reminder on Home), walks through the main parts pointing at
+each one on the real screen: search, the screens, your folder, the scheme, the review, the
+viewer, citations, people and Settings. With documents indexed it goes through your own
+archive; with nothing indexed it shows only what needs no documents and says that the rest
+comes once a folder has been read. Arrow keys move through it, and Esc leaves it. Before
+the first reading, Home reminds you to check the language of your file names in Settings.
+
+**Trying it first.** `npm run demo` starts an archive of invented documents, with its own
+database and marked as such on Home, so that you can look around before using Regesta
+on your own documents.
+
 What the archive holds: how many documents, the range of years covered, how
 many records are waiting to be reviewed, how many duplicate groups there are.
 The counters are buttons — clicking one takes you there.
@@ -545,8 +556,10 @@ What is irreplaceable is your cataloguing work — the documents themselves are
 still where they always were.
 
 Every day Regesta saves a complete copy of its database in `backups/`, inside
-the data folder (`data/` by default), and keeps the last seven. The home screen
-says when the latest one was made. `REGESTA_BACKUPS` changes how many are kept.
+the data folder (`data/` by default), and keeps the last seven. In **Settings** you see when
+the latest one was made, choose how many are kept (`0` turns the automatic ones off), make one right
+now and list them. What you choose there wins over `REGESTA_BACKUPS`, which only sets the number
+before anyone has chosen.
 
 Those copies are on the same disk as the original, so **copy the data folder
 somewhere else too**. If you want a single file, take the latest one in
@@ -563,7 +576,7 @@ work is in other files beside it.
 
 ### A readable copy
 
-**Export now** on the home screen dumps everything to CSV and plain text
+**Export now**, in Settings next to the backups, dumps everything to CSV and plain text
 beside the database: one row per document, the entries, who appears in each,
 the places, the tags, the classification scheme, and a `.txt` per described
 document for the long transcriptions.
@@ -576,7 +589,13 @@ starts, the work survives.
 
 ## Settings
 
-What belongs to the archive and not to your screen.
+What belongs to the archive and not to your screen, and a few choices of your own.
+
+**The archive.** The indexed folder (only folders the administrator allowed can be chosen) and the connection
+with Gramps are here, with the language of the file names below. **Your work** has the backups and the
+readable copy. **In this browser** has the order in which dates are read and shown (day/month/year,
+month/day/year or year-month-day), the default citation style, and which date a citation gives as the day
+of consultation: the one in the provenance, or always today. Those three are kept per browser.
 
 ### Language of the file names
 

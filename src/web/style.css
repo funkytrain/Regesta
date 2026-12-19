@@ -1702,3 +1702,56 @@ body:has(.viewer:not([hidden])) .batch-bar { display: none; }
 .profile-tag.tested { color: var(--good); }
 .profile-change { margin-top: 1rem; min-height: 1.5rem; }
 .profile-change button { font-size: .85rem; padding: .3rem .9rem; margin-right: .4rem; }
+
+/* ---------- Getting started ---------- */
+
+.getting-started {
+  margin: 0 0 1.4rem; padding: 1rem 1.2rem; background: var(--accent-bg);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.getting-started h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.getting-started p { margin: .4rem 0; }
+.getting-started button:not(.tour-link) { margin-right: .6rem; }
+
+/* ---------- Demo notice ---------- */
+
+.demo-notice {
+  margin: 0 0 1.4rem; padding: 1rem 1.2rem; background: var(--warning-bg);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.demo-notice h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.demo-notice p { margin: .4rem 0; }
+.demo-notice ol { margin: .5rem 0 .5rem 1.2rem; padding: 0; }
+.demo-notice li { margin: .35rem 0; }
+
+/* ---------- Tour ---------- */
+
+.tour-link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.tour-layer { position: fixed; inset: 0; z-index: 10000; }
+.tour-spot {
+  position: fixed; border-radius: 6px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgba(34, 29, 23, .62), 0 0 0 2px var(--accent) inset;
+  transition: top .2s, left .2s, width .2s, height .2s;
+}
+/* With nothing to point at, the page is only dimmed. */
+.tour-spot[hidden] + .tour-card { box-shadow: 0 0 0 9999px rgba(34, 29, 23, .62), var(--shadow); }
+.tour-card {
+  position: fixed; width: 22rem; max-width: calc(100vw - 24px); box-sizing: border-box;
+  padding: 1rem 1.1rem; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  transition: left .28s ease, top .28s ease;
+}
+.tour-card.busy { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot, .tour-card { transition: none; }
+}
+.tour-card h2 { margin: .1rem 0 .4rem; font-size: 1.05rem; }
+.tour-count { margin: 0; font-size: .72rem; color: var(--accent); letter-spacing: .04em; }
+.tour-text { margin: 0 0 .8rem; font-size: .9rem; line-height: 1.5; }
+.tour-buttons { display: flex; align-items: center; gap: .5rem; }
+.tour-buttons button { font-size: .85rem; padding: .3rem .9rem; }
+.tour-buttons .tour-link {
+  font-size: .85rem; color: var(--ink-soft);
+  margin-left: auto; background: none; border: none; color: var(--ink-soft);
+  text-decoration: underline; cursor: pointer; padding: .3rem 0;
+}

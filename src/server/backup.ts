@@ -30,13 +30,29 @@ const COPY = `
 
 export interface BackupStatus {
   dir: string;
-  /** How many copies are kept. */
+  /** How many copies are kept. 0: the automatic ones are off. */
   keep: number;
   copies: number;
   /** When the latest one was made, or null if there is none yet. */
   last: string | null;
   /** Why the last attempt failed, or null if it did not. */
   error: string | null;
+}
+
+/** One copy on disk. */
+export interface BackupFile {
+  name: string;
+  bytes: number;
+  modified: string;
+}
+
+/** The most copies that can be asked to be kept: it is a guard, not a recommendation. */
+export const MOST_COPIES = 90;
+
+/** A number of copies typed or sent by someone: whole, from 0 to MOST_COPIES, or null. */
+export function validCopies(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
+  return Number.isInteger(n) && n >= 0 && n <= MOST_COPIES ? n : null;
 }
 
 export interface BackupOptions {
@@ -62,20 +78,43 @@ function day(now: Date): string {
 export class Backups {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private started = false;
   private error: string | null = null;
+  private keep: number;
 
-  constructor(private readonly op: BackupOptions) {}
+  constructor(private readonly op: BackupOptions) {
+    this.keep = op.keep;
+  }
 
   /** Makes today's copy if it is missing, and checks again every hour. */
   start(): void {
+    this.started = true;
+    if (this.keep === 0 || this.timer) return;
     void this.runIfDue();
     this.timer = setInterval(() => void this.runIfDue(), CHECK_EVERY_MS);
     this.timer.unref();
   }
 
   stop(): void {
+    this.started = false;
+    this.halt();
+  }
+
+  private halt(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /**
+   * Changes how many are kept, while running. Turning them on makes today's
+   * copy at once; lowering the number deletes nothing until the next copy is
+   * made, which is when the old ones go.
+   */
+  setKeep(keep: number): void {
+    const was = this.keep;
+    this.keep = keep;
+    if (keep === 0) this.halt();
+    else if (this.started && was === 0) this.start();
   }
 
   /** The copies made so far, oldest first. */
@@ -87,13 +126,43 @@ export class Backups {
     }
   }
 
+  /** The copies, with when each was made, the latest first. */
+  async list(): Promise<BackupFile[]> {
+    const found: BackupFile[] = [];
+    for (const name of await this.copies()) {
+      try {
+        const info = await stat(join(this.op.dir, name));
+        found.push({ name, bytes: info.size, modified: info.mtime.toISOString() });
+      } catch {
+        /* removed in the meantime */
+      }
+    }
+    return found.reverse();
+  }
+
+  /** Makes today's copy if there is none and they are on. */
+  async runIfDue(now = new Date()): Promise<boolean> {
+    if (this.keep === 0) return false;
+    const name = `regesta-${day(now)}.db`;
+    if ((await this.copies()).includes(name)) return false;
+    return this.make(name);
+  }
+
+  /**
+   * Makes a copy now, in place of today's if there already is one: it is for
+   * saving what was just done before something risky. It works with the
+   * automatic ones off, and then keeps just that one.
+   */
+  async runNow(now = new Date()): Promise<boolean> {
+    return this.make(`regesta-${day(now)}.db`);
+  }
+
   /**
    * Never throws: a failed backup is reported, and retried within the hour,
    * but it must not bring the server down. Returns whether a copy was made.
    */
-  async runIfDue(now = new Date()): Promise<boolean> {
-    const name = `regesta-${day(now)}.db`;
-    if (this.running || (await this.copies()).includes(name)) return false;
+  private async make(name: string): Promise<boolean> {
+    if (this.running) return false;
     this.running = true;
 
     // Under another name until it is complete: an interrupted copy must not
@@ -112,7 +181,7 @@ export class Backups {
       await rename(partial, join(this.op.dir, name));
 
       // Old ones go only once the new one is safe.
-      for (const old of (await this.copies()).slice(0, -this.op.keep)) {
+      for (const old of (await this.copies()).slice(0, -Math.max(this.keep, 1))) {
         await rm(join(this.op.dir, old), { force: true });
       }
       this.error = null;
@@ -151,7 +220,7 @@ export class Backups {
     }
     return {
       dir: this.op.dir,
-      keep: this.op.keep,
+      keep: this.keep,
       copies: copies.length,
       last,
       error: this.error,

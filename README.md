@@ -145,6 +145,13 @@ pick on the home screen. Another one is a file beside
 
 Needs Node 22 or newer, or Docker.
 
+**Want to see it working first?** From a clone, `npm install` and then `npm run demo`
+(`-- --lang es` or `-- --lang en`; it follows your system by default). It builds a
+small archive of invented documents under `data/demo/`, with its own database and
+on its own port (8081), and never touches yours. It has a family followed from
+marriage to burial, a duplicate, records waiting to be reviewed and a few fully
+described documents.
+
 ```bash
 git clone https://github.com/funkytrain/Regesta.git
 cd regesta
@@ -251,7 +258,7 @@ Everything has a working default.
 | `REGESTA_MAX_TEXT_MB` | `300` | Largest file, in MB, whose text is read. Each one is loaded whole into memory, so a larger one is skipped rather than risk the container running out of it |
 | `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
 | `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
-| `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep, in `backups/` next to the database; `0` turns them off |
+| `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep until it is chosen in Settings, in `backups/` next to the database; `0` turns them off |
 | `REGESTA_LOG` | `info` | Log level |
 
 ## How it is built

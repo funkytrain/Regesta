@@ -15,7 +15,7 @@ import { openDb, readSetting, writeSetting } from './db.js';
 import { registerApi } from './api.js';
 import { registerHostCheck } from './hosts.js';
 import { registerSecurityHeaders } from './headers.js';
-import { Backups, copiesToKeep } from './backup.js';
+import { Backups, copiesToKeep, validCopies } from './backup.js';
 import { Watcher } from '../indexer/watcher.js';
 import { purgeSkippedFolders } from '../indexer/indexer.js';
 import { GrampsReader } from './gramps.js';
@@ -88,17 +88,18 @@ const watcher =
  */
 const gramps = new GrampsReader(join(dirname(DB_PATH), 'gramps-copy.db'));
 
-/** A copy of the catalogue every day. REGESTA_BACKUPS=0 turns them off. */
-const keep = copiesToKeep(process.env.REGESTA_BACKUPS);
-const backups =
-  keep > 0
-    ? new Backups({
-        from: DB_PATH,
-        dir: join(dirname(DB_PATH), 'backups'),
-        keep,
-        log: (m) => app.log.info(`[backup] ${m}`),
-      })
-    : null;
+/**
+ * A copy of the catalogue every day. How many are kept is what was chosen in
+ * Settings, else REGESTA_BACKUPS (0 turns them off), else 7. The object exists
+ * even with them off, so that they can be turned on without restarting.
+ */
+const keep = validCopies(readSetting(db, 'backups_keep')) ?? copiesToKeep(process.env.REGESTA_BACKUPS);
+const backups = new Backups({
+  from: DB_PATH,
+  dir: join(dirname(DB_PATH), 'backups'),
+  keep,
+  log: (m) => app.log.info(`[backup] ${m}`),
+});
 
 registerApi(app, { db, thumbnailDir: THUMBNAIL_DIR, watcher, gramps, backups });
 
@@ -126,7 +127,7 @@ app.setNotFoundHandler(async (request, reply) => {
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info(`Received ${signal}, shutting down`);
-  backups?.stop();
+  backups.stop();
   await watcher?.stop();
   await app.close();
   db.close();
@@ -140,7 +141,7 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 // laptop.
 await app.listen({ port: PORT, host: '0.0.0.0' });
 app.log.info(`Regesta on http://localhost:${PORT}`);
-backups?.start();
+backups.start();
 
 if (!documentRoot) {
   app.log.warn('No folder indexed yet: choose one in the application, or run "npm run index -- --root <folder>"');
