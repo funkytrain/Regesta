@@ -351,4 +351,15 @@ describe('the interface', () => {
     await page.click('#record-cite');
     assert.equal(await page.isHidden('#record-cite-panel'), true);
   });
+
+  test('in a demo archive Home says that everything is made up', async () => {
+    app.db.prepare("INSERT INTO setting (key, value) VALUES ('demo', '1')").run();
+    try {
+      await go('#/home');
+      await page.waitForSelector('.demo-notice');
+      assert.match(await page.textContent('.demo-notice') ?? '', /demo archive/);
+    } finally {
+      app.db.prepare("DELETE FROM setting WHERE key = 'demo'").run();
+    }
+  });
 });

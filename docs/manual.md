@@ -48,13 +48,9 @@ text, readable without this application.
 
 ## Home screen
 
-**The first time.** With nothing indexed, Home is a guide of three steps instead of
-four zeros: the language of your file names (the profile, which the first reading
-needs, and which starts as the language of your screen but is yours to change), the
-folder, and then a wait while it is read, ending with where to go next. **Close this
-guide** hides it for good in that browser. To try Regesta before using it on your own
-documents, run `npm run demo`: an archive of invented documents, with its own
-database, marked as such on Home.
+**Trying it first.** `npm run demo` starts an archive of invented documents, with its own
+database and marked as such on Home, so that you can look around before using Regesta
+on your own documents.
 
 What the archive holds: how many documents, the range of years covered, how
 many records are waiting to be reviewed, how many duplicate groups there are.

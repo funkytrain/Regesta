@@ -150,8 +150,7 @@ Needs Node 22 or newer, or Docker.
 small archive of invented documents under `data/demo/`, with its own database and
 on its own port (8081), and never touches yours. It has a family followed from
 marriage to burial, a duplicate, records waiting to be reviewed and a few fully
-described documents. A new installation, too, walks you through the profile and
-the folder on the home screen.
+described documents.
 
 ```bash
 git clone https://github.com/funkytrain/Regesta.git

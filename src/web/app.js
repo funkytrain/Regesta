@@ -34,7 +34,7 @@ import { showGaps } from './gaps.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
 import { showSettings } from './settings.js';
-import { renderWelcome } from './welcome.js';
+import { renderDemoNotice } from './demo.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -118,7 +118,7 @@ async function showHome() {
 
   main.innerHTML = `
     <h1>${tr('Your archive')}</h1>
-    <div id="welcome"></div>
+    <div id="demo-notice"></div>
     <div id="folder-panel"></div>
     <div id="watching"></div>
     <div id="gramps-state"></div>
@@ -153,7 +153,7 @@ async function showHome() {
     <div class="grid" id="latest"></div>
   `;
 
-  void renderWelcome(r);
+  renderDemoNotice(r);
   void renderWatching();
 
   // Well-read records are shown, not the earliest by year: the lowest years

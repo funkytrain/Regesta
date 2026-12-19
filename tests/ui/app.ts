@@ -84,11 +84,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/**
- * `unindexed` is a new installation: the folder is there to be chosen, and
- * nothing has been read from it.
- */
-export async function startApp(options: { unindexed?: boolean } = {}): Promise<App> {
+export async function startApp(): Promise<App> {
   const dir = mkdtempSync(join(tmpdir(), 'regesta-ui-'));
   const root = join(dir, 'archive');
   await writeArchive(root);
@@ -96,10 +92,8 @@ export async function startApp(options: { unindexed?: boolean } = {}): Promise<A
   const dbPath = join(dir, 'regesta.db');
   const thumbnailDir = join(dir, 'thumbnails');
   const db = openDb(dbPath);
-  if (!options.unindexed) {
-    writeSetting(db, 'document_root', root);
-    await index(db, { root, thumbnailDir });
-  }
+  writeSetting(db, 'document_root', root);
+  await index(db, { root, thumbnailDir });
 
   const port = await freePort();
   const url = `http://127.0.0.1:${port}/`;
@@ -111,7 +105,6 @@ export async function startApp(options: { unindexed?: boolean } = {}): Promise<A
       env: {
         ...process.env, REGESTA_PORT: String(port), REGESTA_DB: dbPath,
         REGESTA_THUMBNAILS: thumbnailDir, REGESTA_BACKUPS: '0', REGESTA_LOG: 'error',
-        ...(options.unindexed ? { REGESTA_ROOTS: root } : {}),
         NODE_NO_WARNINGS: '1',
       },
     },
