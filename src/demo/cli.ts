@@ -7,14 +7,15 @@
  *   npm run demo -- --port 9000  (8081 otherwise)
  *
  * It does not touch your own archive: the demo has its own folder of
- * documents, its own database and its own port, all under data/demo/.
+ * documents, its own database and its own port, all in a demo/ folder next to
+ * your database (data/demo/).
  */
 
 import '../env.js';
 import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { openDb, writeSetting } from '../server/db.js';
 import { index } from '../indexer/indexer.js';
 import { DEMO_PROFILE, describeDemo, writeDemoArchive, type DemoLanguage } from './archive.js';
@@ -34,7 +35,9 @@ if (values.lang && !['es', 'en'].includes(values.lang)) {
   process.exit(1);
 }
 
-const home = resolve('data', 'demo', language);
+// Next to the database of the installation (data/ here, /data in the container),
+// where there is room to write.
+const home = join(dirname(resolve(process.env.REGESTA_DB ?? 'data/regesta.db')), 'demo', language);
 const archive = join(home, 'archive');
 const database = join(home, 'regesta.db');
 const thumbnails = join(home, 'thumbnails');
