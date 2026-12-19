@@ -768,6 +768,8 @@ function filterBy(changes) {
   if (state.section !== 'search') clearFilters();
   Object.assign(state, changes);
   document.getElementById('q').value = state.query;
+  // On a phone the panel covers the list: once something is chosen, show it.
+  document.getElementById('body').classList.remove('with-mobile-panel');
   goTo('search');
   void renderBrowser();
 }
@@ -4058,6 +4060,10 @@ document.addEventListener('click', (e) => {
 document.getElementById('collapse-panel').addEventListener('click', toggleBrowser);
 document.getElementById('expand-panel').addEventListener('click', toggleBrowser);
 document.getElementById('mobile-panel').addEventListener('click', toggleBrowser);
+// On a phone the panel floats over the content: touching the content puts it away.
+document.getElementById('main').addEventListener('click', () => {
+  document.getElementById('body').classList.remove('with-mobile-panel');
+});
 
 for (const tab of document.querySelectorAll('.br-tabs [data-tree]')) {
   tab.addEventListener('click', () => {
