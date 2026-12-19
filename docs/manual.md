@@ -27,8 +27,9 @@ machine and **never touches your original files**: it only reads them.
 15. [Gramps](#gramps)
 16. [Adding new documents](#adding-new-documents)
 17. [Backups](#backups)
-18. [Keyboard shortcuts](#keyboard-shortcuts)
-19. [If something goes wrong](#if-something-goes-wrong)
+18. [Settings](#settings)
+19. [Keyboard shortcuts](#keyboard-shortcuts)
+20. [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -549,6 +550,35 @@ document for the long transcriptions.
 Those files are readable with any spreadsheet or text editor, without
 Regesta. That is the point: if in ten years this program no longer
 starts, the work survives.
+
+---
+
+## Settings
+
+What belongs to the archive and not to your screen.
+
+### Language of the file names
+
+The **profile** is the vocabulary of your file names: which word says *baptism*,
+which misspellings to tolerate, which letters count as the same when comparing
+names. It is not the language of the interface, which is chosen at the top and is
+yours alone: an archive of Spanish files is read in Spanish whoever looks at it,
+and in whatever language they look at it.
+
+Choosing another one shows first what it would do: how many suggested records
+would be read again, and how many names of people and places would be matched in
+a new way. Nothing changes until you confirm. Then:
+
+- The suggested records still waiting are read again with the new vocabulary.
+- What you accepted, corrected or dismissed is not touched, and no document or
+  name is changed.
+- The keys used to compare names are worked out again, and so is the matching
+  with your Gramps tree.
+
+The profile chosen here wins over the `REGESTA_PROFILE` variable, and the screen
+says which of the two is in use. If you use a file of your own through that
+variable, it stays in use until you choose one of the bundled ones here. Profiles
+marked as *worked example* have not been tried on a real archive.
 
 ---
 

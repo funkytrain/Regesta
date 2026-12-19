@@ -338,8 +338,17 @@ function rereadName(db: DB, id: number, name: string): void {
  * A name that no longer looks like a certificate, or of which nothing can be
  * read any more, leaves the queue, as if it had never entered. Returns how
  * many readings changed.
+ *
+ * With `dryRun` it only counts them: it is how the settings screen says what
+ * a change of profile would do before it is made.
  */
-export function refreshPendingReadings(db: DB): number {
+export function refreshPendingReadings(
+  db: DB,
+  options: { dryRun?: boolean; inTransaction?: boolean } = {},
+): number {
+  const dryRun = options.dryRun === true;
+  // SQLite does not nest transactions: a caller that has one open says so.
+  const run = options.inTransaction ? <T>(fn: () => T): T => fn() : <T>(fn: () => T): T => inTransaction(db, fn);
   const rows = db
     .prepare(
       `SELECT s.id, s.document_id, d.name AS file, s.record_type, s.name, s.name_2, s.place,
@@ -369,7 +378,7 @@ export function refreshPendingReadings(db: DB): number {
   }>;
 
   let changed = 0;
-  inTransaction(db, () => {
+  run(() => {
     const drop = db.prepare('DELETE FROM suggestion WHERE id = ?');
     const update = db.prepare(
       `UPDATE suggestion SET record_type = ?, name = ?, name_2 = ?, place = ?, year = ?,
@@ -378,7 +387,7 @@ export function refreshPendingReadings(db: DB): number {
     for (const r of rows) {
       const n = looksLikeCertificate(r.file) ? parseName(r.file) : null;
       if (!n || !readsAnything(n)) {
-        drop.run(r.id);
+        if (!dryRun) drop.run(r.id);
         changed++;
         continue;
       }
@@ -390,10 +399,12 @@ export function refreshPendingReadings(db: DB): number {
       ) {
         continue;
       }
-      update.run(
-        n.recordType, n.name, n.secondName, n.place, n.year, n.endYear, n.page, n.confidence,
-        warnings, r.id,
-      );
+      if (!dryRun) {
+        update.run(
+          n.recordType, n.name, n.secondName, n.place, n.year, n.endYear, n.page, n.confidence,
+          warnings, r.id,
+        );
+      }
       changed++;
     }
   });

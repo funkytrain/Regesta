@@ -2,6 +2,7 @@
   "id": "es-parish",
   "name": "Spanish parish registers (16th-20th c.)",
   "language": "es",
+  "tested": true,
   "filenamePattern": "{type} {name} {year} [{page}]",
 
   "yearRange": { "min": 1400, "max": "current" },

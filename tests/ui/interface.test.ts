@@ -28,7 +28,7 @@ describe('the interface', () => {
   // Nothing may fail behind the scenes, whatever is being tested.
   afterEach(() => assert.deepEqual(app.troubles(), []));
 
-  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates']) {
+  for (const screen of ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates', 'settings']) {
     test(`the ${screen} screen opens`, async () => {
       await go(`#/${screen}`);
       await page.waitForFunction(() => {
@@ -305,6 +305,32 @@ describe('the interface', () => {
       app.db.prepare('DELETE FROM link WHERE entry_id IN (SELECT id FROM entry WHERE document_id = ?)').run(doc.id);
       app.db.prepare('DELETE FROM entry WHERE document_id = ?').run(doc.id);
       app.db.prepare("DELETE FROM person WHERE gramps_id = 'I9999'").run();
+    }
+  });
+
+  test('the profile of the file names is chosen in Settings, after seeing what it would change', async () => {
+    await go('#/settings');
+    await page.waitForSelector('input[name="profile"]');
+    assert.match(await page.textContent('.settings-now') ?? '', /Spanish parish registers.*the default/);
+    assert.equal(await page.locator('input[name="profile"]').count(), 4);
+    assert.equal(await page.isChecked('input[value="es-parish"]'), true);
+
+    try {
+      await page.check('input[value="en-parish"]');
+      await page.waitForSelector('#profile-apply');
+      assert.match(await page.textContent('#profile-change') ?? '', /Change to English parish registers/);
+      // Looking is not changing.
+      assert.match(await page.textContent('.settings-now') ?? '', /the default/);
+
+      await page.click('#profile-cancel');
+      assert.equal(await page.locator('#profile-apply').count(), 0);
+
+      await page.check('input[value="en-parish"]');
+      await page.click('#profile-apply');
+      await page.waitForFunction(() => document.getElementById('profile-change')?.textContent?.includes('Profile changed.'));
+      assert.match(await page.textContent('.settings-now') ?? '', /English parish registers.*chosen here/);
+    } finally {
+      await page.request.put(app.url + '/api/profile', { data: { id: 'es-parish' } });
     }
   });
 });

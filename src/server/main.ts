@@ -19,6 +19,7 @@ import { Backups, copiesToKeep } from './backup.js';
 import { Watcher } from '../indexer/watcher.js';
 import { purgeSkippedFolders } from '../indexer/indexer.js';
 import { GrampsReader } from './gramps.js';
+import { useSavedProfile } from './profile-setting.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -30,6 +31,8 @@ const WEB_DIR = resolve(process.env.REGESTA_WEB ?? join(HERE, '..', 'web'));
 const db = openDb(DB_PATH);
 // The export writes next to the database, so it needs to know where that is.
 writeSetting(db, 'db_path', DB_PATH);
+// The profile chosen in Settings, if any, wins over REGESTA_PROFILE.
+useSavedProfile(db);
 
 const app = Fastify({
   logger: { level: process.env.REGESTA_LOG ?? 'info' },

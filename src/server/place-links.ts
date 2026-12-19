@@ -28,7 +28,7 @@ import { EVENTS_BY_RECORD_TYPE, MatchIndex, type Certainty } from './matching.js
 import { indexDocument } from './search-index.js';
 import { ensurePlace } from './places.js';
 import { parseName, type ParsedName } from '../indexer/filename-parser.js';
-import { profile } from '../indexer/profile.js';
+import { profile, profileEpoch } from '../indexer/profile.js';
 
 export type Level = 'certain' | 'probable' | 'doubtful';
 
@@ -288,15 +288,17 @@ export interface TreeEvents {
 }
 
 /** Built once for each copy of the tree: indexing it takes about a second. */
-const eventsByCopy = new WeakMap<object, TreeEvents>();
+const eventsByCopy = new WeakMap<object, TreeEvents & { epoch: number }>();
 
 export function treeEvents(gramps: GrampsReader | null | undefined): TreeEvents | null {
   if (!gramps?.open() || typeof gramps.eventsWithPerson !== 'function') return null;
   const all = gramps.eventsWithPerson();
   if (all.length === 0) return null;
   let t = eventsByCopy.get(all);
-  if (!t) {
+  // Built with the match keys of a profile: with another, it is built again.
+  if (!t || t.epoch !== profileEpoch()) {
     t = {
+      epoch: profileEpoch(),
       index: new MatchIndex(gramps),
       events: new Map(all.map((e) => [e.event_id, { code: e.type_code, place: e.place_id ?? null }])),
     };

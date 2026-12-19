@@ -217,16 +217,18 @@ a page number from a date. What it cannot know is your vocabulary: that a
 baptism is written `BAUTISMO`, that `BAUUTISMO` is a typo for it, or that in
 17th-century Spanish registers `PH` and `F` are the same letter.
 
-That lives in `profiles/*.json`. Three come bundled:
+That lives in `profiles/*.json`. Four come bundled:
 
 | Profile | What it covers |
 |---|---|
 | `es-parish` | Spanish parish registers, 16th–20th c. The default, and the best tested: in daily use against an archive of ~6,500 documents |
 | `en-parish` | English parish registers and civil registration. A worked example, untested against a real archive |
+| `ca-parish` | Catalan parish and family registers. Likewise |
 | `pt-parish` | Portuguese parish registers. Likewise |
 
-Pick one with `REGESTA_PROFILE=en-parish`, or point the variable at a file
-of your own. [profiles/README.md](profiles/README.md) explains how to write
+Pick one in **Settings**, which says beforehand how many suggested records it
+would read again, or with `REGESTA_PROFILE=en-parish` (what is chosen in Settings
+wins), or point the variable at a file of your own. [profiles/README.md](profiles/README.md) explains how to write
 one; you do not need to touch any code.
 
 No convention at all? Everything works except the pre-filled records — you
@@ -239,7 +241,7 @@ Everything has a working default.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `REGESTA_PROFILE` | `es-parish` | Archive profile: id of a bundled one, or a path |
+| `REGESTA_PROFILE` | `es-parish` | Archive profile when none has been chosen in Settings: id of a bundled one, or a path |
 | `REGESTA_PORT` | `8080` | Port to listen on |
 | `REGESTA_DB` | `data/regesta.db` | Database file |
 | `REGESTA_THUMBNAILS` | `data/thumbnails` | Generated thumbnails |
