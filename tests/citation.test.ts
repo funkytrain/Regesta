@@ -135,6 +135,16 @@ describe('the citation of a document', () => {
   });
 });
 
+describe('the date of consultation', () => {
+  test('is today when that is the rule, even if the provenance has a date', () => {
+    const withDate = { ...complete, description: { ...complete.description, provenance_consulted_on: '2020-01-02' } };
+    assert.match(buildCitation(withDate, 'en', TODAY).text, /2020/);
+    const c = buildCitation(withDate, 'en', TODAY, { consulted: 'today' });
+    assert.doesNotMatch(c.text, /2020/);
+    assert.match(c.text, /2026/);
+  });
+});
+
 describe('the parts of a citation', () => {
   test('dates, complete or partial, in both languages', () => {
     assert.equal(citationDate('1802-05-14', 'es'), '14 de mayo de 1802');

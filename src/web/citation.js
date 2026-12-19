@@ -103,12 +103,14 @@ const clean = (v) => String(v ?? '').trim();
  * @param d     the record of the document, as /api/document/:id gives it
  * @param lang  'es' | 'en'
  * @param today the date of the consultation when the provenance has none
+ * @param options.consulted 'provenance' (the default): the day it was consulted at the
+ *        archive when the provenance says it; 'today': always today's date
  * @returns {{
  *   source: string, page: string, date: string, note: string,
  *   gramps: string, text: string, accessed: string, missing: string[]
  * }}
  */
-export function buildCitation(d, lang = 'en', today = new Date()) {
+export function buildCitation(d, lang = 'en', today = new Date(), options = {}) {
   const w = WORDS[lang] ?? WORDS.en;
   const v = d.description ?? {};
 
@@ -135,7 +137,7 @@ export function buildCitation(d, lang = 'en', today = new Date()) {
 
   // The consultation: the day it was made at the archive when it is known;
   // otherwise today, which is when it is being looked at in the catalogue.
-  const consulted = clean(v.provenance_consulted_on);
+  const consulted = options.consulted === 'today' ? '' : clean(v.provenance_consulted_on);
   const accessed = citationDate(consulted || today.toISOString().slice(0, 10), lang);
 
   const refText = reference ? `${w.reference} ${reference}` : '';

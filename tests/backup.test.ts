@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Backups, copiesToKeep } from '../src/server/backup.ts';
+import { Backups, copiesToKeep, validCopies } from '../src/server/backup.ts';
 import { openDb, readSetting, writeSetting, type DB } from '../src/server/db.ts';
 
 let data: string;
@@ -111,4 +111,63 @@ test('REGESTA_BACKUPS says how many are kept', () => {
   assert.equal(copiesToKeep('-1'), 7);
   assert.equal(copiesToKeep('30'), 30);
   assert.equal(copiesToKeep('0'), 0);
+});
+
+describe('changing them while running', () => {
+  test('a copy now replaces today\'s, and works with the automatic ones off', async () => {
+    const b = backups(0);
+    assert.equal(await b.runIfDue(on(1)), false, 'off: nothing is made by itself');
+    writeSetting(db, 'work', 'first');
+    assert.equal(await b.runNow(on(1)), true);
+    writeSetting(db, 'work', 'second');
+    assert.equal(await b.runNow(on(1)), true);
+    assert.deepEqual(saved(), ['regesta-2026-03-01.db']);
+    const copy = new DatabaseSync(join(dir, 'regesta-2026-03-01.db'));
+    try {
+      assert.equal(readSetting(copy, 'work'), 'second');
+    } finally {
+      copy.close();
+    }
+  });
+
+  test('a manual copy with them off keeps just the latest one', async () => {
+    const b = backups(0);
+    await b.runNow(on(1));
+    await b.runNow(on(2));
+    assert.deepEqual(saved(), ['regesta-2026-03-02.db']);
+  });
+
+  test('lowering the number deletes nothing until the next copy', async () => {
+    const b = backups(5);
+    for (const d of [1, 2, 3]) await b.runIfDue(on(d));
+    b.setKeep(1);
+    assert.equal(saved().length, 3);
+    assert.equal((await b.status()).keep, 1);
+    await b.runIfDue(on(4));
+    assert.deepEqual(saved(), ['regesta-2026-03-04.db']);
+  });
+
+  test('turning them off stops them, and on again makes today\'s', async () => {
+    const b = backups(3);
+    b.setKeep(0);
+    assert.equal(await b.runIfDue(on(1)), false);
+    b.setKeep(2);
+    assert.equal(await b.runIfDue(on(1)), true);
+  });
+
+  test('are listed with their size, the latest first', async () => {
+    const b = backups();
+    await b.runIfDue(on(1));
+    await b.runIfDue(on(2));
+    const list = await b.list();
+    assert.deepEqual(list.map((f) => f.name), ['regesta-2026-03-02.db', 'regesta-2026-03-01.db']);
+    assert.ok(list.every((f) => f.bytes > 0 && f.modified));
+  });
+});
+
+test('the number asked for is a whole number within reason', () => {
+  assert.equal(validCopies(0), 0);
+  assert.equal(validCopies('14'), 14);
+  assert.equal(validCopies(90), 90);
+  for (const bad of [-1, 91, 1.5, 'x', '', null, undefined, NaN]) assert.equal(validCopies(bad), null, String(bad));
 });

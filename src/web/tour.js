@@ -45,7 +45,7 @@ const STEPS = () => [
     names</em> is another matter, and is chosen in Settings.`),
   },
   {
-    screen: 'home',
+    screen: 'settings',
     target: '#folder-panel .gramps-panel',
     title: tr('Your folder'),
     text: tr(`Regesta reads this folder and never changes it. What you add to it later is

@@ -709,9 +709,10 @@ Todo tu trabajo está en la carpeta de datos (`data/`, o donde la hayas puesto):
 
 Tus documentos originales ya están a salvo en el NAS; lo que no se puede
 reconstruir es la descripción. Por eso Regesta guarda cada día una copia
-completa de la base de datos en `backups/` y conserva las siete últimas. La
-pantalla de inicio dice cuándo se hizo la última, y `REGESTA_BACKUPS` cambia
-cuántas se guardan.
+completa de la base de datos en `backups/` y conserva las siete últimas. En **Ajustes** ves cuándo
+se hizo la última, eliges cuántas se guardan (`0` desactiva las automáticas), haces una al
+instante y las listas. Lo que elijas allí prevalece sobre `REGESTA_BACKUPS`, que solo fija el número
+mientras nadie haya elegido.
 
 Esas copias están en el mismo disco que el original, así que **copia también la
 carpeta de datos a otro sitio**. Si prefieres un solo fichero, llévate el último
@@ -765,7 +766,13 @@ del botón.
 
 ## Ajustes
 
-Lo que es del archivo y no de tu pantalla.
+Lo que es del archivo y no de tu pantalla, y algunas elecciones tuyas.
+
+**El archivo.** Aquí están la carpeta indexada (solo se pueden elegir las que el administrador permitió) y la
+conexión con Gramps, y debajo el idioma de los nombres de archivo. **Tu trabajo** tiene las copias de
+seguridad y la copia legible. **En este navegador** tiene el orden en que se leen y se muestran las fechas
+(día/mes/año, mes/día/año o año-mes-día), el estilo de cita por defecto y qué fecha da una cita como día de
+consulta: la de la procedencia, o siempre hoy. Esas tres se guardan en cada navegador.
 
 ### Idioma de los nombres de archivo
 

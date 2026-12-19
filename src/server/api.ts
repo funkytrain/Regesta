@@ -18,6 +18,7 @@ import { registerProvenances } from './provenances.js';
 import { registerEntries } from './entries.js';
 import { registerExport } from './export-api.js';
 import { registerProfileApi } from './profile-setting.js';
+import { registerBackups } from './backups-api.js';
 import { imagePages, registerFiles } from './files.js';
 import { registerGramps } from './gramps-api.js';
 import { linkedPeople, PERSON_DOCUMENTS } from './people.js';
@@ -48,8 +49,8 @@ export interface ApiContext {
   } | null;
   /** Reader for the Gramps tree. Read-only, and over a copy. */
   gramps?: GrampsReader | null;
-  /** Automatic backups; null when they are turned off. */
-  backups?: Pick<Backups, 'status'> | null;
+  /** The backups of the catalogue. */
+  backups?: Pick<Backups, 'status' | 'list' | 'runNow' | 'setKeep'> | null;
 }
 
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
@@ -63,6 +64,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   registerFiles(app, ctx);
   registerExport(app, ctx);
   registerProfileApi(app, db);
+  registerBackups(app, ctx);
 
   /** Summary for the home screen. */
   app.get('/api/summary', async () => {

@@ -42,7 +42,7 @@ describe('the tour of an archive that has been read', () => {
     await page.goto(app.url + '#/home');
     await page.waitForSelector('.figures');
     // Nothing to warn about the language of the names once there is something indexed.
-    assert.equal(await page.locator('#folder-panel [data-go="settings"]').count(), 0);
+    assert.equal(await page.locator('#getting-started [data-go="settings"]').count(), 0);
     // The bar at the top has no button for it.
     assert.equal(await page.locator('.sections [data-tour-start], header [data-tour-start]').count(), 0);
 
@@ -106,9 +106,9 @@ describe('the tour of an installation with nothing read yet', () => {
 
   test('Home says which language the names will be read in', async () => {
     await app.page.goto(app.url + '#/home');
-    const hint = app.page.locator('#folder-panel [data-go="settings"]');
+    const hint = app.page.locator('#getting-started button[data-go="settings"]');
     await hint.waitFor();
-    assert.match((await app.page.textContent('#folder-panel')) ?? '', /Now: Spanish parish registers/);
+    assert.match((await app.page.textContent('#getting-started')) ?? '', /Now: Spanish parish registers/);
     await hint.click();
     await app.page.waitForSelector('.profile-list');
   });
@@ -117,7 +117,7 @@ describe('the tour of an installation with nothing read yet', () => {
     const { page } = app;
     // On Home, before the first reading, there is a way in for whoever is new.
     await page.goto(app.url + '#/home');
-    await page.click('#folder-panel [data-tour-start]');
+    await page.click('#getting-started [data-tour-start]');
     await page.waitForSelector('.tour-card');
     const steps = await walk(page);
     const titles = steps.map((s) => s.title);
