@@ -55,6 +55,14 @@ plano, que se leen sin Regesta.
 
 ## Pantalla de inicio
 
+**La primera vez.** Sin nada indexado, Inicio es una guía de tres pasos en lugar de
+cuatro ceros: el idioma de los nombres de tus archivos (el perfil, que la primera
+lectura necesita, y que empieza siendo el idioma de tu pantalla pero lo decides tú),
+la carpeta, y luego una espera mientras se lee, que termina diciendo adónde ir. **Cerrar
+esta guía** la oculta para siempre en ese navegador. Para probar Regesta antes de usarlo
+con tus documentos, ejecuta `npm run demo`: un archivo de documentos inventados, con su
+propia base de datos, marcado como tal en Inicio.
+
 Lo primero que ves al abrir `http://tu-nas:8080`.
 
 | Bloque | Para qué |

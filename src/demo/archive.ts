@@ -124,6 +124,9 @@ const ES: Content = {
       text: 'Valverde, 3 de abril de 1862. Querido primo: te escribo para decirte que la casa de los Soler sigue en pie, y que he guardado los libros de la parroquia que me pediste.',
     },
     { path: 'Papeles de familia/Casa de los Soler.jpg', kind: 'image' },
+    // Scans nobody has sorted yet: they wait in the review queue.
+    { path: 'Papeles de familia/ENTIERRO ISABEL VIDAL.jpg', kind: 'image' },
+    { path: 'Papeles de familia/JUAN SOLER 1650.jpg', kind: 'image' },
     { path: 'Papeles de familia/IMG_4032.jpg', kind: 'image' },
   ],
 };
@@ -200,6 +203,9 @@ const EN: Content = {
       text: 'Marlow Green, 3 April 1862. Dear cousin: I write to tell you that the Marlowe house still stands, and that I have kept the parish books you asked me for.',
     },
     { path: 'Family papers/The Marlowe house.jpg', kind: 'image' },
+    // Scans nobody has sorted yet: they wait in the review queue.
+    { path: 'Family papers/BURIAL ISABEL WARD.jpg', kind: 'image' },
+    { path: 'Family papers/JOHN MARLOWE 1650.jpg', kind: 'image' },
     { path: 'Family papers/IMG_4032.jpg', kind: 'image' },
   ],
 };
@@ -335,17 +341,17 @@ export function describeDemo(db: DB, language: DemoLanguage): void {
        WHERE folder = ?`,
     ).run(c.fonds.reference, c.parish, c.fonds.scope, c.parish);
 
-    const byPath = db.prepare('SELECT id FROM document WHERE path = ?');
+    // The provenance of a document is the one of its description.
+    // Paths are stored the way the system writes them: with backslashes on Windows.
+    const byPath = db.prepare("SELECT id FROM document WHERE REPLACE(path, '\\', '/') = ?");
     const insert = db.prepare(
       `INSERT INTO description (document_id, record_type, date, folio, people, place,
                                 abstract, transcription, reference_code, creator, provenance_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    const attach = db.prepare('UPDATE document SET provenance_id = ? WHERE id = ?');
     for (const item of c.items) {
       const row = byPath.get(item.path) as { id: number } | undefined;
       if (!row) continue;
-      attach.run(provenance, row.id);
       const d = item.describe;
       if (!d) continue;
       insert.run(

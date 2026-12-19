@@ -332,6 +332,8 @@ describe('the interface', () => {
     } finally {
       await page.request.put(app.url + '/api/profile', { data: { id: 'es-parish' } });
     }
+  });
+
   test('the record can be cited, in either format', async () => {
     await openDocument('ANA GIL');
     assert.equal(await page.isHidden('#record-cite-panel'), true);

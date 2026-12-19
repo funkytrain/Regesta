@@ -145,6 +145,14 @@ pick on the home screen. Another one is a file beside
 
 Needs Node 22 or newer, or Docker.
 
+**Want to see it working first?** From a clone, `npm install` and then `npm run demo`
+(`-- --lang es` or `-- --lang en`; it follows your system by default). It builds a
+small archive of invented documents under `data/demo/`, with its own database and
+on its own port (8081), and never touches yours. It has a family followed from
+marriage to burial, a duplicate, records waiting to be reviewed and a few fully
+described documents. A new installation, too, walks you through the profile and
+the folder on the home screen.
+
 ```bash
 git clone https://github.com/funkytrain/Regesta.git
 cd regesta

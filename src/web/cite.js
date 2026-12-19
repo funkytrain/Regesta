@@ -78,8 +78,8 @@ function panelHtml(c, style) {
       <button type="button" data-copy="all">${tr('Copy')}</button>
       ${
         style === 'gramps'
-          ? `<button type="button" data-copy="source">${tr('Copy source')}</button>
-             <button type="button" data-copy="page">${tr('Copy volume/page')}</button>`
+          ? `<button type="button" data-copy="source"${c.source ? '' : ' disabled'}>${tr('Copy source')}</button>
+             <button type="button" data-copy="page"${c.page ? '' : ' disabled'}>${tr('Copy volume/page')}</button>`
           : ''
       }
       <span class="form-status" id="cite-status" role="status"></span>
