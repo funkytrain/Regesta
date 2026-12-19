@@ -48,6 +48,13 @@ text, readable without this application.
 
 ## Home screen
 
+**The tour.** The **Tour** button, in the top bar, walks through the main parts pointing at
+each one on the real screen: search, the screens, your folder, the scheme, the review, the
+viewer, citations, people and Settings. With documents indexed it goes through your own
+archive; with nothing indexed it shows only what needs no documents and says that the rest
+comes once a folder has been read. Arrow keys move through it, and Esc leaves it. Before
+the first reading, Home reminds you to check the language of your file names in Settings.
+
 **Trying it first.** `npm run demo` starts an archive of invented documents, with its own
 database and marked as such on Home, so that you can look around before using Regesta
 on your own documents.

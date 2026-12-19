@@ -18,6 +18,7 @@ export function renderDemoNotice(summary) {
         <li>${tr('Go to <strong>Review</strong>: the file names it was not sure about wait for a decision.')}</li>
         <li>${tr('Look at <strong>Duplicates</strong>, and at <strong>People</strong> for who appears where.')}</li>
       </ol>
+      <p><button type="button" id="demo-tour">${tr('Start the tour')}</button></p>
       <p class="gramps-pista">${tr('To work on your own documents, stop this and start Regesta as usual.')}</p>
     </div>`;
 }

@@ -35,6 +35,8 @@ import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } fr
 import { showPlaces } from './places.js';
 import { showSettings } from './settings.js';
 import { renderDemoNotice } from './demo.js';
+import './tour.js';
+import { profileName } from './settings.js';
 import {
   renderFolders,
   renderRecordTypes,
@@ -388,6 +390,18 @@ async function renderFolder() {
   }
   if (!slot.isConnected) return;
 
+  // Before the first reading, the vocabulary the names will be read with.
+  let hint = '';
+  if (c.documents === 0) {
+    const p = await fetchJson('/api/profiles').catch(() => null);
+    if (p) {
+      hint = `<p class="gramps-pista">${tr(
+        'Before indexing, check the language of your file names in <a href="#/settings" data-go="settings">Settings</a>. Now: <strong>{0}</strong>.',
+        esc(profileName(p.active)),
+      )}</p>`;
+    }
+  }
+
   const options = (c.candidates ?? [])
     .map(
       (x) =>
@@ -403,6 +417,7 @@ async function renderFolder() {
       </p>
       <p class="gramps-cifras"><code>${esc(c.root ?? tr('not configured'))}</code></p>
       <p class="gramps-pista">${tr('{0} documents indexed', formatNumber(c.documents))}</p>
+      ${hint}
 
       <form class="gramps-form" id="form-folder" hidden>
         <select id="folder-path">
@@ -2812,7 +2827,7 @@ function viewerBack() {
 
 document.getElementById('viewer-back').addEventListener('click', viewerBack);
 
-function closeViewer(options = {}) {
+export function closeViewer(options = {}) {
   if (!options.fromUrl) {
     if (history.state?.viewer) history.back();
     else history.replaceState(null, '', urlFor());

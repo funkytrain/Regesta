@@ -55,6 +55,13 @@ plano, que se leen sin Regesta.
 
 ## Pantalla de inicio
 
+**El recorrido.** El botón **Recorrido**, en la barra de arriba, recorre las partes principales
+señalando cada una en la pantalla real: la búsqueda, las pantallas, tu carpeta, el cuadro, la
+revisión, el visor, las citas, las personas y Ajustes. Con documentos indexados pasa por tu
+propio archivo; sin nada indexado enseña solo lo que no los necesita y avisa de que el resto
+llega cuando se haya leído una carpeta. Las flechas avanzan y retroceden, y Esc sale. Antes de
+la primera lectura, Inicio te recuerda comprobar en Ajustes el idioma de tus nombres de archivo.
+
 **Probarlo antes.** `npm run demo` arranca un archivo de documentos inventados, con su propia
 base de datos y marcado como tal en Inicio, para que mires con calma antes de usar Regesta
 con tus documentos.

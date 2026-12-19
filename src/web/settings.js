@@ -7,6 +7,10 @@ import { esc, fetchJson, sendJson } from './common.js';
  * The profiles that come with the application, said in the language of the
  * interface. One of the user's own is shown under the name its file gives.
  */
+export function profileName(p) {
+  return nameOf(p);
+}
+
 function nameOf(p) {
   return (
     {
