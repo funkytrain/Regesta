@@ -11,11 +11,27 @@ export const PERSON_DOCUMENTS = `
   SELECT v.person_id, a.document_id
     FROM link v JOIN entry a ON a.id = v.entry_id`;
 
+/**
+ * Who is on the record of a document: added there by hand, or linked to the
+ * whole document from the People screen, which goes through an entry with no
+ * region of its own. People of an entry marked over the image stay with it.
+ * One row per person and document; `via` and `n` give the order.
+ */
+export const RECORD_PEOPLE = `
+  SELECT document_id, person_id, MIN(via) AS via, MIN(n) AS n FROM (
+    SELECT document_id, person_id, 0 AS via, rowid AS n FROM document_person
+    UNION ALL
+    SELECT a.document_id, v.person_id, 1, v.id
+      FROM link v JOIN entry a ON a.id = v.entry_id
+     WHERE a.crop_x IS NULL
+  )
+  GROUP BY document_id, person_id`;
+
 export const CERTAINTIES = ['certain', 'probable', 'uncertain'];
 
 /**
- * The people linked from the record of a document: those of the tree
- * (with a Gramps id) and those that exist only in Regesta (gramps_id null).
+ * The people on the record of a document: those of the tree (with a Gramps
+ * id) and those that exist only in Regesta (gramps_id null).
  */
 export function linkedPeople(
   db: DB,
@@ -23,9 +39,9 @@ export function linkedPeople(
 ): Array<{ id: number; name: string; gramps_id: string | null }> {
   return db
     .prepare(
-      `SELECT pe.id, pe.name, pe.gramps_id FROM document_person dp
-       JOIN person pe ON pe.id = dp.person_id
-       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+      `SELECT pe.id, pe.name, pe.gramps_id FROM (${RECORD_PEOPLE}) r
+       JOIN person pe ON pe.id = r.person_id
+       WHERE r.document_id = ? ORDER BY r.via, r.n`,
     )
     .all(document) as Array<{ id: number; name: string; gramps_id: string | null }>;
 }
@@ -33,8 +49,8 @@ export function linkedPeople(
 /**
  * Records that a person appears in a document.
  *
- * Creates the entry if the document had none marked: in that case the whole
- * document is understood to be the entry. Returns whether it was saved.
+ * The link hangs from the entry that stands for the whole document, which is
+ * created if there is none. Returns whether it was saved.
  */
 export function linkPerson(
   db: DB,
@@ -57,7 +73,7 @@ export function linkPerson(
   if (!doc) return false;
 
   let entry = db
-    .prepare('SELECT id FROM entry WHERE document_id = ? ORDER BY id LIMIT 1')
+    .prepare('SELECT id FROM entry WHERE document_id = ? AND crop_x IS NULL ORDER BY id LIMIT 1')
     .get(document) as { id: number } | undefined;
   if (!entry) {
     const res = db

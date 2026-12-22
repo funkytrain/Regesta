@@ -11,7 +11,7 @@ import type { GrampsReader } from './gramps.js';
 import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
 import type { Candidate } from './matching.js';
-import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson } from './people.js';
+import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson, RECORD_PEOPLE } from './people.js';
 import { roles } from '../indexer/filename-parser.js';
 
 /** A document pending matching, with the candidates for each person. */
@@ -355,10 +355,15 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
 
       inTransaction(db, () => {
         if (request.body.remove) {
+          // Both routes onto the record, or the card would stay where it is.
+          const who = 'COALESCE(?, (SELECT id FROM person WHERE gramps_id = ?))';
           db.prepare(
-            `DELETE FROM document_person
-             WHERE document_id = ?
-               AND person_id = COALESCE(?, (SELECT id FROM person WHERE gramps_id = ?))`,
+            `DELETE FROM document_person WHERE document_id = ? AND person_id = ${who}`,
+          ).run(docId, personId, grampsId);
+          db.prepare(
+            `DELETE FROM link
+             WHERE entry_id IN (SELECT id FROM entry WHERE document_id = ? AND crop_x IS NULL)
+               AND person_id = ${who}`,
           ).run(docId, personId, grampsId);
           return;
         }
@@ -401,9 +406,9 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
                 ${typeSql()} AS record_type,
                 ${yearSql()} AS year,
                 COALESCE(des.title, des.people, p.name) AS person
-         FROM document_person dp
-         JOIN person pe ON pe.id = dp.person_id
-         JOIN document d ON d.id = dp.document_id
+         FROM (${RECORD_PEOPLE}) r
+         JOIN person pe ON pe.id = r.person_id
+         JOIN document d ON d.id = r.document_id
          LEFT JOIN suggestion p ON p.document_id = d.id
          LEFT JOIN description des ON des.document_id = d.id
          WHERE pe.gramps_id = ? AND d.present = 1
