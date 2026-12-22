@@ -21,7 +21,7 @@ import { registerProfileApi } from './profile-setting.js';
 import { registerBackups } from './backups-api.js';
 import { imagePages, registerFiles } from './files.js';
 import { registerGramps } from './gramps-api.js';
-import { linkedPeople, PERSON_DOCUMENTS } from './people.js';
+import { linkedPeople, PERSON_DOCUMENTS, RECORD_PEOPLE } from './people.js';
 import { DOCUMENTS_PER_UNIT, registerScheme, unitPath } from './scheme.js';
 import { buildFilter, facetDocuments, idList, OWN, type Filters } from './facets.js';
 import type { Backups } from './backup.js';
@@ -373,10 +373,10 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     if (ids.length > 0) {
       const links = db
         .prepare(
-          `SELECT dp.document_id, pe.name, pe.gramps_id
-           FROM document_person dp JOIN person pe ON pe.id = dp.person_id
-           WHERE dp.document_id IN (${ids.map(() => '?').join(',')})
-           ORDER BY dp.rowid`,
+          `SELECT r.document_id, pe.name, pe.gramps_id
+           FROM (${RECORD_PEOPLE}) r JOIN person pe ON pe.id = r.person_id
+           WHERE r.document_id IN (${ids.map(() => '?').join(',')})
+           ORDER BY r.via, r.n`,
         )
         .all(...ids) as Array<{ document_id: number; name: string; gramps_id: string | null }>;
 

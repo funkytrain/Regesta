@@ -13,6 +13,7 @@
  */
 
 import type { DB } from './db.js';
+import { RECORD_PEOPLE } from './people.js';
 import { placeSql, typeSql } from './effective.js';
 
 /** Escapes a value for CSV: doubled quotes, and quoted when needed. */
@@ -53,12 +54,12 @@ export function documentsCsv(db: DB): string {
               COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, ${placeSql('des', 's')} AS place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
-                 FROM document_person dp JOIN person pe ON pe.id = dp.person_id
-                WHERE dp.document_id = d.id) AS gramps_id,
+                 FROM (${RECORD_PEOPLE}) r JOIN person pe ON pe.id = r.person_id
+                WHERE r.document_id = d.id) AS gramps_id,
               (SELECT GROUP_CONCAT(who, ' | ') FROM (
                  SELECT pe.name || COALESCE(' [' || pe.gramps_id || ']', '') AS who
-                   FROM document_person dp JOIN person pe ON pe.id = dp.person_id
-                  WHERE dp.document_id = d.id ORDER BY dp.rowid)) AS linked,
+                   FROM (${RECORD_PEOPLE}) r JOIN person pe ON pe.id = r.person_id
+                  WHERE r.document_id = d.id ORDER BY r.via, r.n)) AS linked,
               pr.name AS provenance,
               pr.source_archive, pr.consulted_on, pr.acquisition, pr.url,
               u.title AS folder,
@@ -299,9 +300,9 @@ export function documentText(db: DB, id: number): string | null {
 
   const linked = db
     .prepare(
-      `SELECT p.name, p.gramps_id FROM document_person dp
-       JOIN person p ON p.id = dp.person_id
-       WHERE dp.document_id = ? ORDER BY dp.rowid`,
+      `SELECT p.name, p.gramps_id FROM (${RECORD_PEOPLE}) r
+       JOIN person p ON p.id = r.person_id
+       WHERE r.document_id = ? ORDER BY r.via, r.n`,
     )
     .all(id) as Array<{ name: string; gramps_id: string | null }>;
 

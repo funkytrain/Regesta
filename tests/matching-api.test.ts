@@ -467,3 +467,44 @@ describe('ruled out', () => {
     assert.equal((await reject(1, [])).statusCode, 400);
   });
 });
+
+describe('a link made on the People screen', () => {
+  const record = async (id: number) =>
+    JSON.parse((await app.inject({ method: 'GET', url: `/api/document/${id}` })).body).linked;
+  const ofPerson = async (grampsId: string) =>
+    JSON.parse((await app.inject({ method: 'GET', url: `/api/gramps/documents/${grampsId}` })).body);
+
+  test('shows on the record and can be removed from it', async () => {
+    const id = document('BAUTISMO ADELA SERRANO 1750 bis.jpg', 'Adela Serrano Sanchez', 1750, 'baptism');
+    await aceptar([{ document: id, gramps_id: 'I2', name: 'Adela Serrano Sanchez', role: 'subject' }]);
+
+    assert.deepEqual((await record(id)).map((p: any) => p.gramps_id), ['I2']);
+    assert.ok((await ofPerson('I2')).some((d: any) => d.id === id));
+
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/gramps/link',
+      payload: { document: id, gramps_id: 'I2', remove: true },
+    });
+    assert.deepEqual(JSON.parse(r.body).linked, []);
+    assert.deepEqual(await record(id), []);
+  });
+
+  test('leaves the people of a marked entry with their entry', async () => {
+    const id = document('LIBRO con region.jpg', 'Abelardo Martinez Molto', 1681, 'baptism');
+    const marked = Number(
+      bd
+        .prepare('INSERT INTO entry (document_id, crop_x, crop_y, crop_w, crop_h) VALUES (?, 0, 0, 1, 0.5)')
+        .run(id).lastInsertRowid,
+    );
+    await app.inject({
+      method: 'POST',
+      url: `/api/entry/${marked}/people`,
+      payload: { name: 'Un Padrino', role: 'godfather' },
+    });
+    assert.deepEqual(await record(id), []);
+
+    await aceptar([{ document: id, gramps_id: 'I1', name: 'Abelardo Martinez Molto', role: 'subject' }]);
+    assert.deepEqual((await record(id)).map((p: any) => p.gramps_id), ['I1']);
+  });
+});
