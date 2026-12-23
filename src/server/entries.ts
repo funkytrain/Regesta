@@ -187,49 +187,42 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
     }
     if (!name) return reply.code(400).send({ error: 'Missing the name of the person' });
 
-    try {
-      const link = inTransaction(db, () => {
-        const personId = ensurePerson(db, name, grampsId);
+    return inTransaction(db, () => {
+      const personId = ensurePerson(db, name, grampsId);
 
-        // Matching may have recognised someone already recorded under a
-        // different spelling ('Isabel Jimenez' is the 'Ysabel Ximenez' of
-        // another entry). This is said out loud, because otherwise the user
-        // sees a name on screen they did not type and cannot tell where it
-        // came from.
-        const registered = db.prepare('SELECT name FROM person WHERE id = ?').get(personId) as {
-          name: string;
-        };
-        const cotejada = registered.name !== name ? name : null;
+      // Matching may have recognised someone already recorded under a
+      // different spelling ('Isabel Jimenez' is the 'Ysabel Ximenez' of
+      // another entry). This is said out loud, because otherwise the user
+      // sees a name on screen they did not type and cannot tell where it
+      // came from.
+      const registered = db.prepare('SELECT name FROM person WHERE id = ?').get(personId) as {
+        name: string;
+      };
+      const cotejada = registered.name !== name ? name : null;
 
-        const res = db
-          .prepare(
-            `INSERT INTO link (person_id, entry_id, role, certainty, notes)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(person_id, entry_id, role)
-             DO UPDATE SET certainty = excluded.certainty, notes = excluded.notes`,
-          )
-          .run(personId, entryId, role, certainty, request.body?.notes || null);
-        indexDocument(db, entry.document_id);
+      const res = db
+        .prepare(
+          `INSERT INTO link (person_id, entry_id, role, certainty, notes)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(person_id, entry_id, role)
+           DO UPDATE SET certainty = excluded.certainty, notes = excluded.notes`,
+        )
+        .run(personId, entryId, role, certainty, request.body?.notes || null);
+      indexDocument(db, entry.document_id);
 
-        // With ON CONFLICT the returned identifier is useless if there was
-        // a clash: the link is looked up by its real key.
-        void res;
-        const fila = db
-          .prepare(
-            `SELECT v.id, v.person_id, v.role, v.certainty, v.notes, p.name, p.gramps_id
-             FROM link v JOIN person p ON p.id = v.person_id
-             WHERE v.entry_id = ? AND v.person_id = ? AND v.role = ?`,
-          )
-          .get(entryId, personId, role) as Record<string, unknown>;
+      // With ON CONFLICT the returned identifier is useless if there was
+      // a clash: the link is looked up by its real key.
+      void res;
+      const fila = db
+        .prepare(
+          `SELECT v.id, v.person_id, v.role, v.certainty, v.notes, p.name, p.gramps_id
+           FROM link v JOIN person p ON p.id = v.person_id
+           WHERE v.entry_id = ? AND v.person_id = ? AND v.role = ?`,
+        )
+        .get(entryId, personId, role) as Record<string, unknown>;
 
-        return { ...fila, matched_from: cotejada };
-      });
-
-      return link;
-    } catch (err) {
-      app.log.error({ err }, 'could not save the person link');
-      return reply.code(500).send({ error: 'Could not save the link' });
-    }
+      return { ...fila, matched_from: cotejada };
+    });
   });
 
   /** Changes the role, the certainty or the notes of a link. */
@@ -237,9 +230,10 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
     '/api/link/:id',
     async (request, reply) => {
       const id = Number.parseInt(request.params.id, 10);
-      if (!db.prepare('SELECT 1 FROM link WHERE id = ?').get(id)) {
-        return reply.code(404).send({ error: 'No such link' });
-      }
+      const link = db.prepare('SELECT person_id, entry_id FROM link WHERE id = ?').get(id) as
+        | { person_id: number; entry_id: number }
+        | undefined;
+      if (!link) return reply.code(404).send({ error: 'No such link' });
 
       const body = request.body ?? {};
       if (body.certainty && !CERTAINTIES.includes(body.certainty)) {
@@ -247,6 +241,10 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
       }
       if ('role' in body && !String(body.role ?? '').trim()) {
         return reply.code(400).send({ error: 'Missing the role of the person' });
+      }
+      const taken = db.prepare('SELECT 1 FROM link WHERE person_id = ? AND entry_id = ? AND role = ? AND id <> ?');
+      if (body.role && taken.get(link.person_id, link.entry_id, body.role, id)) {
+        return reply.code(409).send({ error: 'That person already has that role in this entry' });
       }
 
       const changes = Object.entries(body).filter(([k]) =>

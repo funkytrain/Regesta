@@ -372,6 +372,49 @@ describe('the interface', () => {
     });
   });
 
+  test('a role that is refused says why, and the one it had comes back', async () => {
+    const doc = app.db.prepare("SELECT id FROM document WHERE name LIKE '%ANA GIL%'").get() as { id: number };
+    app.db.prepare('INSERT INTO entry (document_id, crop_x, crop_y, crop_w, crop_h) VALUES (?, 0.1, 0.2, 0.5, 0.3)').run(doc.id);
+    app.db.prepare("INSERT INTO person (name, match_key) VALUES ('Eva Lara', 'EVA LARA')").run();
+    app.db.prepare(`INSERT INTO link (person_id, entry_id, role)
+      SELECT p.id, e.id, r.role FROM person p, entry e, (SELECT 'father' AS role UNION ALL SELECT 'witness') r
+      WHERE p.name = 'Eva Lara' AND e.document_id = ${doc.id}`).run();
+    try {
+      await openDocument('ANA GIL');
+      await page.click('.crop-name');
+      const role = page.locator('#entry-people [data-link-field="role"]').nth(1);
+      const before = await role.inputValue();
+      const other = before === 'witness' ? 'father' : 'witness';
+
+      await role.selectOption(other);
+      await page.waitForSelector('#link-hint.error');
+      assert.match(await page.textContent('#link-hint') ?? '', /already has that role/);
+      assert.equal(await role.inputValue(), before);
+      // The browser notes down any answer that is a refusal; this one is wanted.
+      assert.deepEqual(app.troubles().filter((t) => !/status of 409/.test(t)), []);
+
+      await role.selectOption('mother');
+      await page.waitForSelector('#link-hint:not(.error)');
+      assert.equal(await role.inputValue(), 'mother');
+    } finally {
+      app.db.prepare('DELETE FROM link WHERE entry_id IN (SELECT id FROM entry WHERE document_id = ?)').run(doc.id);
+      app.db.prepare('DELETE FROM entry WHERE document_id = ?').run(doc.id);
+      app.db.prepare("DELETE FROM person WHERE name = 'Eva Lara'").run();
+    }
+  });
+
+  test('a single group of duplicates is told in the singular', async () => {
+    const [a, b] = app.db.prepare('SELECT id, hash FROM document ORDER BY id LIMIT 2').all() as Array<{ id: number; hash: string }>;
+    app.db.prepare('UPDATE document SET hash = ? WHERE id = ?').run(a!.hash, b!.id);
+    try {
+      await go('#/duplicates');
+      await page.waitForSelector('.dup-group');
+      assert.equal(await page.textContent('.search-summary'), '1 group of files with identical content.');
+    } finally {
+      app.db.prepare('UPDATE document SET hash = ? WHERE id = ?').run(b!.hash, b!.id);
+    }
+  });
+
   test('the record can be cited, in either format', async () => {
     await openDocument('ANA GIL');
     assert.equal(await page.isHidden('#record-cite-panel'), true);

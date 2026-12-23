@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
+import { registerBadRequests } from './bad-requests.js';
 import { allowedRoots, isAllowedPath } from './folders.js';
 import { indexDocument } from './search-index.js';
 import { placeIndex, placeKey, registerPlaces } from './places.js';
@@ -55,6 +56,7 @@ export interface ApiContext {
 
 export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
+  registerBadRequests(app);
   registerPlaces(app, db);
   registerPlaceLinks(app, db, ctx.gramps);
   registerProvenances(app, db);
@@ -349,18 +351,19 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       )
       .all(...values, perPage, (page - 1) * perPage);
 
-    // Tags of the returned documents, in a single query.
-    const ids = (rows as Array<{ id: number }>).map((f) => f.id);
+    // Tags of the returned documents, in a single query. The ids go as one
+    // list: SQLite takes no more than 32,766 values, and there may be more.
+    const ids = new Set((rows as Array<{ id: number }>).map((f) => f.id));
     const etiquetasPorDoc = new Map<number, Array<{ id: number; name: string; color: string | null }>>();
-    if (ids.length > 0) {
+    if (ids.size > 0) {
       const marcas = db
         .prepare(
           `SELECT de.document_id, e.id, e.name, e.color
            FROM document_tag de JOIN tag e ON e.id = de.tag_id
-           WHERE de.document_id IN (${ids.map(() => '?').join(',')})
+           WHERE de.document_id IN (SELECT value FROM json_each(?))
            ORDER BY e.position, e.name`,
         )
-        .all(...ids) as Array<{ document_id: number; id: number; name: string; color: string | null }>;
+        .all(idList(ids)) as Array<{ document_id: number; id: number; name: string; color: string | null }>;
 
       for (const m of marcas) {
         if (!etiquetasPorDoc.has(m.document_id)) etiquetasPorDoc.set(m.document_id, []);
@@ -370,15 +373,15 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
 
     // People linked from the record, also in a single query.
     const linkedByDoc = new Map<number, Array<{ name: string; gramps_id: string | null }>>();
-    if (ids.length > 0) {
+    if (ids.size > 0) {
       const links = db
         .prepare(
           `SELECT r.document_id, pe.name, pe.gramps_id
            FROM (${RECORD_PEOPLE}) r JOIN person pe ON pe.id = r.person_id
-           WHERE r.document_id IN (${ids.map(() => '?').join(',')})
+           WHERE r.document_id IN (SELECT value FROM json_each(?))
            ORDER BY r.via, r.n`,
         )
-        .all(...ids) as Array<{ document_id: number; name: string; gramps_id: string | null }>;
+        .all(idList(ids)) as Array<{ document_id: number; name: string; gramps_id: string | null }>;
 
       for (const l of links) {
         if (!linkedByDoc.has(l.document_id)) linkedByDoc.set(l.document_id, []);
@@ -710,10 +713,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
    * shows "<multiple values>" and partial tags from this.
    */
   app.post<{ Body: { documents?: number[] } }>('/api/batch/state', async (request, reply) => {
-    const ids = [...new Set((request.body?.documents ?? []).map(Number).filter(Boolean))];
-    if (ids.length === 0) return reply.code(400).send({ error: 'No documents' });
+    const ids = new Set((request.body?.documents ?? []).map(Number).filter(Boolean));
+    if (ids.size === 0) return reply.code(400).send({ error: 'No documents' });
 
-    const marks = ids.map(() => '?').join(',');
     const rows = db
       .prepare(
         `SELECT d.id, ${typeSql()} AS record_type, des.place, des.date, des.end_date, des.creator,
@@ -721,9 +723,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
          FROM document d
          LEFT JOIN suggestion p ON p.document_id = d.id
          LEFT JOIN description des ON des.document_id = d.id
-         WHERE d.id IN (${marks})`,
+         WHERE d.id IN (SELECT value FROM json_each(?))`,
       )
-      .all(...ids) as Array<Record<string, string | number | null>>;
+      .all(idList(ids)) as Array<Record<string, string | number | null>>;
 
     const fields: Record<string, { same: boolean; value: string | number | null }> = {};
     for (const f of [...BATCH_FIELDS, 'unit_id', 'provenance_id']) {
@@ -734,9 +736,9 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
     const tags = db
       .prepare(
         `SELECT tag_id AS id, COUNT(*) AS n FROM document_tag
-         WHERE document_id IN (${marks}) GROUP BY tag_id`,
+         WHERE document_id IN (SELECT value FROM json_each(?)) GROUP BY tag_id`,
       )
-      .all(...ids);
+      .all(idList(ids));
 
     return { count: rows.length, fields, tags };
   });
@@ -749,8 +751,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   app.post<{ Body: { documents?: number[]; fields?: Record<string, string | null> } }>(
     '/api/batch/describe',
     async (request, reply) => {
-      const ids = [...new Set((request.body?.documents ?? []).map(Number).filter(Boolean))];
-      if (ids.length === 0) return reply.code(400).send({ error: 'No documents' });
+      const ids = new Set((request.body?.documents ?? []).map(Number).filter(Boolean));
+      if (ids.size === 0) return reply.code(400).send({ error: 'No documents' });
 
       const changes = Object.entries(request.body?.fields ?? {}).filter(([k]) =>
         (BATCH_FIELDS as readonly string[]).includes(k),
@@ -758,8 +760,8 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       if (changes.length === 0) return reply.code(400).send({ error: 'Nothing to save' });
 
       const found = db
-        .prepare(`SELECT id FROM document WHERE id IN (${ids.map(() => '?').join(',')})`)
-        .all(...ids) as Array<{ id: number }>;
+        .prepare('SELECT id FROM document WHERE id IN (SELECT value FROM json_each(?))')
+        .all(idList(ids)) as Array<{ id: number }>;
 
       inTransaction(db, () => {
         for (const { id } of found) writeDescription(id, changes);

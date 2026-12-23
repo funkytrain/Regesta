@@ -528,7 +528,11 @@ export function registerPlaceLinks(
   const chosen = (choice: Choice): Array<{ document: number; place: Known }> => {
     const { folders, documents } = offered(gazetteer());
     const out: Array<{ document: number; place: Known }> = [];
-    const wantFolder = new Set((choice.folders ?? []).map((f) => groupKey(f.folder, f.place, f.via, f.level)));
+    const wantFolder = new Set(
+      (choice.folders ?? [])
+        .filter((f) => typeof f.place === 'string') // without its place it is none of those offered
+        .map((f) => groupKey(f.folder, f.place, f.via, f.level)),
+    );
     for (const f of folders) {
       if (choice.level === f.level || wantFolder.has(groupKey(f.folder, f.place, f.via, f.level))) {
         for (const d of f.documents) out.push({ document: d, place: { name: f.place, gramps_id: f.gramps_id } });
