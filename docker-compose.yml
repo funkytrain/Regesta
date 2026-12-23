@@ -7,7 +7,8 @@
 
 services:
   regesta:
-    # The ready-made image, published from CI: `docker compose pull` fetches it.
+    # The ready-made image of the last version: `docker compose pull` fetches
+    # it. To stay on one, put its number instead of `latest`, as in :0.2.0.
     # `build: .` stays on so that `docker compose build` compiles your own
     # copy of the code under the same name, to try a change before it is
     # released. Delete the line if you only ever pull.
