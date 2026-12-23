@@ -609,7 +609,9 @@ está en otro sitio, pon su carpeta en `REGESTA_GRAMPS_ROOTS` y reinicia.
 Regesta copia ese fichero y consulta la copia, así que **puedes tener Gramps
 abierto a la vez**. El botón *Actualizar la copia* la refresca cuando cambies algo
 en el árbol. La copia nueva se comprueba antes de sustituir a la que se está usando:
-si no es un árbol legible, te avisa y se queda la anterior.
+si no es un árbol legible, te avisa y se queda la anterior. Al actualizarla se recogen
+también los nombres que hayas corregido en Gramps: los documentos de esas personas se
+encuentran entonces por el nombre nuevo.
 
 ### Enlazar un documento con una persona
 

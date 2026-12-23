@@ -1,6 +1,7 @@
 /** The people who appear in the documents. */
 
 import type { DB } from './db.js';
+import { inTransaction } from './db.js';
 import { matchKey } from '../indexer/filename-parser.js';
 import { typeSql } from './effective.js';
 import { indexDocument } from './search-index.js';
@@ -92,6 +93,37 @@ export function linkPerson(
   return true;
 }
 
+/** Brings up to date the search of every document where a person appears. */
+function indexDocumentsOf(db: DB, person: number): void {
+  const theirs = db
+    .prepare(`SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?`)
+    .all(person) as Array<{ document_id: number }>;
+  for (const d of theirs) indexDocument(db, d.document_id);
+}
+
+/**
+ * Takes from the tree the names corrected there since each person was linked.
+ * Whoever is no longer in it, or has no name, keeps the one they had.
+ */
+export function takeNamesFromTree(db: DB, tree: Array<{ gramps_id: string; name: string }>): void {
+  const inTree = new Map(tree.map((p) => [p.gramps_id, p.name.trim()]));
+  const known = db
+    .prepare('SELECT id, gramps_id, name, match_key FROM person WHERE gramps_id IS NOT NULL')
+    .all() as Array<{ id: number; gramps_id: string; name: string; match_key: string | null }>;
+  const update = db.prepare('UPDATE person SET name = ?, match_key = ? WHERE id = ?');
+
+  inTransaction(db, () => {
+    for (const p of known) {
+      const name = inTree.get(p.gramps_id);
+      if (!name) continue;
+      const key = matchKey(name);
+      if (name === p.name && key === p.match_key) continue;
+      update.run(name, key, p.id);
+      if (name !== p.name) indexDocumentsOf(db, p.id);
+    }
+  });
+}
+
 /**
  * Returns the person corresponding to a name, creating them if needed.
  *
@@ -111,15 +143,10 @@ export function ensurePerson(db: DB, name: string, grampsId: string | null): num
       | undefined;
     db.prepare(
       `INSERT INTO person (gramps_id, name, match_key) VALUES (?, ?, ?)
-       ON CONFLICT(gramps_id) DO UPDATE SET name = excluded.name`,
+       ON CONFLICT(gramps_id) DO UPDATE SET name = excluded.name, match_key = excluded.match_key`,
     ).run(grampsId, limpio, clave);
     // Corrected in the tree: their other documents are found by the new name.
-    if (before && before.name !== limpio) {
-      const theirs = db
-        .prepare(`SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?`)
-        .all(before.id) as Array<{ document_id: number }>;
-      for (const d of theirs) indexDocument(db, d.document_id);
-    }
+    if (before && before.name !== limpio) indexDocumentsOf(db, before.id);
     // The rowid of the statement is useless: when the ON CONFLICT updates
     // instead of inserting, it carries over the one from the connection's
     // last insert, which may belong to another table.
