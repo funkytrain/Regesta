@@ -17,7 +17,7 @@
 import { watch, type FSWatcher } from 'chokidar';
 import { join, relative } from 'node:path';
 import type { DB } from '../server/db.js';
-import { index, indexOne, markMissing } from './indexer.js';
+import { index, indexOne, markMissing, settleChanged } from './indexer.js';
 import { TextReader } from './text-reader.js';
 import { inSkippedFolder } from './filename-parser.js';
 
@@ -53,6 +53,8 @@ export class Watcher {
   private queue = new Map<string, NodeJS.Timeout>();
   /** The ones that stopped moving, waiting for their turn. */
   private ready = new Set<string>();
+  /** The ones with other contents under the same name, waiting for the rest. */
+  private changed = new Set<string>();
   /** What is under way, so that stopping can wait for it. */
   private processing: Promise<void> | null = null;
   private sweepUnderWay: Promise<void> | null = null;
@@ -167,7 +169,7 @@ export class Watcher {
   }
 
   private countPending(): void {
-    this.state.pending = this.queue.size + this.ready.size;
+    this.state.pending = this.queue.size + this.ready.size + this.changed.size;
   }
 
   /**
@@ -176,25 +178,47 @@ export class Watcher {
    * than a NAS has.
    */
   private async processReady(): Promise<void> {
-    // What is added meanwhile is reached too.
-    for (const path of this.ready) {
-      this.ready.delete(path);
-      await this.process(path);
-    }
+    do {
+      // What is added meanwhile is reached too.
+      for (const path of this.ready) {
+        this.ready.delete(path);
+        await this.process(path);
+      }
+      // Files renamed together are told apart only together, so nothing is
+      // settled while there is more to come. Its turn brings back here.
+      if (this.queue.size === 0) await this.settle();
+    } while (this.ready.size > 0);
+  }
+
+  /** Settles the files that changed under the same name. */
+  private async settle(): Promise<void> {
+    const root = this.op.root;
+    if (!root || this.changed.size === 0) return;
+    const mine = this.generation;
+    const files = [...this.changed];
+    this.changed.clear();
+    await settleChanged(this.db, root, files, {
+      thumbnailDir: this.op.thumbnailDir,
+      cancelled: () => mine !== this.generation,
+      onSettled: (path) => this.noteIndexed(path),
+      onError: (path, e) => this.log(`could not index ${path}: ${String(e)}`),
+    });
+    this.countPending();
+  }
+
+  private noteIndexed(path: string): void {
+    this.readTexts();
+    this.state.processed++;
+    this.state.lastChange = new Date().toISOString();
+    this.log(`indexed: ${path}`);
   }
 
   private async process(path: string): Promise<void> {
     const root = this.op.root;
     if (!root) return;
     try {
-      const id = await indexOne(this.db, root, path, this.op.thumbnailDir);
-      if (id === null) return;
-
-      this.readTexts();
-
-      this.state.processed++;
-      this.state.lastChange = new Date().toISOString();
-      this.log(`indexed: ${path}`);
+      const id = await indexOne(this.db, root, path, this.op.thumbnailDir, (p) => this.changed.add(p));
+      if (id !== null) this.noteIndexed(path);
     } catch (e) {
       this.log(`could not index ${path}: ${String(e)}`);
     } finally {
@@ -283,6 +307,7 @@ export class Watcher {
     for (const t of this.queue.values()) clearTimeout(t);
     this.queue.clear();
     this.ready.clear();
+    this.changed.clear();
     this.countPending();
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.texts.cancel();

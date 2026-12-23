@@ -534,7 +534,10 @@ asks the disk about every file in the archive, so on a large archive over a
 slow mount it competes with the indexer itself.
 
 Files can be renamed and moved between folders freely: Regesta recognises them
-by their contents and keeps everything you wrote. If a record read from the file
+by their contents and keeps everything you wrote. That includes numbering pages
+again or swapping two names: each description follows its own image. If you
+replace a file with another that was already in the archive, the description of the
+one that is gone is kept, and comes back if that file does. If a record read from the file
 name has not been reviewed yet, correcting the name corrects it.
 
 You can also switch to another folder altogether, from the home screen. What was
@@ -579,7 +582,9 @@ work is in other files beside it.
 **Export now**, in Settings next to the backups, dumps everything to CSV and plain text
 beside the database: one row per document, the entries, who appears in each,
 the places, the tags, the classification scheme, and a `.txt` per described
-document for the long transcriptions.
+document for the long transcriptions. The name of each `.txt` ends in the number of
+the document. Exporting deletes nothing, so the folder may still hold texts from
+earlier exports, under the names they had then.
 
 Those files are readable with any spreadsheet or text editor, without
 Regesta. That is the point: if in ten years this program no longer

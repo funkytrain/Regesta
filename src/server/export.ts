@@ -193,14 +193,14 @@ export function placesCsv(db: DB): string {
   );
 }
 
-/** Tags and the documents they are applied to. */
+/** Tags and the documents they are applied to. One not in use has a row of its own. */
 export function tagsCsv(db: DB): string {
   const rows = db
     .prepare(
       `SELECT t.name, d.path, d.name AS file, dt.tagged_at
-       FROM document_tag dt
-       JOIN tag t ON t.id = dt.tag_id
-       JOIN document d ON d.id = dt.document_id
+       FROM tag t
+       LEFT JOIN document_tag dt ON dt.tag_id = t.id
+       LEFT JOIN document d ON d.id = dt.document_id
        ORDER BY t.name, d.path`,
     )
     .all() as Array<Record<string, unknown>>;
@@ -235,6 +235,7 @@ export function classificationCsv(db: DB): string {
     .prepare(
       `SELECT id, parent_id, level, title, reference_code, start_date, end_date,
               extent, creator, scope_content, notes,
+              admin_history, access, medium, condition,
               (SELECT COUNT(*) FROM document d WHERE d.unit_id = unit.id) AS documents
        FROM unit ORDER BY id`,
     )
@@ -258,10 +259,12 @@ export function classificationCsv(db: DB): string {
       'Id', 'Level', 'Title', 'Reference code', 'Start date', 'End date',
       'Extent', 'Creator', 'Scope and content', 'Notes',
       'Documents', 'Full path',
+      'Administrative history', 'Conditions of access', 'Medium', 'Condition',
     ],
     nodes.map((n) => [
       n.id, n.level, n.title, n.reference_code, n.start_date, n.end_date,
       n.extent, n.creator, n.scope_content, n.notes, n.documents, pathOf(n),
+      n.admin_history, n.access, n.medium, n.condition,
     ]),
   );
 }
@@ -394,12 +397,26 @@ export function describedIds(db: DB): number[] {
   ).map((r) => r.id);
 }
 
-/** Safe file name derived from a path inside the archive. */
-export function safeFileName(path: string): string {
-  return path
-    .replace(/[\\/]/g, '__')
-    .replace(/[<>:"|?* -]/g, '_')
-    .slice(0, 180);
+/** Room for the path in a file name, in bytes: most systems allow 255 in all. */
+const NAME_BYTES = 180;
+
+/**
+ * Safe file name for what is exported of a document, without the extension.
+ *
+ * It ends in the id of the document. The path alone does not tell them all
+ * apart once cut short and cleaned up, and of two with the same name only the
+ * last one written would be left.
+ */
+export function safeFileName(path: string, id: number): string {
+  let name = '';
+  let bytes = 0;
+  // By whole characters: an accented letter takes more than one byte.
+  for (const c of path.replace(/[\\/]/g, '__').replace(/[<>:"|?* -]/g, '_')) {
+    bytes += Buffer.byteLength(c);
+    if (bytes > NAME_BYTES) break;
+    name += c;
+  }
+  return `${name}_${id}`;
 }
 
 /**

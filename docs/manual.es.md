@@ -662,7 +662,10 @@ segundos aparece en la aplicación, con su miniatura y su texto ya buscable.
 Regesta vigila la carpeta y además la repasa entera al arrancar y cada 6 horas.
 
 Puedes **renombrar los ficheros y cambiarlos de carpeta** con libertad: Regesta los
-reconoce por su contenido y conserva todo lo que hayas escrito. Si todavía no has
+reconoce por su contenido y conserva todo lo que hayas escrito. También si vuelves a
+numerar las páginas o intercambias dos nombres: cada descripción sigue a su imagen. Si
+sustituyes un fichero por otro que ya estaba en el archivo, la descripción del que
+desaparece se conserva, y vuelve si el fichero vuelve. Si todavía no has
 revisado la ficha que se leyó del nombre, al corregir el nombre se corrige también.
 
 El texto de los documentos se lee en segundo plano. Con un archivo grande, la
@@ -748,7 +751,9 @@ carpeta `exportacion/`:
 
 Los CSV usan punto y coma, que es lo que espera Excel en español, así que se
 abren con doble clic. Las fichas de texto llevan la transcripción completa, que
-en una celda de hoja de cálculo se lee mal.
+en una celda de hoja de cálculo se lee mal. El nombre de cada una termina en el número
+del documento. Exportar no borra nada, así que en la carpeta pueden quedar fichas de
+exportaciones anteriores, con el nombre que tenían entonces.
 
 `people-in-entries.csv` es el que convierte el archivo en algo cruzable: una
 fila por persona y partida, con el papel, la certeza, la fecha y el lugar. Con

@@ -206,28 +206,78 @@ function diskChecker(root: string): (relativePath: string) => Promise<boolean> {
   };
 }
 
+interface Registered {
+  id: number;
+  path: string;
+  hash: string;
+  bytes: number;
+  mtime: string | null;
+}
+
+/** Whether the file at the path of a document still has the contents registered. */
+async function stillHolds(root: string, d: Registered): Promise<boolean> {
+  try {
+    const path = join(root, d.path);
+    const info = await stat(path);
+    if (info.size !== d.bytes) return false;
+    if (info.mtime.toISOString() === d.mtime) return true;
+    return (await computeHash(path)) === d.hash;
+  } catch {
+    return true; // one that cannot be read now proves nothing
+  }
+}
+
 /**
  * Finds the registered document a file has been moved or renamed from: same
- * content (hash), a different path, and nothing left at the old path. Returns
- * its id, or null if this is a new file (or a copy: the original is still
- * there).
+ * content (hash), a different path, and that content no longer at the old
+ * path. Returns null if this is a new file, or a copy: the original is still
+ * there.
+ *
+ * That there is a file at the old path is not enough to call it a copy: when
+ * the pages of a book are numbered again, each one takes the name another had.
  */
 async function findMovedFrom(
   db: DB,
   root: string,
   hash: string,
   rel: string,
-): Promise<number | null> {
+): Promise<Registered | null> {
+  // The same contents as before under the same name: nothing has moved here.
+  if (db.prepare('SELECT 1 FROM document WHERE path = ? AND hash = ?').get(rel, hash)) return null;
+
   const candidates = db
-    .prepare('SELECT id, path FROM document WHERE hash = ? AND path != ? ORDER BY present ASC, id')
-    .all(hash, rel) as Array<{ id: number; path: string }>;
+    .prepare(
+      `SELECT id, path, hash, bytes, mtime FROM document
+       WHERE hash = ? AND path != ? ORDER BY present ASC, id`,
+    )
+    .all(hash, rel) as unknown as Registered[];
   if (candidates.length === 0) return null;
   const isOnDisk = diskChecker(root);
   for (const c of candidates) {
-    // The old path is gone: this is the same document, moved.
-    if (!(await isOnDisk(c.path))) return c.id;
+    if (!(await isOnDisk(c.path)) || !(await stillHolds(root, c))) return c;
   }
   return null;
+}
+
+/** Where a document waits when another file has taken its name. */
+const REPLACED = '(replaced)';
+
+/**
+ * Takes a document off its path, which now belongs to another one. Everything
+ * written about it is kept, and it is recognised by its contents wherever they
+ * turn up, like any other file that has moved.
+ */
+function setAsideReplaced(db: DB, d: { id: number; path: string }): void {
+  db.prepare('UPDATE document SET path = ?, present = 0 WHERE id = ?').run(
+    join(REPLACED, String(d.id), d.path),
+    d.id,
+  );
+}
+
+/** The path a document had before being set aside, or the one it has. */
+function pathOnDisk(path: string): string {
+  const parts = path.split(sep);
+  return parts[0] === REPLACED ? parts.slice(2).join(sep) : path;
 }
 
 /** Points an existing document at its new path, keeping all its metadata. */
@@ -254,7 +304,7 @@ function adoptMoved(
     unit_id: number | null;
   };
   const unitId =
-    before.unit_id === findUnitForFolder(db, before.path)
+    before.unit_id === findUnitForFolder(db, pathOnDisk(before.path))
       ? ensureUnitForFolder(db, f.rel)
       : before.unit_id;
 
@@ -432,11 +482,10 @@ async function setAsideOtherFolder(db: DB, root: string): Promise<void> {
     | undefined;
   if (!last || last.root === root) return;
 
-  type Registered = { id: number; path: string; hash: string; bytes: number; mtime: string | null };
   const clashes: Array<Registered & { size: number; changed: string }> = [];
   for (const d of db
     .prepare('SELECT id, path, hash, bytes, mtime FROM document')
-    .all() as Registered[]) {
+    .all() as unknown as Registered[]) {
     const info = await stat(join(root, d.path)).catch(() => null);
     if (info?.isFile()) clashes.push({ ...d, size: info.size, changed: info.mtime.toISOString() });
   }
@@ -463,6 +512,22 @@ async function setAsideOtherFolder(db: DB, root: string): Promise<void> {
   });
 }
 
+interface Outcome {
+  id: number;
+  outcome: 'unchanged' | 'updated' | 'moved' | 'added';
+  isCopy: boolean;
+  /** The document that had this path until now, if another one has taken it. */
+  replaced?: number;
+}
+
+/** Whether a file has other contents, or may have, than those under its name. */
+function hasChanged(db: DB, rel: string, info: { size: number; mtime: Date }): boolean {
+  const d = db.prepare('SELECT bytes, mtime FROM document WHERE path = ?').get(rel) as
+    | { bytes: number; mtime: string | null }
+    | undefined;
+  return d !== undefined && (d.bytes !== info.size || d.mtime !== info.mtime.toISOString());
+}
+
 /**
  * Brings up to date what is registered about one file. Returns its document
  * and what happened to it.
@@ -474,11 +539,9 @@ async function registerFile(
   info: { size: number; mtime: Date },
   /** Null to leave the thumbnails for later. */
   thumbnailDir: string | null,
-): Promise<{
-  id: number;
-  outcome: 'unchanged' | 'updated' | 'moved' | 'added';
-  isCopy: boolean;
-}> {
+  /** The fingerprint, if it has been worked out already. */
+  knownHash?: string,
+): Promise<Outcome> {
   const rel = relative(root, absolute);
   const name = basename(absolute);
   const ext = extname(name).toLowerCase();
@@ -500,10 +563,9 @@ async function registerFile(
     return { id: existing.id, outcome: 'unchanged', isCopy: false };
   }
 
-  const hash = await computeHash(absolute);
-  // Is this a file the user has moved? Same content, different path, and the
-  // old path no longer exists.
-  const movedFrom = existing ? null : await findMovedFrom(db, root, hash, rel);
+  const hash = knownHash ?? (await computeHash(absolute));
+  // Is this a file the user has moved? It may have taken the name of another.
+  const movedFrom = await findMovedFrom(db, root, hash, rel);
 
   const m = thumbnailDir === null ? null : await makeThumbnail(absolute, hash, thumbnailDir);
   const thumbnail = m?.path ?? null;
@@ -511,23 +573,36 @@ async function registerFile(
   const height = m?.height ?? null;
 
   return inTransaction(db, () => {
-    if (existing) {
+    // Looked up again: the sweep and the watcher may be at the same file, and
+    // the other one may have finished in the meantime.
+    const here = db.prepare('SELECT id, path, hash FROM document WHERE path = ?').get(rel) as
+      | { id: number; path: string; hash: string }
+      | undefined;
+    const from =
+      movedFrom &&
+      here?.hash !== hash &&
+      db.prepare('SELECT 1 FROM document WHERE id = ? AND path = ?').get(movedFrom.id, movedFrom.path)
+        ? movedFrom
+        : null;
+
+    if (from) {
+      if (here) setAsideReplaced(db, here);
+      adoptMoved(db, from.id, {
+        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
+      });
+      return { id: from.id, outcome: 'moved', isCopy: false, replaced: here?.id };
+    }
+
+    if (here) {
       db.prepare(
         `UPDATE document
          SET hash = ?, bytes = ?, mtime = ?, mime = ?, thumbnail = COALESCE(?, thumbnail),
              width = COALESCE(?, width), height = COALESCE(?, height),
              present = 1, seen_at = datetime('now')
          WHERE id = ?`,
-      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, existing.id);
-      indexDocument(db, existing.id);
-      return { id: existing.id, outcome: 'updated', isCopy: false };
-    }
-
-    if (movedFrom !== null) {
-      adoptMoved(db, movedFrom, {
-        rel, name, ext, bytes: info.size, mtime, hash, thumbnail, width, height,
-      });
-      return { id: movedFrom, outcome: 'moved', isCopy: false };
+      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, here.id);
+      indexDocument(db, here.id);
+      return { id: here.id, outcome: 'updated', isCopy: false };
     }
 
     const isCopy = Boolean(db.prepare('SELECT 1 FROM document WHERE hash = ?').get(hash));
@@ -546,6 +621,64 @@ async function registerFile(
     indexDocument(db, id);
     return { id, outcome: 'added', isCopy };
   });
+}
+
+/**
+ * Brings up to date the files whose contents changed under a name already
+ * registered. They have to be looked at together, once the new names are in.
+ *
+ * Such a file was either edited, and then it is the same document, or it is
+ * another one that took the name: pages numbered again, two names swapped.
+ * One by one they cannot be told apart. If 'page 1' is a new image, only
+ * finding its old contents in 'page 2' says that its description goes there.
+ */
+export async function settleChanged(
+  db: DB,
+  root: string,
+  files: Iterable<string>,
+  op: {
+    thumbnailDir: string | null;
+    onSettled?: (absolute: string, r: Outcome) => void;
+    onError?: (absolute: string, e: unknown) => void;
+    cancelled?: () => boolean;
+  },
+): Promise<void> {
+  type Changed = { absolute: string; info: { size: number; mtime: Date }; hash: string };
+  const attempt = async (absolute: string, fn: () => Promise<void>): Promise<void> => {
+    try {
+      await fn();
+    } catch (e) {
+      op.onError?.(absolute, e);
+    }
+  };
+  const register = (f: Changed): Promise<void> =>
+    attempt(f.absolute, async () => {
+      const r = await registerFile(db, root, f.absolute, f.info, op.thumbnailDir, f.hash);
+      op.onSettled?.(f.absolute, r);
+    });
+
+  const changed: Changed[] = [];
+  for (const absolute of files) {
+    if (op.cancelled?.()) return;
+    await attempt(absolute, async () => {
+      const info = await stat(absolute);
+      changed.push({ absolute, info, hash: await computeHash(absolute) });
+    });
+  }
+
+  // What has moved goes first. Whoever is left under its own name was edited.
+  const edited: Changed[] = [];
+  for (const f of changed) {
+    if (op.cancelled?.()) return;
+    await attempt(f.absolute, async () => {
+      if (await findMovedFrom(db, root, f.hash, relative(root, f.absolute))) await register(f);
+      else edited.push(f);
+    });
+  }
+  for (const f of edited) {
+    if (op.cancelled?.()) return;
+    await register(f);
+  }
 }
 
 /**
@@ -579,6 +712,17 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
   summary.total = files.length;
 
   const seen = new Set<string>();
+  const thumbnailDir = op.thumbnails === false ? null : op.thumbnailDir;
+  /** Left for the end, when it is known where everything else is. */
+  const changed: string[] = [];
+  /** Documents whose name was taken by another. */
+  const replaced = new Set<number>();
+  const count = (absolute: string, r: Outcome): void => {
+    seen.add(relative(op.root, absolute));
+    if (r.outcome !== 'unchanged') summary[r.outcome]++;
+    if (r.isCopy) summary.duplicates++;
+    if (r.replaced !== undefined) replaced.add(r.replaced);
+  };
 
   let complete = true;
   for (let i = 0; i < files.length; i++) {
@@ -591,15 +735,27 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
     op.onProgress?.(i + 1, files.length, rel);
 
     try {
-      const thumbnails = op.thumbnails === false ? null : op.thumbnailDir;
-      const r = await registerFile(db, op.root, absolute, await stat(absolute), thumbnails);
-      seen.add(rel);
-      if (r.outcome !== 'unchanged') summary[r.outcome]++;
-      if (r.isCopy) summary.duplicates++;
+      const info = await stat(absolute);
+      if (hasChanged(db, rel, info)) changed.push(absolute);
+      else count(absolute, await registerFile(db, op.root, absolute, info, thumbnailDir));
     } catch {
       summary.errors++;
     }
   }
+
+  if (complete) {
+    await settleChanged(db, op.root, changed, {
+      thumbnailDir,
+      cancelled: op.cancelled,
+      onSettled: count,
+      onError: () => summary.errors++,
+    });
+    if (op.cancelled?.()) complete = false;
+  }
+
+  // The ones replaced whose own contents did not turn up anywhere.
+  const aside = db.prepare('SELECT 1 FROM document WHERE id = ? AND present = 0');
+  for (const id of replaced) if (aside.get(id)) summary.missing++;
 
   // Whatever was registered and no longer appears on disk is flagged missing.
   // Not being in the list is not enough: it was made when the sweep started,
@@ -652,13 +808,15 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
  * going over thousands of files every time one is copied would be absurd.
  *
  * Returns the document identifier, or null if the file is not indexable or is
- * already gone.
+ * already gone. With `later`, a file whose contents changed under the same
+ * name is handed to it instead, to be settled along with the others.
  */
 export async function indexOne(
   db: DB,
   root: string,
   absolutePath: string,
   thumbnailDir: string,
+  later?: (absolutePath: string) => void,
 ): Promise<number | null> {
   const name = basename(absolutePath);
   const ext = extname(name).toLowerCase();
@@ -674,6 +832,10 @@ export async function indexOne(
     return null; // it vanished between the notification and the read
   }
   if (!info.isFile()) return null;
+  if (later && hasChanged(db, relative(root, absolutePath), info)) {
+    later(absolutePath);
+    return null;
+  }
 
   return (await registerFile(db, root, absolutePath, info, thumbnailDir)).id;
 }

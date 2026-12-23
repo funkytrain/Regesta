@@ -97,7 +97,7 @@ export function registerExport(app: FastifyInstance, ctx: ApiContext): void {
         const text = documentText(db, id);
         if (!text) continue;
         const path = (db.prepare('SELECT path FROM document WHERE id = ?').get(id) as { path: string }).path;
-        await writeFile(join(target, 'documents', `${safeFileName(path)}.txt`), text, 'utf8');
+        await writeFile(join(target, 'documents', `${safeFileName(path, id)}.txt`), text, 'utf8');
         written++;
       }
 
