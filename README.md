@@ -29,8 +29,7 @@ that a family tree program was never meant to catalogue.
 
 **Home.** What the archive holds at a glance: documents, years covered,
 records still to review and duplicate groups, broken down by record type and
-by format. It also shows whether folder watching is active and how much of
-your Gramps tree is connected.
+by format. It also shows whether folder watching is active.
 
 ![The home screen, showing what the archive holds](docs/screenshots/home.png)
 
@@ -77,8 +76,8 @@ anything by itself.
 
 ![Groups of files with identical content](docs/screenshots/duplicates.png)
 
-> The screenshots come from a real working archive. Names and paths in some
-> of them have been blacked out.
+> Everything in the screenshots is invented: they show the archive that
+> `npm run demo` makes, with one more duplicate and a made-up Gramps tree.
 
 ## What it does
 
@@ -275,7 +274,7 @@ src/indexer/   walks the folder, reads file names, extracts text
 src/server/    API, Gramps reader, export
 src/web/       interface
 profiles/      archive vocabularies
-tests/         written against real file names; tests/ui drives a real browser
+tests/         invented file names shaped like real ones; tests/ui drives a real browser
 ```
 
 ```bash

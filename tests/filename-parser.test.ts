@@ -9,54 +9,54 @@ import {
 } from '../src/indexer/filename-parser.ts';
 
 /**
- * The test cases are real file names from the reference archive, typos and
- * all. If the parser stops reading them, assisted cataloguing breaks.
+ * The people are invented, but the file names keep the shape of real ones,
+ * typos and all. If the parser stops reading them, assisted cataloguing breaks.
  */
 
 describe('parseName - the usual pattern', () => {
   test('reads record type, name and year', () => {
-    const r = parseName('BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg');
+    const r = parseName('BAUTISMO CASILDA MOLL FERRIZ 1793.jpg');
     assert.equal(r.recordType, 'baptism');
-    assert.equal(r.name, 'VICENTA MOLL MARTINEZ');
-    assert.equal(r.year, 1799);
+    assert.equal(r.name, 'CASILDA MOLL FERRIZ');
+    assert.equal(r.year, 1793);
     assert.equal(r.page, null);
     assert.ok(r.confidence >= 0.9);
   });
 
   test('separates the page number from the year', () => {
-    const r = parseName('BAUTISMO YSABEL MARIA DEL GROSSO SAURA 1596 2.jpg');
-    assert.equal(r.year, 1596);
+    const r = parseName('BAUTISMO YSABEL MARIA DEL GROSSO SAURA 1583 2.jpg');
+    assert.equal(r.year, 1583);
     assert.equal(r.page, 2);
     assert.equal(r.name, 'YSABEL MARIA DEL GROSSO SAURA');
   });
 
   test('splits the two spouses of a marriage licence', () => {
     const r = parseName(
-      'EXPEDIENTE MATRIMONIAL AGUSTIN BELDA RICO Y ANGELA MARIA TOLEDO ARCE 1816 3.jpg',
+      'EXPEDIENTE MATRIMONIAL TADEO BELDA RICO Y BRIGIDA MARIA TOLEDO ARCE 1821 3.jpg',
     );
     assert.equal(r.recordType, 'marriage_licence');
-    assert.equal(r.name, 'AGUSTIN BELDA RICO');
-    assert.equal(r.secondName, 'ANGELA MARIA TOLEDO ARCE');
+    assert.equal(r.name, 'TADEO BELDA RICO');
+    assert.equal(r.secondName, 'BRIGIDA MARIA TOLEDO ARCE');
     assert.equal(r.page, 3);
   });
 
   test('does not split a compound name containing the joiner with no valid second name', () => {
-    const r = parseName('BAUTISMOS FRANCISCA MARIA GERONIMA Y JUANA MARIA TERESA ROIG ALBERO 1684.jpg');
+    const r = parseName('BAUTISMOS ESPERANZA MARIA LUCRECIA Y BEATRIZ MARIA ELVIRA ROIG ALBERO 1673.jpg');
     // Here the split is right: there is enough name on both sides.
     assert.ok(r.name && r.name.length > 0);
-    assert.equal(r.year, 1684);
+    assert.equal(r.year, 1673);
   });
 });
 
 describe('parseName - real typos from the archive', () => {
   test('accepts BAUUTISMO as a baptism and flags it', () => {
-    const r = parseName('BAUUTISMO PERE TOMAS TORMO MASSANA 1642.jpg');
+    const r = parseName('BAUUTISMO PERE TOMAS TORMO MASSANA 1637.jpg');
     assert.equal(r.recordType, 'baptism');
     assert.ok(r.warnings.includes('typo_in_type'));
   });
 
   test('acepta BAUTIZO como baptism', () => {
-    assert.equal(parseName('BAUTIZO JUANA MARIA SALAS PRIETO 1795.jpg').recordType, 'baptism');
+    assert.equal(parseName('BAUTIZO ELVIRA MARIA SALAS PRIETO 1791.jpg').recordType, 'baptism');
   });
 
   test('acepta VELACION sin tilde', () => {
@@ -66,26 +66,26 @@ describe('parseName - real typos from the archive', () => {
 
 describe('parseName - cases that need reviewing', () => {
   test('flags an impossible year rather than accepting it', () => {
-    const r = parseName('BAUTISMO MARIA SCOLASTICA BOIX GALCERAN 1165.jpg');
-    assert.equal(r.year, 1165);
+    const r = parseName('BAUTISMO MARIA PERPETUA BOIX GALCERAN 1174.jpg');
+    assert.equal(r.year, 1174);
     assert.ok(r.warnings.includes('year_out_of_range'));
     assert.ok(r.confidence < 0.9, 'the confidence must drop so it surfaces for review');
   });
 
   test('flags a missing year', () => {
-    const r = parseName('DEFUNCION JUANA RUIZ.jpg');
+    const r = parseName('DEFUNCION BRIGIDA RUIZ.jpg');
     assert.equal(r.year, null);
     assert.ok(r.warnings.includes('no_year'));
   });
 
   test('reconoce la marca POSIBLE del usuario', () => {
-    const r = parseName('POSIBLE JOSEPH ALBALAT Y ADELA (LUCIA) DE LA ROSA 1715.jpg');
+    const r = parseName('POSIBLE MIQUEL ALBALAT Y CASILDA (INES) DE LA TORRE 1722.jpg');
     assert.ok(r.warnings.includes('flagged_by_user'));
-    assert.equal(r.year, 1715);
+    assert.equal(r.year, 1722);
   });
 
   test('a file starting with the name is left for review', () => {
-    const r = parseName('LLEONOR HIERONIMA VILAPLANA BAÑO 1593.jpg');
+    const r = parseName('LLEONOR CASILDA VILAPLANA BAÑO 1588.jpg');
     assert.equal(r.recordType, 'unknown');
     assert.ok(r.warnings.includes('unrecognised_type'));
   });
@@ -128,9 +128,9 @@ describe('isSkippedFolder', () => {
   });
 
   test('a snapshot path is skipped at any depth, as the watcher checks it', () => {
-    const path = '/documents/#snapshot/GMT+02-2026.09.25-05.05.10/VARIOS/MATRIMONIO 1614.jpg';
+    const path = '/documents/#snapshot/GMT+02-2026.09.25-05.05.10/VARIOS/MATRIMONIO 1617.jpg';
     assert.ok(path.split(/[\\/]/).some(isSkippedFolder));
-    assert.ok(!'/documents/VARIOS/MATRIMONIO 1614.jpg'.split(/[\\/]/).some(isSkippedFolder));
+    assert.ok(!'/documents/VARIOS/MATRIMONIO 1617.jpg'.split(/[\\/]/).some(isSkippedFolder));
   });
 });
 
@@ -139,11 +139,11 @@ describe('looksLikeCertificate', () => {
   // photographs. Reading the names of those produces invented records with
   // impossible years.
   const noSonCertificados = [
-    'FireShot Capture 807 - Índices Sacramentales - [www.raicesreinovalencia.com].png',
+    'FireShot Capture 214 - Índices Parroquiales - [www.example.org].png',
     '116-5.pdf',
-    '804-Texto en formato editable (Word, Open Office...)-477-1-10-20201117.pdf',
+    '310-Plantilla en formato editable (Word, Open Office...)-215-1-10-20190304.pdf',
     '004.jpg',
-    'editum,+7941-37781-1-CE.pdf',
+    'editum,+3052-21467-1-CE.pdf',
     'IMG_20240315.jpg',
   ];
   for (const n of noSonCertificados) {
@@ -153,9 +153,9 @@ describe('looksLikeCertificate', () => {
   }
 
   const siLoSon = [
-    'BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg',
-    'EXPEDIENTE MATRIMONIAL JOSEF TOLEDO Y CLARA ARCE 1784 1.jpg',
-    'ACTA DE NACIMIENTO DE ARSENIO CAMPOS RODRIGUEZ.pdf',
+    'BAUTISMO CASILDA MOLL FERRIZ 1793.jpg',
+    'EXPEDIENTE MATRIMONIAL TADEO TOLEDO Y BRIGIDA ARCE 1788 1.jpg',
+    'ACTA DE NACIMIENTO DE FABIAN CAMPOS BELTRAN.pdf',
   ];
   for (const n of siLoSon) {
     test(`accepts "${n.slice(0, 34)}…"`, () => {
@@ -176,7 +176,7 @@ describe('matchKey - spellings of the 16th to 19th centuries', () => {
     ['LLEONOR', 'LEONOR'],
     ['CATHALINA', 'CATALINA'],
     ['FERNANDEZ', 'FERNANDES'],
-    ['BURLÓ', 'BURLO'],
+    ['MIRÓ', 'MIRO'],
   ];
 
   for (const [a, b] of equivalentes) {
@@ -220,8 +220,8 @@ describe('parseName - spans of years', () => {
   }
 
   test('a single year has no end year', () => {
-    const r = parseName('BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg');
-    assert.equal(r.year, 1799);
+    const r = parseName('BAUTISMO CASILDA MOLL FERRIZ 1793.jpg');
+    assert.equal(r.year, 1793);
     assert.equal(r.endYear, null);
   });
 
@@ -282,7 +282,7 @@ describe('parseName - words around the record type', () => {
   });
 
   test('archive signatures and downloads are not records', () => {
-    for (const f of ['AHPJA_39474_0001.jpg', 'chrome_2qK3oUTPBk.png', 'ReadMe.pdf', 'Dialnet-Presas-2296139.pdf']) {
+    for (const f of ['AHPJA_20518_0001.jpg', 'chrome_7hW2mRQLdx.png', 'ReadMe.pdf', 'Dialnet-Molinos-1804527.pdf']) {
       assert.equal(looksLikeCertificate(f), false, f);
     }
     assert.equal(looksLikeCertificate('NACIMIENTO LUIS PEREZ LOPEZ 1871.jpg'), true);

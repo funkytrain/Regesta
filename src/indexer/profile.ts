@@ -44,7 +44,7 @@ export type RecordType = (typeof RECORD_TYPES)[number];
  * Record types whose file name says where before it says who.
  *
  * A census covers a whole town, so what follows the type is the place:
- * 'CENSO VALVERDE 1824 - CUARTEL 9º', 'PADRON VALVERDE 1841'. Read as a
+ * 'CENSO VALVERDE 1827 - CUARTEL 4º', 'PADRON VALVERDE 1841'. Read as a
  * person, 'VALVERDE' ends up among the people. A person may still come
  * after the year, when the file is the extract for one household:
  * 'CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO'.
@@ -122,18 +122,18 @@ export interface ArchiveProfile {
   /**
    * Words that start a street address. In a census, what follows one is the
    * address, number included, and not a person or a page:
-   * 'PADRON TORREMOLAR 1841 BENITO URRUTIA CALLE DEL HORNO 25'.
+   * 'PADRON TORREMOLAR 1846 BENITO URRUTIA CALLE DEL HORNO 17'.
    */
   streetWords?: string[];
-  /** Words that announce a page number at the end: 'CITA MOZO 1923 PAG 6'. */
+  /** Words that announce a page number at the end: 'CITA MOZO 1926 PAG 4'. */
   pageWords?: string[];
   /**
    * Words that cite the register a record is in, before its number or the
-   * years it covers: 'LM' in 'MATRIMONIO … 1695, LM 1684-1703'. Those years
+   * years it covers: 'LM' in 'MATRIMONIO … 1692, LM 1681-1702'. Those years
    * are the book's, not the record's.
    */
   bookWords?: string[];
-  /** Words that cite a folio, before its number: 'F.' in '…, F. 86r'. */
+  /** Words that cite a folio, before its number: 'F.' in '…, F. 73r'. */
   folioWords?: string[];
   /**
    * Words after which a folder or a file names the place of the record:
@@ -363,9 +363,9 @@ interface Compiled {
   streetWord: RegExp | null;
   /** A page number announced by a word, at the end ('PAG 6'). */
   pageWord: RegExp | null;
-  /** A register cited with its number or its years ('LM 1684-1703'). */
+  /** A register cited with its number or its years ('LM 1681-1702'). */
   bookRef: RegExp | null;
-  /** A folio cited with its number ('F. 86r'). */
+  /** A folio cited with its number ('F. 73r'). */
   folioRef: RegExp | null;
   /** A word that only names a place, anywhere. */
   placeWord: RegExp | null;

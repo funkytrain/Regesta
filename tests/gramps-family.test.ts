@@ -27,20 +27,20 @@ function construir(path: string): void {
   const event = (type: number, year: number) =>
     JSON.stringify({ type: { value: type }, date: { dateval: [0, 0, year, false] } });
 
-  bd.prepare('INSERT INTO event VALUES (?, ?, ?)').run('h-boda', 'E1', event(1, 1717));
-  bd.prepare('INSERT INTO event VALUES (?, ?, ?)').run('h-baut', 'E2', event(15, 1690));
+  bd.prepare('INSERT INTO event VALUES (?, ?, ?)').run('h-boda', 'E1', event(1, 1723));
+  bd.prepare('INSERT INTO event VALUES (?, ?, ?)').run('h-baut', 'E2', event(15, 1698));
 
   bd.prepare('INSERT INTO person VALUES (?, ?, ?, ?, ?)').run(
-    'h-alonso',
+    'h-fadrique',
     'I1',
-    'Alonso',
+    'Fadrique',
     'Lorenzo Royo',
     JSON.stringify({ event_ref_list: [{ ref: 'h-baut' }] }),
   );
   bd.prepare('INSERT INTO person VALUES (?, ?, ?, ?, ?)').run(
-    'h-cathalina',
+    'h-casilda',
     'I2',
-    'Cathalina',
+    'Casilda',
     'de Beltran',
     JSON.stringify({ event_ref_list: [] }),
   );
@@ -49,8 +49,8 @@ function construir(path: string): void {
     'h-fam',
     'F1',
     JSON.stringify({
-      father_handle: 'h-alonso',
-      mother_handle: 'h-cathalina',
+      father_handle: 'h-fadrique',
+      mother_handle: 'h-casilda',
       event_ref_list: [{ ref: 'h-boda' }],
     }),
   );
@@ -77,7 +77,7 @@ describe('GrampsReader · events de familia', () => {
       ['I1', 'I2'],
       'el marriage debe atribuirse al padre y a la madre de la familia',
     );
-    assert.equal(bodas[0]!.year, 1717);
+    assert.equal(bodas[0]!.year, 1723);
 
     reader.close();
   });
@@ -99,9 +99,9 @@ describe('GrampsReader · events de familia', () => {
       reader.eventsOfPerson(handle).map(
         (e) => `${e.date} ${e.type}: ${e.participants.map((p) => `${p.name} (${p.role})`).join(', ')}`,
       );
-    const wedding = '1717 Marriage: Alonso Lorenzo Royo (Spouse), Cathalina de Beltran (Spouse)';
-    assert.deepEqual(shown('h-alonso'), ['1690 Baptism: Alonso Lorenzo Royo (Participant)', wedding]);
-    assert.deepEqual(shown('h-cathalina'), [wedding]);
+    const wedding = '1723 Marriage: Fadrique Lorenzo Royo (Spouse), Casilda de Beltran (Spouse)';
+    assert.deepEqual(shown('h-fadrique'), ['1698 Baptism: Fadrique Lorenzo Royo (Participant)', wedding]);
+    assert.deepEqual(shown('h-casilda'), [wedding]);
     reader.close();
   });
 
@@ -112,8 +112,8 @@ describe('GrampsReader · events de familia', () => {
     bd.prepare('INSERT INTO person VALUES (?, ?, ?, ?, ?)').run('h-hijo', 'I3', 'Juan', 'Lorenzo', '{}');
     bd.prepare('UPDATE family SET json_data = ? WHERE handle = ?').run(
       JSON.stringify({
-        father_handle: 'h-alonso',
-        mother_handle: 'h-cathalina',
+        father_handle: 'h-fadrique',
+        mother_handle: 'h-casilda',
         child_ref_list: [{ ref: 'h-hijo' }],
         event_ref_list: [{ ref: 'h-boda' }],
       }),
@@ -124,12 +124,12 @@ describe('GrampsReader · events de familia', () => {
     const reader = new GrampsReader(copy);
     assert.deepEqual(reader.portrait('I3'), {
       events: [],
-      parents: ['Alonso Lorenzo Royo', 'Cathalina de Beltran'],
+      parents: ['Fadrique Lorenzo Royo', 'Casilda de Beltran'],
       spouses: [],
     });
-    const alonso = reader.portrait('I1')!;
-    assert.deepEqual(alonso.spouses, ['Cathalina de Beltran']);
-    assert.deepEqual(alonso.events.map((e) => `${e.date} ${e.type}`), ['1690 Baptism', '1717 Marriage']);
+    const fadrique = reader.portrait('I1')!;
+    assert.deepEqual(fadrique.spouses, ['Casilda de Beltran']);
+    assert.deepEqual(fadrique.events.map((e) => `${e.date} ${e.type}`), ['1698 Baptism', '1723 Marriage']);
     reader.close();
   });
 
@@ -139,12 +139,12 @@ describe('GrampsReader · events de familia', () => {
     const bd = new DatabaseSync(copy);
     bd.prepare('UPDATE person SET json_data = ? WHERE handle = ?').run(
       JSON.stringify({ event_ref_list: [{ ref: 'h-boda', role: { value: 6 } }] }),
-      'h-alonso',
+      'h-fadrique',
     );
     bd.close();
 
     const reader = new GrampsReader(copy);
-    const [wedding, ...others] = reader.eventsOfPerson('h-alonso');
+    const [wedding, ...others] = reader.eventsOfPerson('h-fadrique');
     assert.deepEqual(others, []);
     assert.deepEqual(wedding!.participants.map((p) => p.role), ['Groom', 'Spouse']);
     reader.close();

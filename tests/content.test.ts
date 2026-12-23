@@ -24,12 +24,12 @@ before(() => {
 
   const meter = bd.prepare('INSERT INTO document_search (text, document_id) VALUES (?, ?)');
   meter.run(
-    'ANTE MI DICHO ESCRIBANO Y TESTIGOS PARECIERON SALVADOR PEREZ DE LEON ' +
-      'Y MARIA DE SANGUESA VECINOS DE ESTA VILLA',
+    'ANTE MI DICHO ESCRIBANO Y TESTIGOS PARECIERON FABIAN PEREZ DE ARLANZA ' +
+      'Y MARIA DE SIGUENZA VECINOS DE ESTA VILLA',
     1,
   );
-  meter.run('PADRON DE TERUEL DE 1841. FRANCISCA ARNAU, HIJA DE PEDRO Y JOSEFA CANO, EDAD 50', 2);
-  meter.run('VISITA AL ARCHIVO: SAN NICOLAS BAUTISMOS. GERONIMA MEDINA 1576, QL 1566-1583', 3);
+  meter.run('PADRON DE TERUEL DE 1841. CASILDA ARNAU, HIJA DE PEDRO Y JOSEFA CANO, EDAD 50', 2);
+  meter.run('VISITA AL ARCHIVO: SAN ROQUE BAUTISMOS. LUCRECIA MEDINA 1571, QL 1561-1579', 3);
 });
 
 after(() => bd.close());
@@ -51,8 +51,8 @@ describe('search inside the documents', () => {
   });
 
   test('ignores diacritics, like the rest of the search', () => {
-    // 'SANGUESA' without the diaeresis must find 'SANGÜESA' and back.
-    assert.equal(buscar('"sanguesa"*').length, 1);
+    // 'SIGUENZA' without the diaeresis must find 'SIGÜENZA' and back.
+    assert.equal(buscar('"siguenza"*').length, 1);
   });
 
   test('a quoted phrase is matched literally', () => {
@@ -62,8 +62,8 @@ describe('search inside the documents', () => {
   });
 
   test('several loose words all have to be present', () => {
-    assert.equal(buscar('"salvador"* AND "sanguesa"*').length, 1);
-    assert.equal(buscar('"salvador"* AND "geronima"*').length, 0);
+    assert.equal(buscar('"fabian"* AND "siguenza"*').length, 1);
+    assert.equal(buscar('"fabian"* AND "lucrecia"*').length, 0);
   });
 
   test('devuelve el fragmento donde aparece lo buscado', () => {

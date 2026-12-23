@@ -107,7 +107,7 @@ Words in a file name that are not a person. All of them are optional.
   `GUIA`, `NOTA`, `VISITA`, `BOOK`, `NOTES`. A file of no recognised type with
   one anywhere in its name is about no one.
 - `pageWords`: words announcing a page at the end, `PAG`, `PAGE`.
-  `... 1923 PAG 6` is page 6.
+  `... 1926 PAG 4` is page 4.
 - `streetWords`: words starting an address, `CALLE`, `STREET`. In a census the
   address, number included, goes with the place and not with the people or
   the page.
@@ -122,7 +122,7 @@ Words in a file name that are not a person. All of them are optional.
 How a register and a folio are cited after the year, `LM`, `LIBRO`, `BOOK`,
 `VOL` and `F.`, `FOLIO`. In `BAUTISMO TOMAS VIDAL 1632, VALVERDE, LB 4, F. 23`
 they come off, and what is left after the year is the place. The years of a
-register (`LM 1684-1703`) are not the date of the record. Optional.
+register (`LM 1681-1702`) are not the date of the record. Optional.
 
 ### `placeMarkers`, `archiveWords`, `regionWords`
 

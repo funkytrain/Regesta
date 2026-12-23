@@ -28,8 +28,8 @@ const gramps = {
   eventsWithPerson: () => [
     { event_id: 'E1', type: 'Bautismo', type_code: 15, date: '1681', year: 1681, place: null, person_id: 'I1', person: 'Abelardo Martinez Molto', citations: 0 },
     { event_id: 'E2', type: 'Bautismo', type_code: 15, date: '1750', year: 1750, place: null, person_id: 'I2', person: 'Adela Serrano Sanchez', citations: 0 },
-    { event_id: 'E3', type: 'Matrimonio', type_code: 1, date: '1894', year: 1894, place: null, person_id: 'I3', person: 'Jose Campos Alvarez', citations: 0 },
-    { event_id: 'E3', type: 'Matrimonio', type_code: 1, date: '1894', year: 1894, place: null, person_id: 'I4', person: 'Bernardina Rodriguez Piñol', citations: 0 },
+    { event_id: 'E3', type: 'Matrimonio', type_code: 1, date: '1897', year: 1897, place: null, person_id: 'I3', person: 'Julio Campos Moreda', citations: 0 },
+    { event_id: 'E3', type: 'Matrimonio', type_code: 1, date: '1897', year: 1897, place: null, person_id: 'I4', person: 'Bernardina Sanjuan Piñol', citations: 0 },
   ],
 } as unknown as GrampsReader;
 
@@ -146,8 +146,8 @@ describe('queue de matches', () => {
   });
 
   test('both spouses are proposed together', async () => {
-    const id = document('boda.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
-      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    const id = document('boda.jpg', 'JULIO CAMPOS MOREDA', 1897, 'marriage', {
+      person2: 'BERNARDINA SANJUAN PIÑOL',
     });
     const { data } = await queue();
     const row = data.results.find((r: any) => r.document === id);
@@ -293,10 +293,10 @@ describe('vincular all las seguras de golpe', () => {
 
 describe('corrected people', () => {
   test('the match uses the People field, not the names in the file name', async () => {
-    const id = document('boda-mal-leida.jpg', 'NOBODY KNOWN', 1894, 'marriage');
+    const id = document('boda-mal-leida.jpg', 'NOBODY KNOWN', 1897, 'marriage');
     bd.prepare('INSERT INTO description (document_id, people) VALUES (?, ?)').run(
       id,
-      'Jose Campos Alvarez · Bernardina Rodriguez Piñol',
+      'Julio Campos Moreda · Bernardina Sanjuan Piñol',
     );
 
     const { data } = await queue('?limit=50');
@@ -405,16 +405,16 @@ describe('several people in one document', () => {
     (await queue('?limit=50')).data.results.find((r: any) => r.document === id);
 
   test('a couple with one spouse linked stays for the other', async () => {
-    const id = document('boda-a-medias.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
-      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    const id = document('boda-a-medias.jpg', 'JULIO CAMPOS MOREDA', 1897, 'marriage', {
+      person2: 'BERNARDINA SANJUAN PIÑOL',
     });
-    await aceptar([{ document: id, gramps_id: 'I3', name: 'Jose Campos Alvarez', role: 'spouse' }]);
+    await aceptar([{ document: id, gramps_id: 'I3', name: 'Julio Campos Moreda', role: 'spouse' }]);
 
     const row = await offered(id);
     assert.ok(row, 'the spouse left out must still be pending');
     assert.deepEqual(row.people.map((p: any) => p.candidates[0].gramps_id), ['I4']);
 
-    await aceptar([{ document: id, gramps_id: 'I4', name: 'Bernardina Rodriguez Piñol', role: 'spouse' }]);
+    await aceptar([{ document: id, gramps_id: 'I4', name: 'Bernardina Sanjuan Piñol', role: 'spouse' }]);
     assert.equal(await offered(id), undefined, 'with both linked it leaves');
   });
 
@@ -453,12 +453,12 @@ describe('ruled out', () => {
   });
 
   test('one spouse ruled out leaves the other on offer', async () => {
-    const id = document('half-wrong.jpg', 'JOSE CAMPOS ALVAREZ', 1894, 'marriage', {
-      person2: 'BERNARDINA RODRIGUEZ PIÑOL',
+    const id = document('half-wrong.jpg', 'JULIO CAMPOS MOREDA', 1897, 'marriage', {
+      person2: 'BERNARDINA SANJUAN PIÑOL',
     });
     await reject(id, ['I3']);
     const row = await offered(id);
-    assert.deepEqual(row.people.map((p: any) => p.name), ['BERNARDINA RODRIGUEZ PIÑOL']);
+    assert.deepEqual(row.people.map((p: any) => p.name), ['BERNARDINA SANJUAN PIÑOL']);
     assert.equal(row.couple, false);
   });
 

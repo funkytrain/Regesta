@@ -175,8 +175,8 @@ export class MatchIndex {
    * Documents abbreviate and the tree does not: 'Margarita Vidal' in a
    * register is 'Margarita Vidal Terrades' in Gramps, and 'Antonio Almenar
    * Belda' is 'Antonio Joseph Almenar Belda'. Requiring *all* the words
-   * from the document avoids the easy, wrong match: 'Josefa Diez Perez' does
-   * not reach 'Josepha Perez Arrieta', because 'Diez' does not appear.
+   * from the document avoids the easy, wrong match: 'Josefa Soto Mora' does
+   * not reach 'Josepha Mora Arrieta', because 'Soto' does not appear.
    */
   private bySubset(name: string): Event[] {
     const words = matchKey(name).split(/\s+/).filter(Boolean);

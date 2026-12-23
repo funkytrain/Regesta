@@ -21,10 +21,10 @@ describe('profile · the bundled ones load and work', () => {
   test('es-parish reads the reference corpus', () => {
     setProfile(bundled('es-parish'));
 
-    const r = parseName('BAUTISMO YSABEL JOAN DEL PESSO PASTOR 1596 2.jpg');
+    const r = parseName('BAUTISMO YSABEL CLARA DEL GROSSO SAURA 1583 2.jpg');
     assert.equal(r.recordType, 'baptism');
-    assert.equal(r.name, 'YSABEL JOAN DEL PESSO PASTOR');
-    assert.equal(r.year, 1596);
+    assert.equal(r.name, 'YSABEL CLARA DEL GROSSO SAURA');
+    assert.equal(r.year, 1583);
     assert.equal(r.page, 2);
   });
 
@@ -149,7 +149,7 @@ describe('profile · detection from file names', () => {
     ...Array.from({ length: 12 }, (_, i) => `HUWELIJK PIET DE VRIES EN ANNA BAKKER ${1720 + i}.jpg`),
     ...Array.from({ length: 8 }, (_, i) => `BEGRAFENIS KLAAS JANSEN ${1740 + i}.jpg`),
     'DOPP HENDRIK SMIT 1755.jpg', // typo of DOOP
-    'IMG_20231106_113256.jpg',
+    'IMG_20220314_101523.jpg',
   ];
 
   test('it finds the record types by how often they open a name', () => {

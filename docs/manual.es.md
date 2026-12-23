@@ -445,7 +445,7 @@ propone una ficha. La mayoría son correctas, así que revisarlas es sobre todo
 confirmar.
 
 En un censo o padrón, lo que sigue al tipo es el **lugar**, no una persona:
-`CENSO VALVERDE 1824 - CUARTEL 9º` propone el lugar *VALVERDE - CUARTEL 9º*.
+`CENSO VALVERDE 1827 - CUARTEL 4º` propone el lugar *VALVERDE - CUARTEL 4º*.
 Si tras el año viene un nombre (`CENSO TORREMOLAR 1881 ROQUE VALDIVIA SALCEDO`),
 ese sí se propone como persona. Un título largo
 (`PADRON DE RIQUEZA DE VALVERDE, CON NOTA DE…`) no se ofrece ni como
@@ -453,8 +453,8 @@ lugar ni como personas, y queda para revisar a mano.
 
 Tras el año, separado por una coma, puede venir dónde está la partida:
 `BAUTISMO TOMAS VIDAL ROCA 1632, VALVERDE - SAN JUAN` propone el lugar
-*VALVERDE - SAN JUAN*. El libro y el folio que se citen (`LM 1684-1703`,
-`F. 86r`) no se toman por personas, y los años de un libro no son la fecha de la
+*VALVERDE - SAN JUAN*. El libro y el folio que se citen (`LM 1681-1702`,
+`F. 73r`) no se toman por personas, y los años de un libro no son la fecha de la
 partida.
 
 Lo que no es un nombre se deja fuera de las personas: las notas entre

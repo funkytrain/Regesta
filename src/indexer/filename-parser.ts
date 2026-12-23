@@ -5,7 +5,7 @@
  * a catalogue record. The reference corpus this parser was built against uses
  *
  *     RECORD TYPE + FULL NAME + YEAR [+ page number]
- *     'BAUTISMO YSABEL MARIA DEL GROSSO SAURA 1596 2.jpg'
+ *     'BAUTISMO YSABEL MARIA DEL GROSSO SAURA 1583 2.jpg'
  *
  * That name is a catalogue record in itself: type, person and date. This
  * module extracts it so the user is offered a pre-filled record, turning
@@ -164,7 +164,7 @@ export function parseName(fileName: string): ParsedName {
   // Words in brackets are a note about the file, not part of the name:
   // 'ROQUE VALDIVIA OTERO (ANTIGUA)'. They are set aside, and looked at
   // again only for a record type the start did not give:
-  // 'JOSE RAMON CARBAJO SILES (NUEVA ANOTACION BAUTISMO) 1957'. A bracket
+  // 'MARCOS FABIAN CARBAJO SILES (NUEVA ANOTACION BAUTISMO) 1953'. A bracket
   // holding a year ('(1577-1727)') is left for the year to be read.
   const notes: string[] = [];
   rest = rest
@@ -238,7 +238,7 @@ export function parseName(fileName: string): ParsedName {
   if (recordType === 'unknown') warnings.push('unrecognised_type');
 
   // What follows the names after a comma may cite where the record is:
-  // '… 1599, SAN ROQUE - VALVERDE LM 1567-1605, F. 86r'. Only once the type
+  // '… 1599, SAN ROQUE - VALVERDE LM 1571-1609, F. 73r'. Only once the type
   // is known: a title of no type has commas of its own.
   let citedPlace: string | null = null;
   if (recordType !== 'unknown' && rest.includes(',')) {
@@ -247,11 +247,11 @@ export function parseName(fileName: string): ParsedName {
     citedPlace = read.place;
   }
 
-  // 4. Split off the page suffix: ' 1596 2' → year 1596, page 2.
+  // 4. Split off the page suffix: ' 1583 2' → year 1583, page 2.
   //    The page is looked for first because it sits at the end and is the
   //    shorter of the two; searching for the year first could misread
   //    '1596 2'.
-  //    A page announced by a word ('1923 PAG 6') is a page whatever precedes it.
+  //    A page announced by a word ('1926 PAG 4') is a page whatever precedes it.
   const mPage = rest.match(/\s(\d{1,2})$/);
   const announced = p.pageWord ? rest.match(p.pageWord) : null;
   if (announced?.[1] && announced.index !== undefined) {
@@ -266,7 +266,7 @@ export function parseName(fileName: string): ParsedName {
     // is called 'FAUSTINA TEJEDOR SILES 1'. Only once the type is known,
     // so that a loose '114-5' is not read as a page.
     // But in a census, a number after the district or the street is theirs:
-    // 'CENSO VALVERDE 1824 - CUARTEL 9', '... CALLE DEL HORNO 25'.
+    // 'CENSO VALVERDE 1827 - CUARTEL 4', '... CALLE DEL HORNO 17'.
     const district =
       PLACE_TYPES.has(recordType) &&
       (/\d{4}\s*[-–—]\s*\p{L}/u.test(before) || (p.streetWord?.test(before) ?? false));
@@ -369,7 +369,7 @@ export function parseName(fileName: string): ParsedName {
   if (clean) {
     const split = clean.match(p.joiners);
     // It is only split when the joiner leaves enough text on both sides; that
-    // way 'FRANCISCA MARIA GERONIMA Y JUANA MARIA TERESA' is split, but a
+    // way 'ESPERANZA MARIA LUCRECIA Y BEATRIZ MARIA ELVIRA' is split, but a
     // name beginning with the joiner does not break the reading.
     if (split?.index !== undefined) {
       const left = clean.slice(0, split.index).trim();
@@ -400,12 +400,12 @@ export function parseName(fileName: string): ParsedName {
 
 /**
  * Reads what follows the names after commas, where the user cites the record:
- * 'PEDRO SOLER Y ANA MIRO 1599, SAN ROQUE - VALVERDE LM 1567-1605, 158 1'.
+ * 'PEDRO SOLER Y ANA MIRO 1599, SAN ROQUE - VALVERDE LM 1571-1609, 132 1'.
  *
- * - A register ('LM 1567-1605') and a folio ('F. 86r') are neither names nor
+ * - A register ('LM 1571-1609') and a folio ('F. 73r') are neither names nor
  *   dates: the years of a book are the span it covers, not the record's.
  * - A text right after the year, with no digits, is where the act took place.
- * - A year on its own is the record's: '…, F. 216, 1644'.
+ * - A year on its own is the record's: '…, F. 143, 1649'.
  * - Numbers alone are a folio and a page: only the page, at the very end, is
  *   kept, where the page is looked for.
  *
@@ -534,7 +534,7 @@ function withoutHonorific(name: string | null): string | null {
 /**
  * Whether a reading found anything worth confirming. One with no type, no
  * name and no place would sit in the review queue as an empty card, a year at
- * most: 'CASTROVIEJO JUNIO 2025 HECHO.docx', 'foto 1 julio 1959.jpg'. Those
+ * most: 'CASTROVIEJO MARZO 2019 HECHO.docx', 'foto 3 mayo 1962.jpg'. Those
  * documents are left to be described by hand.
  */
 export function readsAnything(r: ParsedName): boolean {
@@ -556,7 +556,7 @@ const MAX_PLACE_WORDS = 4;
  * Splits what surrounds the year of a census into the place and the people.
  *
  *   'TORREMOLAR' 1881 'ROQUE VALDIVIA SALCEDO'  → place, then a person
- *   'VALVERDE' 1824 '- CUARTEL 9º'           → place and its district
+ *   'VALVERDE' 1827 '- CUARTEL 4º'           → place and its district
  *   '' 1841 'ramiro cuellar'               → a person alone
  *
  * What follows the year after a dash belongs to the place, not to a person.
@@ -599,7 +599,7 @@ function readPlace(
 
   let people = cut.after.trim();
   // An address after the people is part of the place, not of the last name:
-  // 'BENITO URRUTIA PALOMO Y ROSA LEDESMA VIUDA CALLE DEL HORNO 25'.
+  // 'BENITO URRUTIA PALOMO Y ROSA LEDESMA VIUDA CALLE DEL HORNO 17'.
   let address = '';
   const street = p.streetWord ? people.match(p.streetWord) : null;
   if (street?.index !== undefined) {
@@ -610,7 +610,7 @@ function readPlace(
     address = people.slice(start).replace(EDGES, '');
     people = people.slice(0, start);
   }
-  // A district has a word in it ('CUARTEL 9º', 'SM'); a reference code such
+  // A district has a word in it ('CUARTEL 4º', 'SM'); a reference code such
   // as '-n.-2.12-9' has none and is neither a place nor a person.
   if (/^[-–—,;:]/.test(people)) {
     const district = people.replace(EDGES, '');

@@ -19,7 +19,7 @@ let dir: string;
 let root: string;
 let db: DB;
 let app: FastifyInstance;
-const FILE = 'BAUTISMO YSABEL PASTOR 1596.txt';
+const FILE = 'BAUTISMO YSABEL SAURA 1583.txt';
 
 const sweep = () => index(db, { root, thumbnailDir: join(dir, 'thumbs'), thumbnails: false });
 
