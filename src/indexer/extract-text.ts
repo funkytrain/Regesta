@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { replaceComments, replaceElements, replaceTags } from './markup.js';
 
 export interface ExtractedText {
   text: string;
@@ -163,6 +164,9 @@ function decodeHtml(raw: Buffer): string {
   }
 }
 
+/** Elements whose content is not text to be read. */
+const NOT_TEXT = ['script', 'style', 'noscript', 'template', 'svg'];
+
 /**
  * The visible text of a saved web page. Nothing in it is run or fetched: the
  * markup is simply stripped, along with the blocks whose content is not text.
@@ -170,11 +174,8 @@ function decodeHtml(raw: Buffer): string {
  * so they go with the tags.
  */
 export async function extractFromHtml(path: string): Promise<ExtractedText> {
-  const markup = decodeHtml(await readFile(path))
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    // Quoted attribute values may contain '>'.
-    .replace(/<[a-z/!?](?:[^>"']|"[^"]*"|'[^']*')*>/gi, ' ');
+  const page = replaceComments(decodeHtml(await readFile(path)), ' ');
+  const markup = replaceTags(replaceElements(page, NOT_TEXT, ' '), ' ');
 
   const text = decodeEntities(markup).replace(/\s+/g, ' ').trim().slice(0, CHARACTER_CAP);
   return { text, pages: null, noTextLayer: text.length < 20 };

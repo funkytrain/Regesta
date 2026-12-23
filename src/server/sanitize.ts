@@ -6,6 +6,8 @@
  * on that.
  */
 
+import { replaceElements } from '../indexer/markup.js';
+
 /** Tags that give the document its structure. All of them without attributes. */
 const ALLOWED = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 'u', 'sub', 'sup',
@@ -14,6 +16,9 @@ const ALLOWED = new Set([
   'table', 'thead', 'tbody', 'tr', 'td', 'th',
   'blockquote', 'hr',
 ]);
+
+/** Those that go with what they hold, which is not text meant to be read. */
+const DROPPED = ['script', 'style', 'iframe', 'object', 'embed'];
 
 const TAG = /<(\/?)([a-z][a-z0-9]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi;
 
@@ -30,8 +35,7 @@ const IMAGE = /\ssrc\s*=\s*"(data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,[A
  * any other tag to come out of here.
  */
 export function sanitizeHtml(html: string): string {
-  // Dropped first with what they hold, which is not text meant to be read.
-  const source = html.replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '');
+  const source = replaceElements(html, DROPPED, '');
 
   let out = '';
   let from = 0;
