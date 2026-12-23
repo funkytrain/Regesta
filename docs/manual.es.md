@@ -718,6 +718,11 @@ se hizo la última, eliges cuántas se guardan (`0` desactiva las automáticas),
 instante y las listas. Lo que elijas allí prevalece sobre `REGESTA_BACKUPS`, que solo fija el número
 mientras nadie haya elegido.
 
+Cuando una versión nueva tiene que cambiar la base de datos, Regesta la copia antes, también en
+`backups/`, con el nombre `regesta-before-update-` y la fecha y la hora. De estas se guardan las tres
+últimas, aparte de las diarias y aunque las tengas desactivadas. Si no puede hacer la copia,
+Regesta no arranca y la base de datos se queda como estaba.
+
 Esas copias están en el mismo disco que el original, así que **copia también la
 carpeta de datos a otro sitio**. Si prefieres un solo fichero, llévate el último
 de `backups/` y no `regesta.db`: con Regesta en marcha, parte de tu trabajo
@@ -730,6 +735,9 @@ reciente está en otros ficheros junto a él.
    `regesta.db-shm`. Puede que los dos últimos no estén.
 3. Copia la que quieras de `backups/` y llámala `regesta.db`.
 4. Arranca el contenedor.
+
+Para deshacer una actualización, vuelve a la copia hecha antes de ella y arranca la versión de Regesta
+que tenías: la nueva la cambiaría otra vez. Lo que hiciste después de actualizar no está en esa copia.
 
 ### Copia legible
 
@@ -873,6 +881,11 @@ más de 300 MB se omiten y aparecen como no legibles; el límite se cambia con
 `REGESTA_MAX_TEXT_MB`, o dale más memoria al contenedor. Añade
 `restart: unless-stopped` al `docker-compose.yml` para que arranque de nuevo
 solo.
+
+**Tras una actualización no arranca y el registro dice «Nothing has been changed»** (no se ha cambiado nada)
+La versión nueva tiene que cambiar la base de datos y no ha podido copiarla antes. El
+mensaje termina con el motivo: lo normal es que el disco esté lleno o que no pueda
+escribir en la carpeta de datos. Arréglalo y vuelve a arrancarlo.
 
 **Los duplicados y las fichas por revisar no paran de crecer**
 Las versiones anteriores indexaban las copias de la carpeta `#snapshot` de

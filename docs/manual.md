@@ -566,6 +566,11 @@ the latest one was made, choose how many are kept (`0` turns the automatic ones 
 now and list them. What you choose there wins over `REGESTA_BACKUPS`, which only sets the number
 before anyone has chosen.
 
+When a new version has to change the database, Regesta copies it first, also in
+`backups/`, as `regesta-before-update-` and the date and time. The last three of these are
+kept, apart from the daily ones and even with those turned off. If the copy cannot be made,
+Regesta does not start and the database stays as it was.
+
 Those copies are on the same disk as the original, so **copy the data folder
 somewhere else too**. If you want a single file, take the latest one in
 `backups/` and not `regesta.db`: while Regesta is running, part of your recent
@@ -578,6 +583,9 @@ work is in other files beside it.
    somewhere else. The last two may not be there.
 3. Copy the backup you want out of `backups/` and name it `regesta.db`.
 4. Start Regesta.
+
+To undo an update, put back the copy made before it and start the version of Regesta you had:
+the new one would change it again. What you did after updating is not in that copy.
 
 ### A readable copy
 
@@ -694,6 +702,10 @@ memory of a small container. Files over 300 MB are skipped and listed as
 unreadable; change the limit with `REGESTA_MAX_TEXT_MB`, or give the container
 more memory. Add `restart: unless-stopped` to `docker-compose.yml` so that it
 starts again by itself.
+
+**After an update it does not start, and the log says "Nothing has been changed".** The new
+version has to change the database and could not copy it first. The message ends with the
+reason: usually a full disk, or a data folder it cannot write to. Fix that and start it again.
 
 **Duplicates and suggestions to review keep piling up.** Older versions
 indexed the copies inside Synology's `#snapshot` folder, one more set with every

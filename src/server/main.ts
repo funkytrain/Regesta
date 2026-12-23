@@ -28,12 +28,6 @@ const DB_PATH = resolve(process.env.REGESTA_DB ?? 'data/regesta.db');
 const THUMBNAIL_DIR = resolve(process.env.REGESTA_THUMBNAILS ?? 'data/thumbnails');
 const WEB_DIR = resolve(process.env.REGESTA_WEB ?? join(HERE, '..', 'web'));
 
-const db = openDb(DB_PATH);
-// The export writes next to the database, so it needs to know where that is.
-writeSetting(db, 'db_path', DB_PATH);
-// The profile chosen in Settings, if any, wins over REGESTA_PROFILE.
-useSavedProfile(db);
-
 const app = Fastify({
   logger: { level: process.env.REGESTA_LOG ?? 'info' },
   // Docker's healthcheck polls every 30 s; logging it is continuous writing to
@@ -44,6 +38,12 @@ const app = Fastify({
   // Archive scans can be large TIFFs.
   bodyLimit: 32 * 1024 * 1024,
 });
+
+const db = openDb(DB_PATH, (m) => app.log.info(`[database] ${m}`));
+// The export writes next to the database, so it needs to know where that is.
+writeSetting(db, 'db_path', DB_PATH);
+// The profile chosen in Settings, if any, wins over REGESTA_PROFILE.
+useSavedProfile(db);
 
 registerHostCheck(app);
 registerSecurityHeaders(app);
