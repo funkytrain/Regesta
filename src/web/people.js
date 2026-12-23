@@ -112,7 +112,7 @@ async function showMatches() {
     await fetchMatches();
   } catch (e) {
     main.innerHTML = `${peopleSwitch()}<div class="review-end"><h1>${tr('Cannot match')}</h1>
-      <p class="search-summary">${tr('{0}. Connect the Gramps tree from Home.', esc(e.message))}</p></div>`;
+      <p class="search-summary">${tr('{0}. Connect the Gramps tree from Settings.', esc(e.message))}</p></div>`;
     return;
   }
   renderMatch();

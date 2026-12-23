@@ -18,7 +18,8 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 export interface GrampsPerson {
@@ -221,6 +222,30 @@ export interface GrampsPortrait {
 /** The events that say who someone was, before any other. */
 const VITAL_EVENTS = new Set(['Birth', 'Baptism', 'Christening', 'Marriage', 'Death', 'Burial']);
 
+/** What was brought in is not a Gramps tree, or not a whole one. */
+export class NotATreeError extends Error {}
+
+/**
+ * Whether a file is a Gramps tree that can be read, with someone in it.
+ *
+ * `handle` tells it from other databases with a table of people, Regesta's
+ * own among them. The check of the whole file is for a copy made while Gramps
+ * was writing, or cut short by a full disk: it opens, and fails later.
+ */
+function isTree(path: string): boolean {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    if (!db.prepare('SELECT handle, gramps_id FROM person LIMIT 1').get()) return false;
+    const check = db.prepare('PRAGMA quick_check(1)').get() as { quick_check: string } | undefined;
+    return check?.quick_check === 'ok';
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
 export class GrampsReader {
   private db: DatabaseSync | null = null;
   /** Columns present in each table, so the reader adapts to the version. */
@@ -234,6 +259,9 @@ export class GrampsReader {
   /** Who takes part in what. Cached for the same reason. */
   private links: Links | null = null;
 
+  /** The copy being brought in, if any: two at once would write the same file. */
+  private refreshing: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly copyPath: string) {}
 
   /**
@@ -241,12 +269,33 @@ export class GrampsReader {
    *
    * It is copied rather than opened in place because Gramps may have it open,
    * and because that way no failure of this application can reach it.
+   *
+   * The new copy is written apart and takes the place of the one in use only
+   * once it is known to be a tree: if anything fails, that one stays.
    */
-  async refresh(sourcePath: string): Promise<{ copied_at: string; bytes: number }> {
+  refresh(sourcePath: string): Promise<{ copied_at: string; bytes: number }> {
+    const turn = this.refreshing.then(() => this.bringIn(sourcePath));
+    this.refreshing = turn.catch(() => {});
+    return turn;
+  }
+
+  private async bringIn(sourcePath: string): Promise<{ copied_at: string; bytes: number }> {
     const info = await stat(sourcePath);
+    // Neither a folder nor a device, which might never end.
+    if (!info.isFile()) throw new NotATreeError(sourcePath);
     await mkdir(dirname(this.copyPath), { recursive: true });
-    this.close();
-    await copyFile(sourcePath, this.copyPath);
+
+    const incoming = `${this.copyPath}.new`;
+    try {
+      await copyFile(sourcePath, incoming);
+      if (!isTree(incoming)) throw new NotATreeError(sourcePath);
+      // Together, with nothing in between: a request reading the tree would
+      // open the old copy again, and Windows does not replace an open file.
+      this.close();
+      renameSync(incoming, this.copyPath);
+    } finally {
+      for (const suffix of ['', '-wal', '-shm']) await rm(incoming + suffix, { force: true });
+    }
     return { copied_at: new Date().toISOString(), bytes: info.size };
   }
 

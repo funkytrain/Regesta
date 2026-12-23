@@ -226,6 +226,7 @@ export default {
   '{0} people - {1} families - {2} events - {3} citations': '{0} personas · {1} familias · {2} eventos · {3} citas',
   'The copy cannot be read. Connect it again.': 'La copia no se puede leer. Vuelve a conectarlo.',
   'Copy made {0} · read-only': 'Copia del {0} · solo lectura',
+  'The copy there was is still in use.': 'Se sigue usando la copia que había.',
   'Copying and checking…': 'Copiando y comprobando…',
   'Could not connect': 'No se ha podido conectar',
 
@@ -378,7 +379,7 @@ export default {
     'Todavía nadie. Enlaza un documento desde su ficha o desde Por identificar.',
   'Matching against the tree…': 'Buscando en el árbol…',
   'Cannot match': 'No se puede buscar',
-  '{0}. Connect the Gramps tree from Home.': '{0}. Conecta el árbol de Gramps desde Inicio.',
+  '{0}. Connect the Gramps tree from Settings.': '{0}. Conecta el árbol de Gramps desde Ajustes.',
   'No matches in the tree': 'No hay coincidencias en el árbol',
   'Nothing to match yet': 'Todavía no hay nada que identificar',
   'None of your {0} reviewed records matches a person in your Gramps tree by name and date, or they are already linked.':
@@ -666,8 +667,8 @@ export default {
   'Add another person…': 'Añadir otra persona…',
   'Search the tree or add a person…': 'Busca en el árbol o añade una persona…',
   'Add a person…': 'Añadir una persona…',
-  'Gramps is not connected: you can still add people that exist only here. Connect your tree in <strong>Home</strong> to link them to it.':
-    'Gramps no está conectado: aun así puedes añadir personas que solo existan aquí. Conecta tu árbol en <strong>Inicio</strong> para enlazarlas con él.',
+  'Gramps is not connected: you can still add people that exist only here. Connect your tree in <strong>Settings</strong> to link them to it.':
+    'Gramps no está conectado: aun así puedes añadir personas que solo existan aquí. Conecta tu árbol en <strong>Ajustes</strong> para enlazarlas con él.',
   'Not in Gramps: recorded in Regesta only': 'No está en Gramps: solo consta en Regesta',
   Local: 'Local',
   'Remove the link': 'Quitar el enlace',

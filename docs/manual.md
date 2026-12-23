@@ -473,13 +473,15 @@ recorded. It never writes to it.
 
 ### Connecting it
 
-From the home screen, give the path to your Gramps `sqlite.db`. It is usually
+In **Settings**, give the path to your Gramps `sqlite.db`. It is usually
 at `%APPDATA%\gramps\grampsdb\<tree>\sqlite.db` on Windows, or
 `~/.gramps/grampsdb/<tree>/sqlite.db` on Linux.
 
 Regesta copies that file into its own data folder and queries the copy,
 so Gramps can be open at the same time and nothing here can reach your tree.
-A button refreshes the copy when the tree changes.
+A button refreshes the copy when the tree changes. The new copy is checked before
+it takes the place of the one in use: if it is not a readable tree, you are told
+and the previous one stays.
 
 ### What is shown of a person
 
@@ -713,7 +715,8 @@ looks like a date — a bundle reference code, a download identifier. It is
 flagged rather than hidden, so you can correct it by hand.
 
 **Gramps says the copy cannot be read.** Check that the path points at the
-`sqlite.db` itself, not at the folder above it, and refresh the copy.
+`sqlite.db` itself, not at the folder above it, and connect it again from
+**Settings**.
 
 **The container cannot see my folder.** Only what you mount exists inside it.
 Check the `volumes` section of `docker-compose.yml` and restart.
