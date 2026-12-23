@@ -3,6 +3,7 @@
 import type { DB } from './db.js';
 import { matchKey } from '../indexer/filename-parser.js';
 import { typeSql } from './effective.js';
+import { indexDocument } from './search-index.js';
 
 /** Which person is linked to which document, by either of the two routes. */
 export const PERSON_DOCUMENTS = `
@@ -87,6 +88,7 @@ export function linkPerson(
     `INSERT INTO link (person_id, entry_id, role, certainty) VALUES (?, ?, ?, ?)
      ON CONFLICT(person_id, entry_id, role) DO UPDATE SET certainty = excluded.certainty`,
   ).run(personId, entry.id, role ?? 'other', certainty ?? 'probable');
+  indexDocument(db, document);
   return true;
 }
 
@@ -104,10 +106,20 @@ export function ensurePerson(db: DB, name: string, grampsId: string | null): num
   const clave = matchKey(limpio);
 
   if (grampsId) {
+    const before = db.prepare('SELECT id, name FROM person WHERE gramps_id = ?').get(grampsId) as
+      | { id: number; name: string }
+      | undefined;
     db.prepare(
       `INSERT INTO person (gramps_id, name, match_key) VALUES (?, ?, ?)
        ON CONFLICT(gramps_id) DO UPDATE SET name = excluded.name`,
     ).run(grampsId, limpio, clave);
+    // Corrected in the tree: their other documents are found by the new name.
+    if (before && before.name !== limpio) {
+      const theirs = db
+        .prepare(`SELECT document_id FROM (${PERSON_DOCUMENTS}) WHERE person_id = ?`)
+        .all(before.id) as Array<{ document_id: number }>;
+      for (const d of theirs) indexDocument(db, d.document_id);
+    }
     // The rowid of the statement is useless: when the ON CONFLICT updates
     // instead of inserting, it carries over the one from the connection's
     // last insert, which may belong to another table.

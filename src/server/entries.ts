@@ -165,9 +165,10 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
     Body: { gramps_id?: string | null; name?: string; role?: string; certainty?: string; notes?: string };
   }>('/api/entry/:id/people', async (request, reply) => {
     const entryId = Number.parseInt(request.params.id, 10);
-    if (!db.prepare('SELECT 1 FROM entry WHERE id = ?').get(entryId)) {
-      return reply.code(404).send({ error: 'No such entry' });
-    }
+    const entry = db.prepare('SELECT document_id FROM entry WHERE id = ?').get(entryId) as
+      | { document_id: number }
+      | undefined;
+    if (!entry) return reply.code(404).send({ error: 'No such entry' });
 
     const role = (request.body?.role ?? '').trim();
     if (!role) return reply.code(400).send({ error: 'Missing the role of the person' });
@@ -208,6 +209,7 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
              DO UPDATE SET certainty = excluded.certainty, notes = excluded.notes`,
           )
           .run(personId, entryId, role, certainty, request.body?.notes || null);
+        indexDocument(db, entry.document_id);
 
         // With ON CONFLICT the returned identifier is useless if there was
         // a clash: the link is looked up by its real key.
@@ -268,7 +270,13 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
   );
 
   app.delete<{ Params: { id: string } }>('/api/link/:id', async (request) => {
-    db.prepare('DELETE FROM link WHERE id = ?').run(Number.parseInt(request.params.id, 10));
+    const link = db
+      .prepare(
+        `DELETE FROM link WHERE id = ?
+         RETURNING (SELECT document_id FROM entry WHERE id = entry_id) AS document_id`,
+      )
+      .get(Number.parseInt(request.params.id, 10)) as { document_id: number } | undefined;
+    if (link) indexDocument(db, link.document_id);
     return { deleted: true };
   });
 

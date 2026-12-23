@@ -77,9 +77,9 @@ and what the command line says is always in English.
 ## Searching
 
 The search box at the top looks in two places at once: what is known about each
-document — its file name, its record and what you wrote about its entries,
-transcriptions included — and the text inside it. It always starts afresh, over
-the whole archive.
+document — its file name, its record, what you wrote about its entries,
+transcriptions included, and the people linked to it — and the text inside it. It
+always starts afresh, over the whole archive.
 
 ### What you can type
 
