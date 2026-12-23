@@ -1,12 +1,12 @@
 /** What is asked of the Gramps tree: people, what is missing, and who is who. */
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ApiContext } from './api.js';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
 import { gapsCsv } from './export.js';
 import { typeSql, yearSql } from './effective.js';
-import { EVENT } from './gramps.js';
+import { EVENT, NotATreeError } from './gramps.js';
 import type { GrampsReader } from './gramps.js';
 import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
@@ -251,8 +251,28 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
     if (!path) return { configured: false };
 
     const summary = ctx.gramps?.summary() ?? null;
-    return { configured: true, path, copied_at, summary, available: summary !== null };
+    // A file that is no tree still opens, and has nobody in it.
+    return { configured: true, path, copied_at, summary, available: !!summary?.people };
   });
+
+  /** Brings in a copy of the tree. If it cannot, all stays as it was. */
+  const bringIn = async (gramps: GrampsReader, path: string, reply: FastifyReply) => {
+    try {
+      const { copied_at } = await gramps.refresh(path);
+      writeSetting(db, 'gramps_path', path);
+      writeSetting(db, 'gramps_copied_at', copied_at);
+      olvidarIndice();
+      return { ok: true, copied_at, summary: gramps.summary() };
+    } catch (e) {
+      if (e instanceof NotATreeError) {
+        return reply.code(422).send({
+          error:
+            'The copy does not contain a readable tree. Check that the path points to the Gramps sqlite.db.',
+        });
+      }
+      return reply.code(400).send({ error: 'Could not read the copy', detail: String(e).slice(0, 160) });
+    }
+  };
 
   /**
    * Points at where the Gramps sqlite.db lives and brings in a copy.
@@ -264,24 +284,7 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
     const path = (request.body?.path ?? '').trim();
     if (!path) return reply.code(400).send({ error: 'Missing path to the tree' });
     if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps reader not available' });
-
-    try {
-      const r = await ctx.gramps.refresh(path);
-      writeSetting(db, 'gramps_path', path);
-      writeSetting(db, 'gramps_copied_at', r.copied_at);
-      olvidarIndice();
-
-      const resumen = ctx.gramps.summary();
-      if (!resumen || resumen.people === 0) {
-        return reply.code(422).send({
-          error:
-            'The copy does not contain a readable tree. Check that the path points to the Gramps sqlite.db.',
-        });
-      }
-      return { ok: true, copied_at: r.copied_at, summary: resumen };
-    } catch (e) {
-      return reply.code(400).send({ error: 'Could not read the copy', detail: String(e).slice(0, 160) });
-    }
+    return bringIn(ctx.gramps, path, reply);
   });
 
   /** Refreshes the copy with the current state of the tree. */
@@ -290,14 +293,7 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
     if (!path || !ctx.gramps) {
       return reply.code(400).send({ error: 'No tree has been configured' });
     }
-    try {
-      const r = await ctx.gramps.refresh(path);
-      writeSetting(db, 'gramps_copied_at', r.copied_at);
-      olvidarIndice();
-      return { ok: true, copied_at: r.copied_at, summary: ctx.gramps.summary() };
-    } catch (e) {
-      return reply.code(400).send({ error: String(e).slice(0, 160) });
-    }
+    return bringIn(ctx.gramps, path, reply);
   });
 
   /** Searches people in the tree, to link them to a document. */

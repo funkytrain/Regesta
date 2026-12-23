@@ -597,14 +597,15 @@ escribe en él.
 
 ### Conectarlo
 
-En *Inicio → Árbol de Gramps*, indica la ruta de tu `sqlite.db`. Suele estar en
+En *Ajustes → Árbol de Gramps*, indica la ruta de tu `sqlite.db`. Suele estar en
 `%APPDATA%\gramps\grampsdb\<árbol>\sqlite.db` en Windows, o en
 `~/.gramps/grampsdb/<árbol>/sqlite.db` en Linux. Si usas Docker, la carpeta tiene
 que estar montada en el contenedor.
 
 Regesta copia ese fichero y consulta la copia, así que **puedes tener Gramps
 abierto a la vez**. El botón *Actualizar la copia* la refresca cuando cambies algo
-en el árbol.
+en el árbol. La copia nueva se comprueba antes de sustituir a la que se está usando:
+si no es un árbol legible, te avisa y se queda la anterior.
 
 ### Enlazar un documento con una persona
 
@@ -918,7 +919,7 @@ reinicia.
 
 **Gramps dice que la copia no se puede leer**
 Comprueba la ruta: debe apuntar al `sqlite.db`, no a la carpeta. Y que esté
-montada en el `docker-compose.yml`.
+montada en el `docker-compose.yml`. Después vuelve a conectarlo desde **Ajustes**.
 
 **He borrado algo sin querer**
 Los documentos originales nunca se borran: Regesta no puede tocarlos. Si has

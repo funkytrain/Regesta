@@ -562,8 +562,19 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/** State of the Gramps tree on the home screen. */
-export async function renderGrampsStatus() {
+/** Where to write the path to the tree. */
+const grampsForm = (path) => `
+  <form class="gramps-form" id="form-gramps">
+    <input id="gramps-path" placeholder="${tr('Path to the Gramps sqlite.db')}"
+           value="${esc(path ?? '')}" autocomplete="off">
+    <button type="submit">${tr('Connect')}</button>
+  </form>
+  <p class="gramps-pista">
+    ${tr('It is usually at <code>%APPDATA%\\gramps\\grampsdb\\&lt;tree&gt;\\sqlite.db</code>')}
+  </p>`;
+
+/** State of the Gramps tree, in Settings. `failed`: why it could not be refreshed. */
+export async function renderGrampsStatus(failed = '') {
   const slot = document.getElementById('gramps-state');
   if (!slot) return;
 
@@ -585,14 +596,7 @@ export async function renderGrampsStatus() {
           recorded. <strong>Read-only</strong>, and over a copy: it never
           writes to your tree.`)}
         </p>
-        <form class="gramps-form" id="form-gramps">
-          <input id="gramps-path" placeholder="${tr('Path to the Gramps sqlite.db')}"
-                 value="${esc(g.rutaSugerida ?? '')}" autocomplete="off">
-          <button type="submit">${tr('Connect')}</button>
-        </form>
-        <p class="gramps-pista">
-          ${tr('It is usually at <code>%APPDATA%\\gramps\\grampsdb\\&lt;tree&gt;\\sqlite.db</code>')}
-        </p>
+        ${grampsForm(g.rutaSugerida)}
         <p class="gramps-error" id="gramps-error"></p>
       </div>`;
     return;
@@ -617,7 +621,10 @@ export async function renderGrampsStatus() {
         ${tr(`Copy made {0} ·
         read-only`, g.copied_at ? new Date(g.copied_at).toLocaleString(locale) : '—')}
       </p>
-      <p class="gramps-error" id="gramps-error"></p>
+      ${g.available && !failed ? '' : grampsForm(g.path)}
+      <p class="gramps-error" id="gramps-error" role="status">${esc(failed)}${
+        failed && g.available ? ` ${tr('The copy there was is still in use.')}` : ''
+      }</p>
     </div>`;
 }
 
@@ -653,12 +660,14 @@ document.addEventListener('click', async (e) => {
   const button = e.target.closest('#gramps-refresh');
   button.disabled = true;
   button.textContent = tr('Copying…');
+  let failed = '';
   try {
-    await fetch('/api/gramps/refresh', { method: 'POST' });
+    const r = await fetch('/api/gramps/refresh', { method: 'POST' });
+    if (!r.ok) failed = wrong(await r.json()) ?? tr('Could not connect');
   } catch {
-    /* it is retried */
+    failed = tr('Could not connect');
   }
-  await renderGrampsStatus();
+  await renderGrampsStatus(failed && `${failed.replace(/\.$/, '')}.`);
 });
 
 /** Identifies the latest search: an earlier one that arrives late is dropped. */
@@ -1938,7 +1947,7 @@ async function renderGramps(docId, linked) {
         connected
           ? ''
           : `<p class="gramps-none">${tr(`Gramps is not connected: you can still add people that
-             exist only here. Connect your tree in <strong>Home</strong> to link them to it.`)}</p>`
+             exist only here. Connect your tree in <strong>Settings</strong> to link them to it.`)}</p>`
       }
     </div>`;
 }
