@@ -475,7 +475,12 @@ recorded. It never writes to it.
 
 In **Settings**, give the path to your Gramps `sqlite.db`. It is usually
 at `%APPDATA%\gramps\grampsdb\<tree>\sqlite.db` on Windows, or
-`~/.gramps/grampsdb/<tree>/sqlite.db` on Linux.
+`~/.gramps/grampsdb/<tree>/sqlite.db` on Linux. With Docker, mount its folder at
+`/gramps` and give `/gramps/sqlite.db`.
+
+As there are no accounts, not every folder of the server can be read from here: only the
+usual ones of Gramps, `/gramps`, the folder of the tree already connected and those of your
+documents. If yours is somewhere else, list its folder in `REGESTA_GRAMPS_ROOTS` and restart.
 
 Regesta copies that file into its own data folder and queries the copy,
 so Gramps can be open at the same time and nothing here can reach your tree.
@@ -737,6 +742,10 @@ Check the `volumes` section of `docker-compose.yml` and restart.
 indexed before can be chosen from the interface, because whatever is indexed can
 be read by anyone on your network. If you mount another one, list them all in
 `REGESTA_ROOTS` (`/documents:/documents-2`) and restart.
+
+**"A Gramps tree cannot be read from that folder."** Your tree is outside the folders
+allowed by default. Add its folder to `REGESTA_GRAMPS_ROOTS` and restart. Once set, that is
+the whole list. A tree connected before can still be refreshed.
 
 **"Regesta does not answer to the name…"** You are reaching it through a domain
 name. Any web page could use one of its own to get into your archive, so yours

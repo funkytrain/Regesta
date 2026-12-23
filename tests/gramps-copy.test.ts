@@ -45,6 +45,7 @@ const peopleFound = async () =>
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'regesta-tree-copy-'));
   mkdirSync(at('data'));
+  process.env.REGESTA_GRAMPS_ROOTS = dir;
   db = openDb(at('data/regesta.db'));
   gramps = new GrampsReader(at('data/gramps-copy.db'));
   app = Fastify({ logger: false });
@@ -54,6 +55,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  delete process.env.REGESTA_GRAMPS_ROOTS;
   await app.close();
   gramps.close();
   db.close();

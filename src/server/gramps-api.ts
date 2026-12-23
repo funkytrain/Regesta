@@ -1,5 +1,6 @@
 /** What is asked of the Gramps tree: people, what is missing, and who is who. */
 
+import { resolve } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ApiContext } from './api.js';
 import type { DB } from './db.js';
@@ -7,6 +8,7 @@ import { readSetting, writeSetting, inTransaction } from './db.js';
 import { gapsCsv } from './export.js';
 import { typeSql, yearSql } from './effective.js';
 import { EVENT, NotATreeError } from './gramps.js';
+import { grampsRoots, isAllowedPath } from './folders.js';
 import type { GrampsReader } from './gramps.js';
 import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
@@ -280,11 +282,21 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
    *
    * The original file is never opened: Gramps may have it open, and working
    * over a copy makes it impossible for this application to corrupt it.
+   *
+   * Only where whoever runs the server allows it. Refreshing is not limited:
+   * it takes no path, just the one saved.
    */
   app.post<{ Body: { path?: string } }>('/api/gramps/connect', async (request, reply) => {
-    const path = (request.body?.path ?? '').trim();
-    if (!path) return reply.code(400).send({ error: 'Missing path to the tree' });
+    const asked = String(request.body?.path ?? '').trim();
+    if (!asked) return reply.code(400).send({ error: 'Missing path to the tree' });
     if (!ctx.gramps) return reply.code(503).send({ error: 'Gramps reader not available' });
+    const path = resolve(asked);
+    if (!(await isAllowedPath(await grampsRoots(db), path))) {
+      return reply.code(403).send({
+        error:
+          'A Gramps tree cannot be read from that folder. Add the folder to REGESTA_GRAMPS_ROOTS and restart Regesta.',
+      });
+    }
     return bringIn(ctx.gramps, path, reply);
   });
 
