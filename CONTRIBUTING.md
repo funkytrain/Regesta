@@ -62,6 +62,22 @@ Gramps is never written to, and the cataloguing work must always export to
 open formats. A change that breaks one of these will not be merged, however
 convenient it is.
 
+## Releasing a version
+
+Merging into `main` publishes nothing. The image, and `latest` with it, comes
+out when a version is tagged and all the checks pass:
+
+1. In a pull request, set the number: `npm version 0.3.0 --no-git-tag-version`.
+2. Once it is merged, tag that commit of `main` and push the tag:
+
+```bash
+git switch main && git pull
+git tag -a v0.3.0 -m "Regesta 0.3.0"
+git push origin v0.3.0
+```
+
+If the tag and `package.json` do not say the same, nothing is published.
+
 ## Translating the interface
 
 The interface is English only, and there is no i18n layer. Adding one is a

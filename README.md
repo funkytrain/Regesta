@@ -173,7 +173,7 @@ With Docker, edit the three paths in `docker-compose.yml` and start:
 docker compose up -d
 ```
 
-By default, this pulls the pre-built multi-arch image (`linux/amd64` and `linux/arm64`) from the GitHub Container Registry (`ghcr.io/funkytrain/regesta:latest`). To update to the latest image:
+By default, this pulls the pre-built multi-arch image (`linux/amd64` and `linux/arm64`) from the GitHub Container Registry (`ghcr.io/funkytrain/regesta:latest`), which is the last [version](https://github.com/funkytrain/Regesta/tags) released. To stay on one, give its number instead of `latest`, as in `regesta:0.2.0`. To update:
 
 ```bash
 docker compose pull
