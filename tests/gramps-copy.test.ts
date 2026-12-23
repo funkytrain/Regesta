@@ -148,8 +148,10 @@ describe('the copy of the Gramps tree', () => {
     assert.deepEqual(all.map((r) => [r.code, r.data.summary?.people]), [
       [200, 3], [200, 4000], [200, 3], [200, 4000],
     ]);
+    // Whichever came last, the path saved is the one of the tree in use.
     const { path, summary } = await status();
-    assert.deepEqual([path, summary.people], [at('large.db'), 4000]);
+    assert.equal(summary.people, path === at('large.db') ? 4000 : 3);
+    assert.equal(await peopleFound(), path === at('large.db') ? 20 : 3);
   });
 
   test('a copy that an earlier version spoilt is not taken for a tree', async () => {
