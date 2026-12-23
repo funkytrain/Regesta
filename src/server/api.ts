@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DB } from './db.js';
 import { readSetting, writeSetting, inTransaction } from './db.js';
-import { allowedRoots, isAllowedFolder } from './folders.js';
+import { allowedRoots, isAllowedPath } from './folders.js';
 import { indexDocument } from './search-index.js';
 import { placeIndex, placeKey, registerPlaces } from './places.js';
 import { registerPlaceLinks } from './place-links.js';
@@ -186,7 +186,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
       if (!asked) return reply.code(400).send({ error: 'Missing path' });
       const path = resolve(asked);
 
-      if (!(await isAllowedFolder(await allowedRoots(db), path))) {
+      if (!(await isAllowedPath(await allowedRoots(db), path))) {
         return reply.code(403).send({
           error:
             'That folder cannot be indexed from here. Index it from the command line, or add it to REGESTA_ROOTS.',

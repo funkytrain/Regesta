@@ -77,6 +77,9 @@ services:
       # the interface. With just /documents there is nothing to set.
       # REGESTA_ROOTS: "/documents:/documents-2"
 
+      # Only if you mount your Gramps tree somewhere other than /gramps.
+      # REGESTA_GRAMPS_ROOTS: "/my-trees"
+
       # Only if you reach Regesta through a domain of your own (a reverse
       # proxy, a VPN name): any other domain is refused.
       # REGESTA_HOSTS: "regesta.example.org"

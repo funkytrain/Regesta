@@ -764,6 +764,8 @@ export default {
   'Missing path': 'Falta la ruta',
   'That folder cannot be indexed from here. Index it from the command line, or add it to REGESTA_ROOTS.':
     'Esa carpeta no se puede indexar desde aquí. Indéxala desde la terminal, o añádela a REGESTA_ROOTS.',
+  'A Gramps tree cannot be read from that folder. Add the folder to REGESTA_GRAMPS_ROOTS and restart Regesta.':
+    'No se puede leer un árbol de Gramps desde esa carpeta. Añade la carpeta a REGESTA_GRAMPS_ROOTS y reinicia Regesta.',
   'That path is not a folder': 'Esa ruta no es una carpeta',
   'The container cannot see that folder. Check docker-compose.yml: only what is mounted exists.':
     'El contenedor no ve esa carpeta. Revisa docker-compose.yml: solo existe lo que está montado.',

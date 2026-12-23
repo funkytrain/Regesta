@@ -12,8 +12,10 @@ let app: App;
 let dir: string;
 
 before(async () => {
-  app = await startApp();
   dir = mkdtempSync(join(tmpdir(), 'regesta-ui-tree-'));
+  // The server inherits it.
+  process.env.REGESTA_GRAMPS_ROOTS = dir;
+  app = await startApp();
 });
 after(async () => {
   await app?.close();
@@ -38,6 +40,8 @@ test('a tree that cannot be read is said, and the one there was goes on', async 
 
   await page.goto(`${app.url}#/settings`);
   await page.waitForSelector('#gramps-path');
+  await connect(join(tmpdir(), 'sqlite.db'));
+  await says('Add the folder to REGESTA_GRAMPS_ROOTS');
   await connect(wrong);
   await says('does not contain a readable tree');
   await connect(tree);
@@ -53,8 +57,8 @@ test('a tree that cannot be read is said, and the one there was goes on', async 
   // And the path can be put right from there.
   assert.equal(await page.inputValue('#gramps-path'), tree);
 
-  // The browser logs the two answers that say no, and nothing else.
+  // The browser logs the three answers that say no, and nothing else.
   const troubles = app.troubles();
-  assert.equal(troubles.length, 2, troubles.join('\n'));
-  assert.ok(troubles.every((t) => /status of 422/.test(t)), troubles.join('\n'));
+  assert.equal(troubles.length, 3, troubles.join('\n'));
+  assert.ok(troubles.every((t) => /status of (403|422)/.test(t)), troubles.join('\n'));
 });

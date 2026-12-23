@@ -599,8 +599,12 @@ escribe en él.
 
 En *Ajustes → Árbol de Gramps*, indica la ruta de tu `sqlite.db`. Suele estar en
 `%APPDATA%\gramps\grampsdb\<árbol>\sqlite.db` en Windows, o en
-`~/.gramps/grampsdb/<árbol>/sqlite.db` en Linux. Si usas Docker, la carpeta tiene
-que estar montada en el contenedor.
+`~/.gramps/grampsdb/<árbol>/sqlite.db` en Linux. Si usas Docker, monta su
+carpeta en `/gramps` y escribe `/gramps/sqlite.db`.
+
+Como no hay cuentas de usuario, desde aquí no se puede leer cualquier carpeta del servidor: solo las
+habituales de Gramps, `/gramps`, la del árbol ya conectado y las de tus documentos. Si el tuyo
+está en otro sitio, pon su carpeta en `REGESTA_GRAMPS_ROOTS` y reinicia.
 
 Regesta copia ese fichero y consulta la copia, así que **puedes tener Gramps
 abierto a la vez**. El botón *Actualizar la copia* la refresca cuando cambies algo
@@ -914,6 +918,11 @@ botón **Editar** de la ficha.
 Desde la interfaz solo se pueden elegir `/documents` y las carpetas ya indexadas
 antes, porque lo que se indexa lo puede leer cualquiera de tu red. Si montas
 otra, ponlas todas en `REGESTA_ROOTS` (`/documents:/documents-2`) y reinicia.
+
+**«No se puede leer un árbol de Gramps desde esa carpeta»**
+Tu árbol está fuera de las carpetas permitidas de partida. Añade la suya a
+`REGESTA_GRAMPS_ROOTS` y reinicia. Una vez puesta, esa es la lista completa. Un árbol
+conectado antes se puede seguir actualizando.
 
 **«Regesta does not answer to the name…»** (Regesta no responde a ese nombre)
 Estás entrando por un nombre de dominio. Una web cualquiera podría usar uno suyo

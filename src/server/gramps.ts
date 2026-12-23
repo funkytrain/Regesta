@@ -19,8 +19,8 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { renameSync } from 'node:fs';
-import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { copyFile, mkdir, open, rm, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 export interface GrampsPerson {
   handle: string;
@@ -226,6 +226,21 @@ const VITAL_EVENTS = new Set(['Birth', 'Baptism', 'Christening', 'Marriage', 'De
 export class NotATreeError extends Error {}
 
 /**
+ * Whether a file starts like an SQLite database. Anything else is turned down
+ * without copying it.
+ */
+async function looksLikeSqlite(path: string): Promise<boolean> {
+  const file = await open(path, 'r');
+  try {
+    const start = Buffer.alloc(16);
+    await file.read(start, 0, 16, 0);
+    return start.toString('latin1') === 'SQLite format 3\0';
+  } finally {
+    await file.close();
+  }
+}
+
+/**
  * Whether a file is a Gramps tree that can be read, with someone in it.
  *
  * `handle` tells it from other databases with a table of people, Regesta's
@@ -282,7 +297,7 @@ export class GrampsReader {
   private async bringIn(sourcePath: string): Promise<{ copied_at: string; bytes: number }> {
     const info = await stat(sourcePath);
     // Neither a folder nor a device, which might never end.
-    if (!info.isFile()) throw new NotATreeError(sourcePath);
+    if (!info.isFile() || !(await looksLikeSqlite(sourcePath))) throw new NotATreeError(sourcePath);
     await mkdir(dirname(this.copyPath), { recursive: true });
 
     const incoming = `${this.copyPath}.new`;
@@ -992,14 +1007,4 @@ function dateText(fecha: unknown): string | null {
   }
 
   return o.text?.trim() || null;
-}
-
-/** Paths where Gramps usually keeps its trees, by platform. */
-export function commonPaths(): string[] {
-  const home = process.env.APPDATA ?? process.env.HOME ?? '';
-  return [
-    join(home, 'gramps', 'grampsdb'),
-    join(process.env.HOME ?? '', '.gramps', 'grampsdb'),
-    '/datos/gramps',
-  ];
 }

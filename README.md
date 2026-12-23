@@ -256,6 +256,7 @@ Everything has a working default.
 | `REGESTA_POLLING` | `0` | `1` polls the disk instead of waiting for notifications. Only for network shares (SMB, NFS): on a local folder it only slows indexing down. Docker Desktop on Windows does not forward notifications either, but a shorter `REGESTA_SWEEP_MIN` costs far less than polling every 30 s |
 | `REGESTA_MAX_TEXT_MB` | `300` | Largest file, in MB, whose text is read. Each one is loaded whole into memory, so a larger one is skipped rather than risk the container running out of it |
 | `REGESTA_ROOTS` | — | Folders that may be indexed from the interface, separated by `:` (`;` on Windows). Unset: `/documents` and whatever was indexed before |
+| `REGESTA_GRAMPS_ROOTS` | — | Folders a Gramps tree may be connected from, separated by `:` (`;` on Windows). Unset: where Gramps usually keeps its trees, `/gramps`, the folder of the tree already connected and the folders of the documents |
 | `REGESTA_HOSTS` | — | Public domain names the application answers to, separated by commas. Only needed behind one, such as a reverse proxy; `*` allows any |
 | `REGESTA_BACKUPS` | `7` | How many daily backups of the catalogue to keep until it is chosen in Settings, in `backups/` next to the database; `0` turns them off |
 | `REGESTA_LOG` | `info` | Log level |
