@@ -14,7 +14,7 @@ import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
 import type { Candidate } from './matching.js';
 import { indexDocument } from './search-index.js';
-import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson, RECORD_PEOPLE } from './people.js';
+import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson, RECORD_PEOPLE, takeNamesFromTree } from './people.js';
 import { roles } from '../indexer/filename-parser.js';
 
 /** A document pending matching, with the candidates for each person. */
@@ -262,9 +262,12 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
   const bringIn = async (gramps: GrampsReader, path: string, reply: FastifyReply) => {
     try {
       const { copied_at } = await gramps.refresh(path);
+      const sameTree = readSetting(db, 'gramps_path') === path;
       writeSetting(db, 'gramps_path', path);
       writeSetting(db, 'gramps_copied_at', copied_at);
       olvidarIndice();
+      // Another tree may use the same identifiers for other people.
+      if (sameTree) takeNamesFromTree(db, gramps.people());
       return { ok: true, copied_at, summary: gramps.summary() };
     } catch (e) {
       if (e instanceof NotATreeError) {

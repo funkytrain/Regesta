@@ -486,7 +486,8 @@ Regesta copies that file into its own data folder and queries the copy,
 so Gramps can be open at the same time and nothing here can reach your tree.
 A button refreshes the copy when the tree changes. The new copy is checked before
 it takes the place of the one in use: if it is not a readable tree, you are told
-and the previous one stays.
+and the previous one stays. Refreshing also picks up the names you have corrected
+in Gramps: the documents of those people are then found by the new name.
 
 ### What is shown of a person
 
