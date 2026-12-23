@@ -1201,7 +1201,7 @@ async function showDuplicates() {
 
   main.innerHTML = `
     <h1>${tr('Duplicates')}</h1>
-    <p class="search-summary">${tr('{0} groups of files with identical content.', formatNumber(groups.length))}</p>
+    <p class="search-summary">${plural(groups.length, '{0} group of files with identical content.', '{0} groups of files with identical content.')}</p>
     ${groups
       .map(
         (g) => `<div class="dup-group">
@@ -3550,10 +3550,20 @@ document.addEventListener('change', async (e) => {
     const v = a?.people?.find((x) => x.id === id);
     if (v) Object.assign(v, d);
     renderEntryPeople();
-  } catch {
+    const hint = document.getElementById('link-hint');
+    if (hint?.classList.contains('error')) {
+      hint.textContent = LINK_HINT;
+      hint.className = 'adjustments-note';
+    }
+  } catch (err) {
     // The control is reverted to what it held: leaving an unsaved value on
     // screen would suggest it had been saved.
     renderEntryPeople();
+    const hint = document.getElementById('link-hint');
+    if (hint) {
+      hint.textContent = err.message;
+      hint.className = 'form-status error';
+    }
   }
 });
 

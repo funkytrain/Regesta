@@ -594,13 +594,18 @@ async function registerFile(
     }
 
     if (here) {
+      // The thumbnail there was shows the old contents: better none, and the
+      // browser makes that of a PDF again. Only if they are the same it stays.
+      const kept = here.hash === hash ? 1 : 0;
       db.prepare(
         `UPDATE document
-         SET hash = ?, bytes = ?, mtime = ?, mime = ?, thumbnail = COALESCE(?, thumbnail),
-             width = COALESCE(?, width), height = COALESCE(?, height),
+         SET hash = ?, bytes = ?, mtime = ?, mime = ?,
+             thumbnail = COALESCE(?, CASE WHEN ? THEN thumbnail END),
+             width = COALESCE(?, CASE WHEN ? THEN width END),
+             height = COALESCE(?, CASE WHEN ? THEN height END),
              present = 1, seen_at = datetime('now')
          WHERE id = ?`,
-      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, width, height, here.id);
+      ).run(hash, info.size, mtime, MIME[ext] ?? null, thumbnail, kept, width, kept, height, kept, here.id);
       indexDocument(db, here.id);
       return { id: here.id, outcome: 'updated', isCopy: false };
     }
@@ -682,6 +687,15 @@ export async function settleChanged(
 }
 
 /**
+ * Forgets the thumbnails of PDFs that show what they no longer hold, which
+ * earlier versions kept. They are named after the contents they were made of.
+ */
+function forgetOldThumbnails(db: DB): void {
+  db.exec(`UPDATE document SET thumbnail = NULL
+           WHERE extension = '.pdf' AND thumbnail <> substr(hash, 1, 2) || '/' || hash || '.webp'`);
+}
+
+/**
  * Walks the root and brings the database up to date.
  *
  * A file that is no longer on disk is not deleted: it is flagged
@@ -702,6 +716,7 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
   };
 
   await setAsideOtherFolder(db, op.root);
+  forgetOldThumbnails(db);
 
   const run = db
     .prepare('INSERT INTO index_run (root) VALUES (?)')

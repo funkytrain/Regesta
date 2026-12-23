@@ -475,6 +475,7 @@ export default {
 
   'No repeated files: every document in the archive has unique content.':
     'No hay ficheros repetidos: cada documento del archivo tiene un contenido distinto.',
+  '{0} group of files with identical content.': '{0} grupo de ficheros con contenido idéntico.',
   '{0} groups of files with identical content.': '{0} grupos de ficheros con contenido idéntico.',
   '{0} copies of the same content': '{0} copias del mismo contenido',
 
@@ -790,6 +791,10 @@ export default {
   'No such entry': 'No existe esa partida',
   'Missing the role of the person': 'Falta el papel de la persona',
   'Unknown certainty': 'Certeza desconocida',
+  'That person already has that role in this entry': 'Esa persona ya tiene ese papel en esta partida',
+  'The data sent is not valid': 'Los datos enviados no son válidos',
+  'It refers to something that no longer exists': 'Se refiere a algo que ya no existe',
+  'That is already there': 'Eso ya existe',
   'Missing the name of the person': 'Falta el nombre de la persona',
   'No such link': 'No existe ese enlace',
   'No tree is connected': 'No hay ningún árbol conectado',

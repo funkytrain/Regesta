@@ -96,6 +96,15 @@ export function plausibleYearSql(des = 'des'): string {
   return `COALESCE(${yearSql(des)} BETWEEN ${FIRST_YEAR} AND ${new Date().getFullYear()}, 0)`;
 }
 
+/**
+ * A year read from the file name, as a date to be exported: empty when it
+ * cannot be one, since outside Regesta nothing says that it is doubtful.
+ */
+export function readDateSql(column: 'year' | 'end_year', sug = 'p'): string {
+  return `CASE WHEN ${sug}.${column} BETWEEN ${FIRST_YEAR} AND ${new Date().getFullYear()}
+               THEN CAST(${sug}.${column} AS TEXT) END`;
+}
+
 export function isPlausibleYear(year: number | null): boolean {
   return year !== null && year >= FIRST_YEAR && year <= new Date().getFullYear();
 }

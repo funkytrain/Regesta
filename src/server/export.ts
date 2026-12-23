@@ -14,7 +14,7 @@
 
 import type { DB } from './db.js';
 import { RECORD_PEOPLE } from './people.js';
-import { placeSql, typeSql } from './effective.js';
+import { placeSql, typeSql, readDateSql } from './effective.js';
 
 /** Escapes a value for CSV: doubled quotes, and quoted when needed. */
 function cell(value: unknown): string {
@@ -50,8 +50,9 @@ export function documentsCsv(db: DB): string {
               des.title,
               ${typeSql('des', 's')} AS record_type,
               ${PEOPLE} AS people,
-              COALESCE(des.date, CAST(s.year AS TEXT)) AS date,
-              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN CAST(s.end_year AS TEXT) END) AS end_date, ${placeSql('des', 's')} AS place, des.folio, des.abstract, des.transcription, des.notes,
+              COALESCE(des.date, ${readDateSql('year', 's')}) AS date,
+              COALESCE(des.end_date, CASE WHEN des.date IS NULL THEN ${readDateSql('end_year', 's')} END) AS end_date,
+              ${placeSql('des', 's')} AS place, des.folio, des.abstract, des.transcription, des.notes,
               des.creator, des.reference_code, des.medium, des.condition,
               (SELECT GROUP_CONCAT(pe.gramps_id, ' | ')
                  FROM (${RECORD_PEOPLE}) r JOIN person pe ON pe.id = r.person_id

@@ -111,3 +111,26 @@ describe('the export', () => {
     assert.ok(name.endsWith('_1234567'));
   });
 });
+
+describe('a year read from the file name', () => {
+  test('is exported as a date only if it can be one', async () => {
+    const add = (year: number | null, end: number | null): number => {
+      const id = addDocument(`years/${year}-${end}.jpg`);
+      db.prepare('INSERT INTO suggestion (document_id, year, end_year) VALUES (?, ?, ?)').run(id, year, end);
+      return id;
+    };
+    const ids = { good: add(1851, 1898), wrong: add(9834, 9835), half: add(1851, 9835), corrected: add(9834, null) };
+    await send('PUT', `/api/description/${ids.corrected}`, { date: 'c. 1834' });
+
+    const [header, ...rows] = (await csv('documents')).split('\r\n').map((l) => l.split(';'));
+    const [date, end] = ['Date', 'End date'].map((name) => header!.findIndex((h) => h.includes(name)));
+    const of = (id: number) => {
+      const row = rows.find((r) => r[0] === String(id))!;
+      return [row[date!], row[end!]];
+    };
+    assert.deepEqual(of(ids.good), ['1851', '1898']);
+    assert.deepEqual(of(ids.wrong), ['', '']);
+    assert.deepEqual(of(ids.half), ['1851', '']);
+    assert.deepEqual(of(ids.corrected), ['c. 1834', '']);
+  });
+});
