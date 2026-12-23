@@ -25,7 +25,7 @@ describe('citations after the names, in Spanish', () => {
   });
 
   test('the years of the register are not the date of the record', () => {
-    const r = parseName('MATRIMONIO PEDRO SOLER Y ANA MIRO 1599, SAN ROQUE - VALVERDE LM 1567-1605, 158 1.png');
+    const r = parseName('MATRIMONIO PEDRO SOLER Y ANA MIRO 1599, SAN ROQUE - VALVERDE LM 1571-1609, 132 1.png');
     assert.equal(r.name, 'PEDRO SOLER');
     assert.equal(r.secondName, 'ANA MIRO');
     assert.equal(r.place, 'SAN ROQUE - VALVERDE');
@@ -35,16 +35,16 @@ describe('citations after the names, in Spanish', () => {
   });
 
   test('a register and a folio alone leave neither names nor place', () => {
-    const r = parseName('MATRIMONIO LUIS PUIG Y ROSA BAS 1695, LM 1684-1703, F. 86r.jpg');
+    const r = parseName('MATRIMONIO LUIS PUIG Y ROSA BAS 1692, LM 1681-1702, F. 73r.jpg');
     assert.equal(r.secondName, 'ROSA BAS');
     assert.equal(r.place, null);
-    assert.equal(r.year, 1695);
+    assert.equal(r.year, 1692);
   });
 
   test('a year cited on its own is the year of the record', () => {
-    const r = parseName('BAUTISMO MARIA SOLER BAS, F. 216, 1644.png');
+    const r = parseName('BAUTISMO MARIA SOLER BAS, F. 143, 1649.png');
     assert.equal(r.name, 'MARIA SOLER BAS');
-    assert.equal(r.year, 1644);
+    assert.equal(r.year, 1649);
   });
 
   test('two people separated by a comma are still people', () => {

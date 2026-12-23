@@ -56,7 +56,7 @@ describe('parseName with the English profile', () => {
   });
 
   test('downloads and loose notes are not records', () => {
-    for (const f of ['chrome_2qK3oUTPBk.png', 'ReadMe.pdf', 'notes.txt', '20230821093454.jpg']) {
+    for (const f of ['chrome_7hW2mRQLdx.png', 'ReadMe.pdf', 'notes.txt', '20220314101523.jpg']) {
       assert.equal(looksLikeCertificate(f), false, f);
     }
     assert.equal(looksLikeCertificate('BIRTH LUKE PEREZ LOPEZ 1871.jpg'), true);

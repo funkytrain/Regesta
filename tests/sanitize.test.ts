@@ -12,7 +12,7 @@ import { sanitizeHtml } from '../src/server/sanitize.ts';
 
 describe('limpieza del HTML convertido', () => {
   test('conserva la estructura que da sentido al document', () => {
-    const input = '<p>Visita al <strong>Archivo de Orihuela</strong></p><ul><li>QL 1566-1583</li></ul>';
+    const input = '<p>Visita al <strong>Archivo de Valverde</strong></p><ul><li>QL 1561-1579</li></ul>';
     assert.equal(sanitizeHtml(input), input);
   });
 

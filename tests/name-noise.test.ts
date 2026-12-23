@@ -28,8 +28,8 @@ describe('what is not a name, in Spanish', () => {
   });
 
   test('a note in brackets may give the record type', () => {
-    assert.deepEqual(read('JOSE RAMON CARBAJO SILES (NUEVA ANOTACION BAUTISMO) 1957.jpg'), {
-      type: 'baptism', name: 'JOSE RAMON CARBAJO SILES', second: null, place: null, year: 1957, page: null,
+    assert.deepEqual(read('MARCOS FABIAN CARBAJO SILES (NUEVA ANOTACION BAUTISMO) 1953.jpg'), {
+      type: 'baptism', name: 'MARCOS FABIAN CARBAJO SILES', second: null, place: null, year: 1953, page: null,
     });
   });
 
@@ -42,10 +42,10 @@ describe('what is not a name, in Spanish', () => {
   });
 
   test('words describing the document are taken off the name', () => {
-    assert.deepEqual(read('ROQUE VALDIVIA OTERO CITA MOZO 1923 PAG 6.pdf'), {
-      type: 'unknown', name: 'ROQUE VALDIVIA OTERO', second: null, place: null, year: 1923, page: 6,
+    assert.deepEqual(read('ROQUE VALDIVIA OTERO CITA MOZO 1926 PAG 4.pdf'), {
+      type: 'unknown', name: 'ROQUE VALDIVIA OTERO', second: null, place: null, year: 1926, page: 4,
     });
-    assert.equal(parseName('SOBRESEIMIENTO EXPEDIENTE ROQUE VALDIVIA OTERO 1945.pdf').name, 'ROQUE VALDIVIA OTERO');
+    assert.equal(parseName('SOBRESEIMIENTO EXPEDIENTE ROQUE VALDIVIA OTERO 1948.pdf').name, 'ROQUE VALDIVIA OTERO');
     assert.equal(parseName('FIRMA TOMAS BALAGUER.jpg').name, 'TOMAS BALAGUER');
   });
 
@@ -76,14 +76,14 @@ describe('what is not a name, in Spanish', () => {
   });
 
   test('in a census, a street and its number belong to the place', () => {
-    assert.deepEqual(read('PADRON TORREMOLAR 1841 BENITO URRUTIA PALOMO Y ROSA LEDESMA VIUDA CALLE DEL HORNO 25.jpg'), {
+    assert.deepEqual(read('PADRON TORREMOLAR 1846 BENITO URRUTIA PALOMO Y ROSA LEDESMA VIUDA CALLE DEL HORNO 17.jpg'), {
       type: 'census', name: 'BENITO URRUTIA PALOMO', second: 'ROSA LEDESMA VIUDA',
-      place: 'TORREMOLAR - CALLE DEL HORNO 25', year: 1841, page: null,
+      place: 'TORREMOLAR - CALLE DEL HORNO 17', year: 1846, page: null,
     });
   });
 
   test('a reference code after a census year is no district', () => {
-    assert.equal(parseName('Padron-Benimar-Leg.-1060-n.-2.12-9.pdf').place, 'Benimar-Leg');
+    assert.equal(parseName('Padron-Benimar-Leg.-2075-n.-4.15-3.pdf').place, 'Benimar-Leg');
   });
 
   test('a record or an index naming a type: the type is not part of the name', () => {
@@ -115,7 +115,7 @@ describe('titles, notes and families, in Spanish', () => {
   });
 
   test('a title is nobody', () => {
-    assert.equal(parseName('Memorias de una cofradía de pescadores (Peñalba en pag 382).pdf').name, null);
+    assert.equal(parseName('Memorias de una cofradía de pescadores (Peñalba en pag 214).pdf').name, null);
     assert.equal(parseName('Catálogo de la Biblioteca Capitular de Castroviejo.pdf').name, null);
     // Names written with capitals, or all in small letters, are still names.
     assert.equal(parseName('Amparo Celestina Ruano Orduña.jpg').name, 'Amparo Celestina Ruano Orduña');
@@ -133,7 +133,7 @@ describe('titles, notes and families, in Spanish', () => {
       assert.equal(r.secondName, null, file);
     }
     // With a record type, a text file is a transcription and keeps its people.
-    assert.equal(parseName('TRANSCRIPCIÓN ACTA DE BAUTISMO JOAQUIN ELADIO CARBAJO SILES.txt').name, 'JOAQUIN ELADIO CARBAJO SILES');
+    assert.equal(parseName('TRANSCRIPCIÓN ACTA DE BAUTISMO BERNABE ELADIO CARBAJO SILES.txt').name, 'BERNABE ELADIO CARBAJO SILES');
   });
 
   test('a name a program made up is not a record', () => {
@@ -161,7 +161,7 @@ describe('titles, notes and families, in Spanish', () => {
   });
 
   test('a year alone is not worth a card', () => {
-    assert.equal(readsAnything(parseName('CASTROVIEJO JUNIO 2025 HECHO.docx')), false);
+    assert.equal(readsAnything(parseName('CASTROVIEJO MARZO 2019 HECHO.docx')), false);
     assert.equal(readsAnything(parseName('FIRMA TOMAS BALAGUER.jpg')), true);
   });
 
@@ -212,7 +212,7 @@ describe('what is not a name, in English', () => {
 
   test('titles, notes, pages after document words and families', () => {
     assert.equal(parseName('HANDWRITTEN LETTER JOHN SMITH.jpg').name, 'JOHN SMITH');
-    assert.equal(parseName('Book of honour of the parish (page 382).pdf').name, null);
+    assert.equal(parseName('Book of honour of the parish (page 214).pdf').name, null);
     assert.equal(parseName('CATALOGUE OF THE ARCHIVE OF LEON.pdf').name, null);
     assert.equal(parseName('CONVERSATION WITH MARY BROWN.txt').name, null);
     assert.equal(parseName('LETTER MARY BROWN 3.jpg').page, 3);

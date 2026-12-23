@@ -36,9 +36,10 @@ npm run typecheck
 npm run dev       # http://localhost:8080
 ```
 
-Tests run against real file names, typos included, because that is what the
-parser has to survive. If you change parsing behaviour, add the file name
-that motivated the change.
+Tests run against file names shaped like real ones, typos included, because
+that is what the parser has to survive. If you change parsing behaviour, add
+the file name that motivated the change, with its people, places, dates and
+references replaced by invented ones: this repository is public.
 
 The web interface has no tests and no types. Changes there need checking in
 a browser — most of the bugs found while translating this codebase were in

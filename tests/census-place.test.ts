@@ -32,10 +32,10 @@ describe('a census names a place, not people', () => {
   });
 
   test('a district after a dash belongs to the place', () => {
-    const r = parseName('CENSO VALVERDE 1824 - CUARTEL 9º.jpg');
-    assert.equal(r.place, 'VALVERDE - CUARTEL 9º');
+    const r = parseName('CENSO VALVERDE 1827 - CUARTEL 4º.jpg');
+    assert.equal(r.place, 'VALVERDE - CUARTEL 4º');
     assert.equal(r.name, null);
-    assert.equal(r.year, 1824);
+    assert.equal(r.year, 1827);
   });
 
   test('a person after the year is still a person', () => {
@@ -91,7 +91,7 @@ describe('a census names a place, not people', () => {
     assert.equal(r.place, null);
     assert.match(r.name ?? '', /BRUNO ESPINO$/);
     assert.equal(r.secondName, 'LEONOR CABAÑAS');
-    assert.equal(parseName('BAUTISMO VICENTA MOLL MARTINEZ 1799.jpg').place, null);
+    assert.equal(parseName('BAUTISMO CASILDA MOLL FERRIZ 1793.jpg').place, null);
   });
 });
 

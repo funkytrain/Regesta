@@ -14,7 +14,7 @@ import { inSkippedFolder } from '../src/indexer/filename-parser.ts';
  */
 
 const SNAPSHOT = join('#snapshot', 'GMT+02-2026.09.25-05.05.10', 'VARIOS');
-const FILE = 'MATRIMONIO JUAN PORTUGUES Y NICOLAUA GARCIA 1614.txt';
+const FILE = 'MATRIMONIO GASPAR MONREAL Y CASILDA TORMO 1617.txt';
 
 let root: string;
 let thumbnails: string;
@@ -25,7 +25,7 @@ before(() => {
   thumbnails = mkdtempSync(join(tmpdir(), 'regesta-snap-thumbs-'));
   mkdirSync(join(root, 'VARIOS'), { recursive: true });
   mkdirSync(join(root, SNAPSHOT), { recursive: true });
-  const content = 'Transcription of the marriage, 1614.';
+  const content = 'Transcription of the marriage, 1617.';
   writeFileSync(join(root, 'VARIOS', FILE), content);
   writeFileSync(join(root, SNAPSHOT, FILE), content);
 
@@ -51,7 +51,7 @@ function sneakCopy(name: string): number {
       .run(path, name).lastInsertRowid,
   );
   db.prepare(
-    `INSERT INTO suggestion (document_id, record_type, year, confidence) VALUES (?, 'marriage', 1614, 0.5)`,
+    `INSERT INTO suggestion (document_id, record_type, year, confidence) VALUES (?, 'marriage', 1617, 0.5)`,
   ).run(id);
   db.prepare(`INSERT INTO search (title, text, kind, ref_id) VALUES (?, '', 'document', ?)`).run(name, id);
   return id;
@@ -78,7 +78,7 @@ describe('Synology snapshots', () => {
   });
 
   test('the purge removes copies already in, with their suggestions and folders', () => {
-    const copy = sneakCopy('UNTOUCHED COPY 1614.txt');
+    const copy = sneakCopy('UNTOUCHED COPY 1617.txt');
     // Folder watching also created their folders in the arrangement.
     let parent: number | null = null;
     for (const title of SNAPSHOT.split(/[\\/]/)) {
@@ -108,7 +108,7 @@ describe('Synology snapshots', () => {
   });
 
   test('a copy carrying the user’s work is kept, flagged as missing', () => {
-    const copy = sneakCopy('DESCRIBED COPY 1614.txt');
+    const copy = sneakCopy('DESCRIBED COPY 1617.txt');
     db.prepare(`INSERT INTO description (document_id, notes) VALUES (?, 'described by hand')`).run(copy);
 
     const p = purgeSkippedFolders(db);

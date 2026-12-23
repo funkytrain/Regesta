@@ -38,24 +38,24 @@ function tree(
 describe('matching - a single candidate', () => {
   const index = new MatchIndex(
     tree([
-      { person_id: 'I1', person: 'Abelardo Senen Martinez Molto', year: 1681, event_id: 'E1' },
+      { person_id: 'I1', person: 'Abelardo Fermin Martinez Molto', year: 1681, event_id: 'E1' },
     ]),
   );
 
   test('unique name and exact year: certain', () => {
-    const [c] = index.for('ABELARDO SENEN MARTINEZ MOLTO', 1681, 'baptism');
+    const [c] = index.for('ABELARDO FERMIN MARTINEZ MOLTO', 1681, 'baptism');
     assert.equal(c?.gramps_id, 'I1');
     assert.equal(c?.certainty, 'certain');
   });
 
   test('within tolerance but not exact: probable, not certain', () => {
-    const [c] = index.for('ABELARDO SENEN MARTINEZ MOLTO', 1683, 'baptism');
+    const [c] = index.for('ABELARDO FERMIN MARTINEZ MOLTO', 1683, 'baptism');
     assert.equal(c?.certainty, 'probable');
     assert.equal(c?.offset, 2);
   });
 
   test('outside tolerance: nothing is proposed', () => {
-    assert.deepEqual(index.for('ABELARDO SENEN MARTINEZ MOLTO', 1690, 'baptism'), []);
+    assert.deepEqual(index.for('ABELARDO FERMIN MARTINEZ MOLTO', 1690, 'baptism'), []);
   });
 
   test('a name absent from the tree invents no candidates', () => {
@@ -72,11 +72,11 @@ describe('matching - a single candidate', () => {
 });
 
 describe('matching - namesakes', () => {
-  // A case modelled on a real archive: two Juan Pasquals, born a year apart and
+  // A case modelled on a real archive: two Tomas Fabians, born a year apart and
   // indistinguishable by name.
-  const dosJuanes = tree([
-    { person_id: 'I0101', person: 'Juan Pasqual Albiol Perez', year: 1625, event_id: 'E1', type_code: 12 },
-    { person_id: 'I0102', person: 'Juan Pasqual Albiol Perez', year: 1626, event_id: 'E2', type_code: 12 },
+  const dosTomases = tree([
+    { person_id: 'I0101', person: 'Tomas Fabian Albiol Ferriz', year: 1625, event_id: 'E1', type_code: 12 },
+    { person_id: 'I0102', person: 'Tomas Fabian Albiol Ferriz', year: 1626, event_id: 'E2', type_code: 12 },
   ]);
 
   test('the year decides when only one is in range', () => {
@@ -94,7 +94,7 @@ describe('matching - namesakes', () => {
   });
 
   test('with two namesakes in range it does not choose for the user', () => {
-    const cs = new MatchIndex(dosJuanes).for('JUAN PASQUAL ALBIOL PEREZ', 1625, 'baptism');
+    const cs = new MatchIndex(dosTomases).for('TOMAS FABIAN ALBIOL FERRIZ', 1625, 'baptism');
     assert.equal(cs.length, 2);
     assert.ok(cs.every((c) => c.certainty === 'uncertain'), 'none can be taken as certain');
     assert.equal(cs[0]?.gramps_id, 'I0101', 'closest to the target year comes first');
@@ -198,16 +198,16 @@ describe('matching - what cannot be told for certain', () => {
 
 describe('matching - marriages by couple', () => {
   const boda = tree([
-    { person_id: 'I1', person: 'Jose Campos Alvarez', year: 1894, event_id: 'E666', type_code: 1, type: 'Matrimonio' },
-    { person_id: 'I2', person: 'Bernardina Rodriguez Piñol', year: 1894, event_id: 'E666', type_code: 1, type: 'Matrimonio' },
-    { person_id: 'I3', person: 'Otra Persona Cualquiera', year: 1894, event_id: 'E777', type_code: 1, type: 'Matrimonio' },
+    { person_id: 'I1', person: 'Julio Campos Moreda', year: 1897, event_id: 'E666', type_code: 1, type: 'Matrimonio' },
+    { person_id: 'I2', person: 'Bernardina Sanjuan Piñol', year: 1897, event_id: 'E666', type_code: 1, type: 'Matrimonio' },
+    { person_id: 'I3', person: 'Otra Persona Cualquiera', year: 1897, event_id: 'E777', type_code: 1, type: 'Matrimonio' },
   ]);
 
   test('both spouses in the same event: certain for both', () => {
     const r = new MatchIndex(boda).forCouple(
-      'JOSE CAMPOS ALVAREZ',
-      'BERNARDINA RODRIGUEZ PIÑOL',
-      1894,
+      'JULIO CAMPOS MOREDA',
+      'BERNARDINA SANJUAN PIÑOL',
+      1897,
       'marriage',
     );
     assert.equal(r.event, 'E666');
@@ -218,9 +218,9 @@ describe('matching - marriages by couple', () => {
 
   test('if the spouse is not in the tree, the other still counts', () => {
     const r = new MatchIndex(boda).forCouple(
-      'JOSE CAMPOS ALVAREZ',
+      'JULIO CAMPOS MOREDA',
       'NOMBRE QUE NO EXISTE',
-      1894,
+      1897,
       'marriage',
     );
     assert.equal(r.event, null, 'with no confirmed couple there is no shared event');
@@ -230,9 +230,9 @@ describe('matching - marriages by couple', () => {
 
   test('two tree people who did not marry each other are not a couple', () => {
     const r = new MatchIndex(boda).forCouple(
-      'JOSE CAMPOS ALVAREZ',
+      'JULIO CAMPOS MOREDA',
       'OTRA PERSONA CUALQUIERA',
-      1894,
+      1897,
       'marriage',
     );
     assert.equal(r.event, null);
@@ -247,7 +247,7 @@ describe('matching - the tree names them longer than the document does', () => {
   const arbolLargo = tree([
     { person_id: 'I1', person: 'Antonio Joseph Almenar Belda', year: 1762, event_id: 'E1' },
     { person_id: 'I2', person: 'Margarita Vidal Terrades', year: 1684, event_id: 'E2' },
-    { person_id: 'I3', person: 'Josepha Perez Arrieta', year: 1853, event_id: 'E3' },
+    { person_id: 'I3', person: 'Josepha Mora Arrieta', year: 1849, event_id: 'E3' },
   ]);
 
   test('finds someone the tree gives an extra middle name', () => {
@@ -267,10 +267,10 @@ describe('matching - the tree names them longer than the document does', () => {
   });
 
   test('sharing some of the words is not enough', () => {
-    // 'Josefa Diez Perez' shares a given name and a surname with 'Josepha
-    // Perez Arrieta', but 'Diez' is nowhere: they are not the same
+    // 'Josefa Soto Mora' shares a given name and a surname with 'Josepha
+    // Mora Arrieta', but 'Soto' is nowhere: they are not the same
     // person.
-    const cs = new MatchIndex(arbolLargo).for('JOSEFA DIEZ PEREZ', 1853, 'baptism');
+    const cs = new MatchIndex(arbolLargo).for('JOSEFA SOTO MORA', 1849, 'baptism');
     assert.deepEqual(cs, []);
   });
 
@@ -290,11 +290,11 @@ describe('matching - the tree names them longer than the document does', () => {
   test('if several contain the name, none is taken as good', () => {
     const i = new MatchIndex(
       tree([
-        { person_id: 'I1', person: 'Jaume Jusep Rodriguez Sanchez', year: 1621, event_id: 'E1' },
-        { person_id: 'I2', person: 'Jaume Juan Rodriguez Perez', year: 1621, event_id: 'E2' },
+        { person_id: 'I1', person: 'Jaume Blas Ferriz Sanchez', year: 1621, event_id: 'E1' },
+        { person_id: 'I2', person: 'Jaume Roc Ferriz Perez', year: 1621, event_id: 'E2' },
       ]),
     );
-    const cs = i.for('JAUME RODRIGUEZ', 1621, 'baptism');
+    const cs = i.for('JAUME FERRIZ', 1621, 'baptism');
     assert.equal(cs.length, 2);
     assert.ok(cs.every((c) => c.certainty === 'uncertain'));
   });
@@ -304,11 +304,11 @@ describe('matching - the tree names them longer than the document does', () => {
     // the tree under a longer name, and both appear in the same marriage.
     const i = new MatchIndex(
       tree([
-        { person_id: 'I1', person: 'Cathalina de Beltran', year: 1717, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
-        { person_id: 'I2', person: 'Alonso Alfonso Lorenzo Royo', year: 1717, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
+        { person_id: 'I1', person: 'Casilda de Beltran', year: 1723, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
+        { person_id: 'I2', person: 'Fadrique Blas Lorenzo Royo', year: 1723, event_id: 'E-boda', type_code: 1, type: 'Matrimonio' },
       ]),
     );
-    const r = i.forCouple('CATHALINA DE BELTRAN', 'ALONSO LORENZO ROYO', 1717, 'marriage');
+    const r = i.forCouple('CASILDA DE BELTRAN', 'FADRIQUE LORENZO ROYO', 1723, 'marriage');
 
     assert.equal(r.event, 'E-boda');
     assert.equal(r.second[0]?.gramps_id, 'I2');
@@ -319,16 +319,16 @@ describe('matching - the tree names them longer than the document does', () => {
 describe('matching - a record with no date', () => {
   const index = new MatchIndex(
     tree([
-      { person_id: 'I1', person: 'Abelardo Senen Martinez Molto', year: 1681, event_id: 'E1' },
+      { person_id: 'I1', person: 'Abelardo Fermin Martinez Molto', year: 1681, event_id: 'E1' },
       { person_id: 'I2', person: 'Adela Serrano Sanchez', year: 1750, event_id: 'E2' },
       { person_id: 'I3', person: 'Adela Serrano Sanchez', year: 1790, event_id: 'E3' },
-      { person_id: 'I4', person: 'Jose Campos Alvarez', year: 1894, event_id: 'E4', type_code: 1, type: 'Matrimonio' },
-      { person_id: 'I5', person: 'Jose Campos Alvarez', year: 1920, event_id: 'E5', type_code: 12, type: 'Muerte' },
+      { person_id: 'I4', person: 'Julio Campos Moreda', year: 1897, event_id: 'E4', type_code: 1, type: 'Matrimonio' },
+      { person_id: 'I5', person: 'Julio Campos Moreda', year: 1920, event_id: 'E5', type_code: 12, type: 'Muerte' },
     ]),
   );
 
   test('the only person with that name is probable, never certain', () => {
-    const [c, ...rest] = index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', 'baptism');
+    const [c, ...rest] = index.forUndated('ABELARDO FERMIN MARTINEZ MOLTO', 'baptism');
     assert.equal(rest.length, 0);
     assert.equal(c?.gramps_id, 'I1');
     assert.equal(c?.certainty, 'probable');
@@ -342,7 +342,7 @@ describe('matching - a record with no date', () => {
   });
 
   test('whoever has the event the record is about comes before a namesake without it', () => {
-    const [c, ...rest] = index.forUndated('JOSE CAMPOS ALVAREZ', 'marriage');
+    const [c, ...rest] = index.forUndated('JULIO CAMPOS MOREDA', 'marriage');
     assert.equal(rest.length, 0);
     assert.equal(c?.gramps_id, 'I4');
   });
@@ -354,8 +354,8 @@ describe('matching - a record with no date', () => {
   });
 
   test('a record type the tree has no events for proposes nobody', () => {
-    assert.deepEqual(index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', 'census'), []);
-    assert.deepEqual(index.forUndated('ABELARDO SENEN MARTINEZ MOLTO', null), []);
+    assert.deepEqual(index.forUndated('ABELARDO FERMIN MARTINEZ MOLTO', 'census'), []);
+    assert.deepEqual(index.forUndated('ABELARDO FERMIN MARTINEZ MOLTO', null), []);
   });
 
   test('a name nobody bears proposes nobody', () => {
