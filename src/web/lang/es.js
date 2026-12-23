@@ -1037,6 +1037,7 @@ export default {
   '{0} copy kept.': '{0} copia guardada.',
   '{0} copies kept.': '{0} copias guardadas.',
   'See the copies': 'Ver las copias',
+  'before an update': 'antes de una actualización',
   'Restoring is done by hand: stop Regesta, replace regesta.db with one of these copies and start it again. The manual explains it.': 'La restauración se hace a mano: detén Regesta, sustituye regesta.db por una de estas copias y vuelve a iniciarlo. El manual lo explica.',
   'Saved.': 'Guardado.',
   'Copy made.': 'Copia hecha.',

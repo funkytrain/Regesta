@@ -23,7 +23,7 @@ const { values } = parseArgs({
   },
 });
 
-const db = openDb(resolve(values.db));
+const db = openDb(resolve(values.db), console.log);
 const root = readSetting(db, 'document_root');
 if (!root) {
   console.error('No folder has been indexed yet. Run "npm run index" first.');

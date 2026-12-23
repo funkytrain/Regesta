@@ -28,7 +28,7 @@ if (!values.root) {
 }
 
 const root = resolve(values.root);
-const db = openDb(resolve(values.db));
+const db = openDb(resolve(values.db), console.log);
 // The same profile as the server: the one chosen in Settings, if any.
 useSavedProfile(db);
 writeSetting(db, 'document_root', root);

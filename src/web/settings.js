@@ -196,7 +196,7 @@ export async function renderBackups(message = '') {
     + (message || '')
     + (b.files.length
       ? '<details><summary>' + tr('See the copies') + '</summary><ul class="backup-files">'
-        + b.files.slice().reverse().map((f) => '<li>' + esc(f.name) + ' · ' + sizeText(f.bytes) + '</li>').join('')
+        + b.files.slice().reverse().map((f) => '<li>' + esc(f.name) + ' · ' + sizeText(f.bytes) + (f.before_update ? ' · ' + tr('before an update') : '') + '</li>').join('')
         + '</ul></details>'
       : '')
     + '<p class="search-summary">' + tr('Restoring is done by hand: stop Regesta, replace regesta.db with one of these copies and start it again. The manual explains it.') + '</p>'

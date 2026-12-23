@@ -8,14 +8,24 @@
  * One copy a day, next to the database, keeping the most recent ones. They
  * guard against mistakes and corruption, not against losing the disk: for
  * that, the data folder has to be copied elsewhere.
+ *
+ * Apart from those, one is made before a new version changes the database.
  */
 
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 
-/** Only files named like this are ever counted or deleted. */
+/** Only files named like this are ever counted or deleted as daily copies. */
 const COPY_NAME = /^regesta-\d{4}-\d{2}-\d{2}\.db$/;
+
+/** The ones made before an update, which the daily ones never push out. */
+const UPDATE_NAME = /^regesta-before-update-\d{4}-\d{2}-\d{2}-\d{6}\.db$/;
+
+/** How many of those are kept. */
+const UPDATE_COPIES = 3;
 
 const CHECK_EVERY_MS = 60 * 60_000;
 
@@ -44,6 +54,8 @@ export interface BackupFile {
   name: string;
   bytes: number;
   modified: string;
+  /** Made before a new version changed the database, not one of the daily ones. */
+  before_update: boolean;
 }
 
 /** The most copies that can be asked to be kept: it is a guard, not a recommendation. */
@@ -73,6 +85,57 @@ export function copiesToKeep(value: string | undefined): number {
 function day(now: Date): string {
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/**
+ * Copies a database that a new version is about to change, into `backups`
+ * beside it, and returns the name of the copy.
+ *
+ * It throws if the copy cannot be made, and the caller must then leave the
+ * database alone: the previous version still opens it. It blocks, because
+ * nothing may touch the database until it is over, and it is made even with
+ * the daily copies off, as these are few and far between.
+ */
+export function copyBeforeUpdate(db: DatabaseSync, path: string, now = new Date()): string {
+  const dir = join(dirname(path), 'backups');
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join('');
+  const name = `regesta-before-update-${day(now)}-${time}.db`;
+  // The process id, as a terminal command may be opening it at the same time.
+  const partial = join(dir, `${name}.${process.pid}.partial`);
+
+  try {
+    mkdirSync(dir, { recursive: true });
+    db.prepare('VACUUM INTO ?').run(partial);
+    const file = openSync(partial, 'r+');
+    try {
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+    renameSync(partial, join(dir, name));
+  } catch (e) {
+    try {
+      rmSync(partial, { force: true });
+    } catch {
+      /* what matters is why the copy failed */
+    }
+    throw new Error(
+      'This version has to change the database, and the copy it makes first could not be written in ' +
+        `${dir}. Nothing has been changed. Check the free space and the permissions of that folder: ` +
+        (e instanceof Error ? e.message : String(e)),
+      { cause: e },
+    );
+  }
+
+  try {
+    const copies = readdirSync(dir).filter((n) => UPDATE_NAME.test(n)).sort();
+    for (const old of copies.slice(0, -UPDATE_COPIES)) rmSync(join(dir, old), { force: true });
+  } catch {
+    /* one too many is no reason not to start */
+  }
+  return name;
 }
 
 export class Backups {
@@ -117,27 +180,34 @@ export class Backups {
     else if (this.started && was === 0) this.start();
   }
 
-  /** The copies made so far, oldest first. */
-  private async copies(): Promise<string[]> {
+  /** The copies of one kind made so far, the daily ones by default, oldest first. */
+  private async copies(kind = COPY_NAME): Promise<string[]> {
     try {
-      return (await readdir(this.op.dir)).filter((n) => COPY_NAME.test(n)).sort();
+      return (await readdir(this.op.dir)).filter((n) => kind.test(n)).sort();
     } catch {
       return []; // the folder does not exist yet
     }
   }
 
-  /** The copies, with when each was made, the latest first. */
+  /** All the copies, with when each was made, the latest first. */
   async list(): Promise<BackupFile[]> {
     const found: BackupFile[] = [];
-    for (const name of await this.copies()) {
-      try {
-        const info = await stat(join(this.op.dir, name));
-        found.push({ name, bytes: info.size, modified: info.mtime.toISOString() });
-      } catch {
-        /* removed in the meantime */
+    for (const kind of [COPY_NAME, UPDATE_NAME]) {
+      for (const name of await this.copies(kind)) {
+        try {
+          const info = await stat(join(this.op.dir, name));
+          found.push({
+            name,
+            bytes: info.size,
+            modified: info.mtime.toISOString(),
+            before_update: kind === UPDATE_NAME,
+          });
+        } catch {
+          /* removed in the meantime */
+        }
       }
     }
-    return found.reverse();
+    return found.sort((a, b) => b.modified.localeCompare(a.modified) || b.name.localeCompare(a.name));
   }
 
   /** Makes today's copy if there is none and they are on. */
