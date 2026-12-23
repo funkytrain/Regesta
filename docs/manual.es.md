@@ -85,9 +85,9 @@ Lo primero que ves al abrir `http://tu-nas:8080`.
 ## Buscar
 
 La caja de arriba busca **en dos sitios a la vez**: lo que se sabe de cada
-documento (el nombre del fichero, su ficha y lo que hayas anotado de sus
-partidas, transcripciones incluidas) y el texto que hay dentro. Siempre busca en
-todo el archivo, sin los filtros que hubiera puestos.
+documento (el nombre del fichero, su ficha, lo que hayas anotado de sus partidas,
+transcripciones incluidas, y las personas enlazadas) y el texto que hay dentro.
+Siempre busca en todo el archivo, sin los filtros que hubiera puestos.
 
 ### Lo que puedes escribir
 

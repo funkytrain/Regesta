@@ -11,6 +11,7 @@ import type { GrampsReader } from './gramps.js';
 import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
 import type { Candidate } from './matching.js';
+import { indexDocument } from './search-index.js';
 import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson, RECORD_PEOPLE } from './people.js';
 import { roles } from '../indexer/filename-parser.js';
 
@@ -361,6 +362,7 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
              WHERE entry_id IN (SELECT id FROM entry WHERE document_id = ? AND crop_x IS NULL)
                AND person_id = ${who}`,
           ).run(docId, personId, grampsId);
+          indexDocument(db, docId);
           return;
         }
 
@@ -383,6 +385,7 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
         ).run(docId, id);
         // A linked document counts as described.
         db.prepare('INSERT OR IGNORE INTO description (document_id) VALUES (?)').run(docId);
+        indexDocument(db, docId);
       });
 
       return { ok: true, linked: linkedPeople(db, docId) };
