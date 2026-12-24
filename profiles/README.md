@@ -91,6 +91,12 @@ beginning with the joiner does not break the reading.
 Do not put nobiliary particles here (`DE`, `VAN`, `DELLA`). They sit between
 two names just as often and would cut a single person in half.
 
+### `surnameConnectors`
+
+Words that may stand between two surnames of one person: `Y`, `I`, `E`. When
+searching for a person to link, they are ignored, so `Roque Urrutia Salcedo` finds
+`Roque Urrutia i Salcedo` and the other way round. Optional; English needs none.
+
 ### `honorifics`, `documentWords`, `titleWords`, `pageWords`, `streetWords`, `placeWords`
 
 Words in a file name that are not a person. All of them are optional.

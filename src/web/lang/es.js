@@ -404,6 +404,7 @@ export default {
   'Not this person': 'No es esta persona',
   'None of them': 'No es ninguna',
   Parents: 'Padres',
+  'Nothing else recorded in the tree.': 'No consta nada más en el árbol.',
   'back to the last skipped or ruled out /': 'volver a lo último saltado o descartado /',
   'Whoever you rule out is not proposed for this document again. Anyone else in the tree still can be.':
     'A quien descartes no se le vuelve a proponer para este documento. Cualquier otra persona del árbol sí puede salir.',

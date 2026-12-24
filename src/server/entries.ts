@@ -8,6 +8,7 @@ import { ensurePlace, forgetIfUnused } from './places.js';
 import { facetDocuments, OWN, idList, type Filters } from './facets.js';
 import { CERTAINTIES, ensurePerson, PERSON_DOCUMENTS } from './people.js';
 import { matchKey, roles } from '../indexer/filename-parser.js';
+import { nameSearch } from './name-search.js';
 
 export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
   const { db } = ctx;
@@ -287,15 +288,24 @@ export function registerEntries(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: { q?: string } }>('/api/people', async (request) => {
     const q = (request.query.q ?? '').trim();
     if (!q) return [];
-    return db
+    const people = db
       .prepare(
-        `SELECT p.id, p.name, p.gramps_id,
+        `SELECT p.id, p.name, p.gramps_id, p.match_key,
                 (SELECT COUNT(*) FROM link v WHERE v.person_id = p.id) AS uses
          FROM person p
-         WHERE p.match_key LIKE ? OR p.name LIKE ?
-         ORDER BY uses DESC, p.name LIMIT 15`,
+         ORDER BY uses DESC, p.name`,
       )
-      .all(`%${matchKey(q)}%`, `%${q}%`);
+      .all() as Array<{ id: number; name: string; gramps_id: string | null; match_key: string | null; uses: number }>;
+
+    // By the name as written, or by its key, which evens out old spellings.
+    const byName = nameSearch(q);
+    const byKey = nameSearch(matchKey(q));
+    const found = people.flatMap(({ match_key, ...person }) => {
+      const rank = byName(person.name) ?? byKey(match_key ?? '');
+      return rank === null ? [] : [{ person, rank }];
+    });
+    found.sort((a, b) => a.rank - b.rank);
+    return found.slice(0, 15).map((f) => f.person);
   });
 
   /**

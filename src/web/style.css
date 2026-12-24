@@ -619,7 +619,17 @@ main {
   text-align: left; font-size: .82rem; padding: .3rem .45rem;
   border: 1px solid var(--line-soft); background: var(--bg);
 }
-.gramps-op:hover { border-color: var(--accent); }
+.gramps-op:hover, .gramps-op:focus-visible { border-color: var(--accent); }
+/* Who the match pointed at was. Above the viewer, and never in the way of the mouse. */
+.person-card {
+  position: fixed; z-index: 90; pointer-events: none;
+  width: max-content; max-width: min(300px, calc(100vw - 16px));
+  padding: .55rem .7rem; font-size: .76rem; line-height: 1.45;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / .22);
+}
+.person-card p { margin: .2rem 0 0; color: var(--ink-faint); }
 .gramps-op code { font-size: .75rem; color: var(--ink-faint); }
 .go-name { flex: 1; min-width: 0; }
 .go-data { display: flex; gap: .35rem; align-items: baseline; flex: none; }

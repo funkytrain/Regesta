@@ -628,6 +628,12 @@ Una vez enlazado verás:
 - Las **citas** ya registradas
 - **Todos los documentos** que has enlazado a esa persona — pulsa para saltar
 
+Las palabras se pueden escribir en cualquier orden, y el nexo entre los dos
+apellidos (`y`, `i`, `e`) se puede omitir: «Roque Urrutia Salcedo» encuentra a «Roque
+Urrutia i Salcedo». Para elegir entre homónimos, pasa el ratón por un resultado o baja
+hasta él con las flechas: una tarjeta muestra sus fechas y lugares principales,
+sus padres y sus cónyuges.
+
 Un documento puede tener **varias personas** (los dos cónyuges, los herederos de
 un testamento, una casa entera en un padrón): pulsa **Editar** y añádelas una a
 una. Cada una se quita por separado.
