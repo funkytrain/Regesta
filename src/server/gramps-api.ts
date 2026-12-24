@@ -329,6 +329,13 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
     return { ...p, events: ctx.gramps.eventsOfPerson(p.handle) };
   });
 
+  /** What tells a person from their namesakes: dates, parents and spouses. */
+  app.get<{ Params: { id: string } }>('/api/gramps/person/:id/portrait', async (request, reply) => {
+    if (!ctx.gramps) return reply.code(503).send({ error: 'Reader not available' });
+    const portrait = ctx.gramps.portrait(request.params.id);
+    return portrait ?? reply.code(404).send({ error: 'Not in the tree' });
+  });
+
   /**
    * Adds a person to a document, or removes them. A document can have
    * several: a marriage, a will or a census names more than one.

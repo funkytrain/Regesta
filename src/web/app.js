@@ -30,6 +30,7 @@ import './cite.js';
 import { showClassification, unitOptions } from './scheme.js';
 import { nextReview, renderReview, review, showReview } from './review.js';
 import { showPeople } from './people.js';
+import { forgetPortraits, hidePortrait } from './person-hints.js';
 import { showGaps } from './gaps.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
@@ -1899,6 +1900,8 @@ async function renderGramps(docId, linked) {
   const slot = document.getElementById('field-gramps');
   // The answer may arrive after another document has been opened.
   if (!slot || Number(slot.dataset.grampsDoc) !== docId) return;
+  // The matches it may be about are about to go.
+  hidePortrait();
 
   let estadoG;
   try {
@@ -2096,6 +2099,7 @@ document.addEventListener('input', (e) => {
     const box = document.getElementById('gramps-results');
     if (!box) return;
     if (text.length < 2) {
+      forgetPortraits();
       box.innerHTML = '';
       return;
     }
@@ -2149,6 +2153,7 @@ document.addEventListener('input', (e) => {
               <span class="go-data"><span class="gp-badge gp-badge-local">${tr('Local')}</span></span>
             </button>`);
       }
+      forgetPortraits();
       box.innerHTML = rows.join('');
     } catch {
       box.innerHTML = '';

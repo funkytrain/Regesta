@@ -21,6 +21,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { renameSync } from 'node:fs';
 import { copyFile, mkdir, open, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { nameSearch } from './name-search.js';
 
 export interface GrampsPerson {
   handle: string;
@@ -162,19 +163,43 @@ const ROLES: Record<number, string> = {
   17: 'Neighbor', 18: 'Officiator',
 };
 
+interface SurnamePart {
+  prefix?: string;
+  surname?: string;
+  connector?: string;
+}
+
 /**
- * Strips diacritics and lowercases, so names can be compared.
+ * All the surnames of a person, written as Gramps shows them.
  *
- * Needed because the SQLite LIKE operator is only case-insensitive over
- * ASCII: without this, searching for 'fernandez' would not find 'Fernandez'
- * spelled with an accent.
+ * The `surname` column holds only the first of the list, so a second surname
+ * entered apart would be neither shown nor found. Null when the blob cannot be
+ * read, and then the column is all there is.
  */
-function stripDiacritics(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
+function fullSurname(person: unknown): string | null {
+  const list = (person as { primary_name?: { surname_list?: SurnamePart[] } } | null)?.primary_name
+    ?.surname_list;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  return list
+    .map(({ prefix, surname, connector }) => {
+      const own = [prefix, surname].filter(Boolean).join(' ');
+      // A hyphen joins the two surnames with no space, as in Gramps.
+      return connector === '-' ? `${own}-` : `${own} ${connector ?? ''} `;
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** A person as they are listed and searched. */
+interface Named {
+  handle: string;
+  gramps_id: string;
+  given: string;
+  surname: string;
+  /** The first surname alone, as the column has it. */
+  first: string;
+  gender: number | null;
 }
 
 /** Gender in Gramps: 0 female, 1 male, 2 unknown. */
@@ -274,6 +299,9 @@ export class GrampsReader {
   /** Who takes part in what. Cached for the same reason. */
   private links: Links | null = null;
 
+  /** Everyone by name. Cached: the surnames are inside each person's blob. */
+  private names: Named[] | null = null;
+
   /** The copy being brought in, if any: two at once would write the same file. */
   private refreshing: Promise<unknown> = Promise.resolve();
 
@@ -323,6 +351,7 @@ export class GrampsReader {
       // previous copy no longer holds.
       this.eventCache = null;
       this.links = null;
+      this.names = null;
       return true;
     } catch {
       this.db = null;
@@ -390,40 +419,27 @@ export class GrampsReader {
 
     try {
       if (hasNameColumns) {
-        // The SQLite LIKE operator is only case-insensitive over ASCII, and
-        // these names carry accents and other non-ASCII letters. Filtering
-        // happens in memory with the same normalisation the rest of the
-        // search uses, so that an unaccented query still finds the accented
-        // spelling.
-        const rows = this.db!.prepare(
-          `SELECT handle, gramps_id, given_name, surname${cols.has('gender') ? ', gender' : ''}
-           FROM person ORDER BY surname, given_name`,
-        ).all() as Array<{
-          handle: string;
-          gramps_id: string;
-          given_name: string;
-          surname: string;
-          gender?: number;
-        }>;
+        // Filtering happens in memory: the SQLite LIKE operator is only
+        // case-insensitive over ASCII, these names carry accents, and not all
+        // the surnames are in a column.
+        const rankOf = nameSearch(query);
+        const found = this.named().flatMap((p) => {
+          const rank = rankOf(`${p.given} ${p.surname}`);
+          return rank === null ? [] : [{ p, rank }];
+        });
+        // Those written as typed go first, so the limit does not leave them out.
+        found.sort((a, b) => a.rank - b.rank);
 
-        const needle = stripDiacritics(query);
-        const out: GrampsPerson[] = [];
-        for (const f of rows) {
-          const full = stripDiacritics(`${f.given_name ?? ''} ${f.surname ?? ''}`);
-          if (!full.includes(needle)) continue;
-          out.push({
-            handle: f.handle,
-            gramps_id: f.gramps_id,
-            name: f.given_name ?? '',
-            surname: f.surname ?? '',
-            gender: f.gender ?? null,
-            // The years tell namesakes apart, which within one family are
-            // the rule rather than the exception.
-            dates: this.datesOf(f.handle),
-          });
-          if (out.length >= limit) break;
-        }
-        return out;
+        return found.slice(0, limit).map(({ p }) => ({
+          handle: p.handle,
+          gramps_id: p.gramps_id,
+          name: p.given,
+          surname: p.surname,
+          gender: p.gender,
+          // The years tell namesakes apart, which within one family are
+          // the rule rather than the exception.
+          dates: this.datesOf(p.handle),
+        }));
       }
 
       // Blob walk: slower, but only needed on old trees.
@@ -444,6 +460,32 @@ export class GrampsReader {
     } catch {
       return [];
     }
+  }
+
+  /** Everyone in the tree, ordered by surname. Needs the name columns. */
+  private named(): Named[] {
+    if (this.names) return this.names;
+    const cols = this.cols('person');
+    const rows = this.db!.prepare(
+      `SELECT handle, gramps_id, given_name, surname${cols.has('gender') ? ', gender' : ''}${
+        cols.has('json_data') ? ', json_data' : ''
+      } FROM person ORDER BY surname, given_name`,
+    ).all() as Array<{
+      handle: string;
+      gramps_id: string;
+      given_name: string | null;
+      surname: string | null;
+      gender?: number;
+      json_data?: unknown;
+    }>;
+    return (this.names = rows.map((r) => ({
+      handle: r.handle,
+      gramps_id: r.gramps_id,
+      given: r.given_name ?? '',
+      surname: fullSurname(readBlob(r.json_data)) ?? r.surname ?? '',
+      first: r.surname ?? '',
+      gender: r.gender ?? null,
+    })));
   }
 
   /**
@@ -501,9 +543,12 @@ export class GrampsReader {
       const f = this.db!.prepare(
         `SELECT handle, gramps_id${cols.has('given_name') ? ', given_name, surname' : ''}${
           cols.has('gender') ? ', gender' : ''
-        } FROM person WHERE gramps_id = ?`,
+        }${cols.has('json_data') ? ', json_data' : ''} FROM person WHERE gramps_id = ?`,
       ).get(grampsId) as
-        | { handle: string; gramps_id: string; given_name?: string; surname?: string; gender?: number }
+        | {
+            handle: string; gramps_id: string; given_name?: string; surname?: string;
+            gender?: number; json_data?: unknown;
+          }
         | undefined;
       if (!f) return null;
 
@@ -511,7 +556,7 @@ export class GrampsReader {
         handle: f.handle,
         gramps_id: f.gramps_id,
         name: f.given_name ?? '',
-        surname: f.surname ?? '',
+        surname: fullSurname(readBlob(f.json_data)) ?? f.surname ?? '',
         gender: f.gender ?? null,
         dates: this.datesOf(f.handle),
       };
@@ -522,20 +567,17 @@ export class GrampsReader {
 
   /**
    * Everyone in the tree by name, including those with nothing dated: they
-   * appear in no event, yet they are namesakes like any other.
+   * appear in no event, yet they are namesakes like any other. `short` is the
+   * name with the first surname alone, for those who have more.
    */
-  people(): Array<{ gramps_id: string; name: string }> {
+  people(): Array<{ gramps_id: string; name: string; short?: string }> {
     if (!this.open() || !this.cols('person').has('given_name')) return [];
     try {
-      const rows = this.db!.prepare('SELECT gramps_id, given_name, surname FROM person').all() as Array<{
-        gramps_id: string;
-        given_name: string | null;
-        surname: string | null;
-      }>;
-      return rows.map((p) => ({
-        gramps_id: p.gramps_id,
-        name: [p.given_name, p.surname].filter(Boolean).join(' '),
-      }));
+      return this.named().map((p) => {
+        const name = [p.given, p.surname].filter(Boolean).join(' ');
+        const short = [p.given, p.first].filter(Boolean).join(' ');
+        return { gramps_id: p.gramps_id, name, ...(short === name ? {} : { short }) };
+      });
     } catch {
       return [];
     }
@@ -646,11 +688,12 @@ export class GrampsReader {
         handle: string; gramps_id: string; json_data: unknown; given_name?: string; surname?: string;
       }>;
       for (const f of rows) {
+        const o = readBlob(f.json_data);
         names.set(f.handle, {
           gramps_id: f.gramps_id,
-          name: [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id,
+          name: [f.given_name, fullSurname(o) ?? f.surname].filter(Boolean).join(' ') || f.gramps_id,
         });
-        for (const r of (readBlob(f.json_data) as Refs)?.event_ref_list ?? []) {
+        for (const r of (o as Refs)?.event_ref_list ?? []) {
           if (r?.ref) add(f.handle, r.ref, roleName(r.role));
         }
       }
@@ -880,7 +923,8 @@ export class GrampsReader {
         surname?: string;
       }>) {
         const o = readBlob(f.json_data) as { event_ref_list?: Array<{ ref?: string }> } | null;
-        const fullName = [f.given_name, f.surname].filter(Boolean).join(' ') || f.gramps_id;
+        const fullName =
+          [f.given_name, fullSurname(o) ?? f.surname].filter(Boolean).join(' ') || f.gramps_id;
         people.set(f.handle, { gramps_id: f.gramps_id, name: fullName });
 
         for (const ref of o?.event_ref_list ?? []) {

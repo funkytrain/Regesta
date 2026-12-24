@@ -245,7 +245,7 @@ function paintMatch() {
 }
 
 /** When, where and whose, which is what tells namesakes apart. */
-function portraitLines({ gramps_id: id, portrait }) {
+export function portraitLines({ gramps_id: id, portrait }) {
   const lines = (portrait?.events ?? []).map(
     (e) => `<b>${esc(tr(e.type))}</b> ${esc([e.date && showDate(e.date), e.place].filter(Boolean).join(' · ') || '—')}`,
   );

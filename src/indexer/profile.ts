@@ -98,6 +98,11 @@ export interface ArchiveProfile {
   /** Words joining the two people of a marriage ('Y', 'AND', 'E'). */
   joiners: string[];
   /**
+   * Words that may stand between two surnames of one person ('Y', 'I'). A
+   * search for people ignores them, so a name is found with or without.
+   */
+  surnameConnectors?: string[];
+  /**
    * Words that may come before the record type without changing it: the
    * 'CERTIFICADO' of 'CERTIFICADO DEFUNCION JUAN PEREZ', the 'ACTA DE' of
    * 'ACTA DE NACIMIENTO DE ...'. They are set aside only when a record type
@@ -232,6 +237,7 @@ export function validateProfile(raw: unknown, source: string): ArchiveProfile {
     if (!Array.isArray(p[field])) fail(`"${field}" must be a list`);
   }
   for (const field of [
+    'surnameConnectors',
     'typePrefixes',
     'typeConnectors',
     'honorifics',

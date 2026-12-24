@@ -146,18 +146,23 @@ export class MatchIndex {
 
     // Only once every dated event is in is it known who has none.
     for (const e of events) this.noteUndated(e.person_id, e.person);
-    for (const p of gramps.people?.() ?? []) this.noteUndated(p.gramps_id, p.name);
+    for (const p of gramps.people?.() ?? []) this.noteUndated(p.gramps_id, p.name, p.short);
   }
 
-  /** Notes down whoever has no dated event at all. */
-  private noteUndated(id: string, name: string): void {
+  /**
+   * Notes down whoever has no dated event at all. They are only found by their
+   * whole name, so the one with the first surname alone is noted too: documents
+   * leave the second out.
+   */
+  private noteUndated(id: string, name: string, short?: string): void {
     if (this.eventsOfPerson.has(id)) return;
-    const key = matchKey(name);
-    if (!key) return;
-    this.undatedNames.set(id, name);
-    let who = this.undatedByKey.get(key);
-    if (!who) this.undatedByKey.set(key, (who = new Set()));
-    who.add(id);
+    for (const key of [matchKey(name), matchKey(short ?? '')]) {
+      if (!key) continue;
+      this.undatedNames.set(id, name);
+      let who = this.undatedByKey.get(key);
+      if (!who) this.undatedByKey.set(key, (who = new Set()));
+      who.add(id);
+    }
   }
 
   get names(): number {

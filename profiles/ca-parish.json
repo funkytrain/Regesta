@@ -65,6 +65,8 @@
 
   "joiners": ["Y","AMB", "CON", "CONTRA"],
 
+  "surnameConnectors": ["I", "Y"],
+
   "userMarks": ["POSIBLE", "POSSIBLE", "ETIQUETAR", "REVISAR", "DUDOSO", "DUBTOS", "DUBTÓS"],
 
   "notRecords": [

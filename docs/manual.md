@@ -497,7 +497,11 @@ them in the family.
 
 ### Linking a document to a person
 
-In the document record, search the tree by name and pick the person. A document
+In the document record, search the tree by name and pick the person. The words
+may be typed in any order, and the connector between two surnames (`y`, `i`,
+`e`, with a Spanish, Catalan or Portuguese profile) may be left out. To choose
+between namesakes, point at a match, or go down to it with the arrow keys: a card
+shows their main dates and places, parents and spouses. A document
 can have several — the couple in a marriage, the heirs in a will, a household in
 a census: press **Edit** and add them one by one. Each can be removed on its
 own. The link is stored in Regesta, never in Gramps.

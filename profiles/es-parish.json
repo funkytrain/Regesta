@@ -50,6 +50,8 @@
 
   "joiners": ["Y", "E", "CON", "CONTRA"],
 
+  "surnameConnectors": ["Y", "E", "I"],
+
   "typePrefixes": [
     "SOLICITUD DE CERTIFICADO",
     "SOLICITUD CERTIFICADO",

@@ -25,6 +25,8 @@
 
   "joiners": ["E", "COM"],
 
+  "surnameConnectors": ["E"],
+
   "userMarks": ["POSSIVEL", "POSSÍVEL", "REVER", "DUVIDOSO"],
 
   "notRecords": [

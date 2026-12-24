@@ -32,6 +32,8 @@
 
   "joiners": ["AND", "TO", "WITH"],
 
+  "surnameConnectors": [],
+
   "typePrefixes": [
     "APPLICATION FOR CERTIFICATE OF",
     "APPLICATION FOR",
