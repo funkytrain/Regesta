@@ -67,13 +67,13 @@ convenient it is.
 Merging into `main` publishes nothing. The image, and `latest` with it, comes
 out when a version is tagged and all the checks pass:
 
-1. In a pull request, set the number: `npm version 0.4.0 --no-git-tag-version`.
+1. In a pull request, set the number: `npm version 0.5.0 --no-git-tag-version`.
 2. Once it is merged, tag that commit of `main` and push the tag:
 
 ```bash
 git switch main && git pull
-git tag -a v0.4.0 -m "Regesta 0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "Regesta 0.5.0"
+git push origin v0.5.0
 ```
 
 If the tag and `package.json` do not say the same, nothing is published.
