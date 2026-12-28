@@ -546,7 +546,8 @@ una persona, quien no tiene parentesco cercano con ella destaca en color.
 
 La línea continua es lo que enlazaste tú; la discontinua, lo deducido, y la de puntos,
 lo dudoso. Bajo el mapa, **Por comprobar** enseña en qué se apoya cada deducción: di
-con qué papel aparece y enlázalo, o descártalo. En Gramps no se escribe nada.
+con qué papel aparece y enlázalo, o descártalo. El papel viene ya elegido cuando es el
+que pondría **Personas**; cámbialo si es otro. En Gramps no se escribe nada.
 
 En el dibujo no cabe todo: en el mapa de una persona, por ejemplo, entran 14 documentos,
 primero los que enlazaste tú y los más seguros. Debajo, **No se dibujan** dice cuántos
@@ -699,7 +700,9 @@ La pestaña **Personas** propone a quién del árbol corresponde el nombre de ca
 ficha que hayas revisado, y usa la fecha para distinguir homónimos. Cuando no
 cabe duda —un nombre único y una fecha que coincide—, se pueden enlazar todos de
 golpe. Te deja confirmar a ti los casos en que lo que fecha el árbol es otro tipo
-de hecho (una defunción, para un bautismo) o en que hay homónimos sin fechas.
+de hecho (una defunción, para un bautismo) o en que hay homónimos sin fechas. Lo que
+confirmas se guarda como seguro, por dudosa que fuera la propuesta: lo has
+comprobado tú.
 
 De cada candidato se ven su identificador, las fechas y lugares de nacimiento,
 bautismo, matrimonio y defunción que tenga el árbol, sus padres y su cónyuge.

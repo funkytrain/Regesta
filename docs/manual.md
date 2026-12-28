@@ -424,7 +424,9 @@ whoever has no close kinship with them stands out in colour.
 
 A solid line is something you linked; a dashed one was deduced, and a dotted one is
 uncertain. Below the map, **To check** shows what each deduction rests on: say in
-what role they appear and link them, or rule them out. Nothing is written to Gramps.
+what role they appear and link them, or rule them out. The role comes already chosen
+when it is the one **People** would give; change it if it is another. Nothing is
+written to Gramps.
 
 Not everything fits in the drawing: a person's map, for instance, takes 14 documents,
 those you linked and the surest first. Below it, **Not drawn** says how many documents,
@@ -563,7 +565,8 @@ whoever gives each document its name, using the date to tell namesakes apart.
 Where the identification admits no doubt — a unique name and a matching date
 — everything can be linked in one go. It is not certain, and is left for you to
 confirm, when what the tree dates is another kind of fact (a burial, for a
-baptism) or when it has namesakes with no dates.
+baptism) or when it has namesakes with no dates. What you confirm is stored as
+certain, however sure the proposal was: you have checked it.
 
 Each candidate comes with their identifier, the dates and places the tree has
 for their birth, baptism, marriage and death, their parents and their spouse.
