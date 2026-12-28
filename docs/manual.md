@@ -22,14 +22,15 @@ machine and **never touches your original files**: it only reads them.
 10. [Tags](#tags)
 11. [Reviewing the suggested records](#reviewing-the-suggested-records)
 12. [What is left to find](#what-is-left-to-find)
-13. [Duplicates](#duplicates)
-14. [Places and provenances](#places-and-provenances)
-15. [Gramps](#gramps)
-16. [Adding new documents](#adding-new-documents)
-17. [Backups](#backups)
-18. [Settings](#settings)
-19. [Keyboard shortcuts](#keyboard-shortcuts)
-20. [If something goes wrong](#if-something-goes-wrong)
+13. [Map](#map)
+14. [Duplicates](#duplicates)
+15. [Places and provenances](#places-and-provenances)
+16. [Gramps](#gramps)
+17. [Adding new documents](#adding-new-documents)
+18. [Backups](#backups)
+19. [Settings](#settings)
+20. [Keyboard shortcuts](#keyboard-shortcuts)
+21. [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -392,6 +393,35 @@ The list goes by place, because a visit is to one archive: open a place to see
 what to look for there, and click a kind of record to list only that kind.
 **Download all as CSV** saves the same list as a spreadsheet to take with you;
 open a place and **Download this place as CSV** saves only that one.
+
+---
+
+## Map
+
+What the documents connect. It needs the Gramps tree: it looks for the people in
+it inside the names of your files, their descriptions and their text.
+
+**Where to look** opens first, with what may deserve your attention:
+
+- **Together, and the tree does not say why**: people who appear in the same
+  documents more than once, some of them with no close kinship in the tree. A
+  godfather or a witness is often family.
+- **Documents that name your family and are linked to nobody.**
+- **Where the tree does not place them**: someone named in a document of a place
+  where the tree has nothing of theirs.
+
+Click a person, a document or a place to put it at the centre and see what is
+around it; click anything there to move on, and Back to return. In a person's map,
+whoever has no close kinship with them stands out in colour.
+
+A solid line is something you linked; a dashed one was deduced, and a dotted one is
+uncertain. Below the map, **To check** shows what each deduction rests on: say in
+what role they appear and link them, or rule them out. Nothing is written to Gramps.
+
+A name is only proposed when something backs it: nobody else in the tree bears it,
+the dates allow it, or a close relative is named beside it. Among several namesakes,
+nobody is proposed. A document that names more than 12 people is shown, but connects
+nobody: being together in a pedigree or a census proves nothing.
 
 ---
 
