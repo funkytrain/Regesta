@@ -51,7 +51,7 @@ describe('the tour of an archive that has been read', () => {
 
     const steps = await walk(page);
     const titles = steps.map((s) => s.title);
-    for (const wanted of ['The scheme', 'Review', 'The viewer', 'Citing', 'The language of your file names', 'That is all']) {
+    for (const wanted of ['The scheme', 'Review', 'The viewer', 'Citing', 'Map', 'The language of your file names', 'That is all']) {
       assert.ok(titles.includes(wanted), `${wanted} is missing from ${titles.join(' | ')}`);
     }
     // Everything it points at was found and lit, except the closing words.
@@ -123,7 +123,7 @@ describe('the tour of an installation with nothing read yet', () => {
     const titles = steps.map((s) => s.title);
     assert.ok(titles.includes('Your folder'));
     assert.ok(titles.includes('The language of your file names'));
-    for (const absent of ['The scheme', 'Review', 'The viewer', 'Citing']) {
+    for (const absent of ['The scheme', 'Review', 'The viewer', 'Citing', 'Map']) {
       assert.ok(!titles.includes(absent), `${absent} needs documents`);
     }
     assert.equal(titles.at(-1), 'There is more to see');

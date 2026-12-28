@@ -115,6 +115,14 @@ const STEPS = () => [
     read, from a copy: Regesta never writes to it.`),
   },
   {
+    screen: 'map',
+    documents: true,
+    target: '#main',
+    title: tr('Map'),
+    text: tr(`What your documents connect: who appears with whom, and where. It starts with
+    what may be worth a look; choose a person to see them drawn. It needs your Gramps tree.`),
+  },
+  {
     screen: 'settings',
     target: '.profile-list',
     title: tr('The language of your file names'),

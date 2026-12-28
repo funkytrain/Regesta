@@ -58,7 +58,7 @@ plano, que se leen sin Regesta.
 
 **El recorrido.** **Hacer el recorrido**, en Ajustes (y, antes de la primera lectura, en el aviso de Inicio), recorre las partes principales
 señalando cada una en la pantalla real: la búsqueda, las pantallas, tu carpeta, el cuadro, la
-revisión, el visor, las citas, las personas y Ajustes. Con documentos indexados pasa por tu
+revisión, el visor, las citas, las personas, el mapa y Ajustes. Con documentos indexados pasa por tu
 propio archivo; sin nada indexado enseña solo lo que no los necesita y avisa de que el resto
 llega cuando se haya leído una carpeta. Las flechas avanzan y retroceden, y Esc sale. Antes de
 la primera lectura, Inicio te recuerda comprobar en Ajustes el idioma de tus nombres de archivo.

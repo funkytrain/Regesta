@@ -51,7 +51,7 @@ text, readable without this application.
 
 **The tour.** **Take the tour**, in Settings (and, before the first reading, in the reminder on Home), walks through the main parts pointing at
 each one on the real screen: search, the screens, your folder, the scheme, the review, the
-viewer, citations, people and Settings. With documents indexed it goes through your own
+viewer, citations, people, the map and Settings. With documents indexed it goes through your own
 archive; with nothing indexed it shows only what needs no documents and says that the rest
 comes once a folder has been read. Arrow keys move through it, and Esc leaves it. Before
 the first reading, Home reminds you to check the language of your file names in Settings.

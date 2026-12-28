@@ -1083,6 +1083,8 @@ export default {
   'No document names them, as far as is known.': 'Que se sepa, ningún documento lo nombra.',
   'Deduced': 'Deducido',
   'Deduced, uncertain': 'Deducido, dudoso',
+  'What your documents connect: who appears with whom, and where. It starts with what may be worth a look; choose a person to see them drawn. It needs your Gramps tree.':
+    'Lo que tus documentos conectan: quién aparece con quién, y dónde. Primero sale lo que quizá merezca tu atención; elige una persona para verla dibujada. Necesita tu árbol de Gramps.',
   'Not drawn: {0}.': 'No se dibujan: {0}.',
   'Draw them all': 'Dibujar todos',
   'Draw fewer': 'Dibujar menos',

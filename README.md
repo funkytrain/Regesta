@@ -75,7 +75,11 @@ it: which documents name them, who else is in those, and where. It looks for
 the people of your tree inside the texts, so the godfather nobody indexed shows
 up too, and points out what may be worth a look, such as two people who keep
 appearing together with no kinship between them in the tree. What you linked and
-what was deduced are never mixed, and every deduction says why.
+what was deduced are never mixed, and every deduction says why. It also looks
+for the chain of documents that ties one person to another. A crowded map is
+summed up, with the rest listed below it, or drawn whole on request.
+
+![The map around one person: their documents, who else is in them and where](docs/screenshots/map.png)
 
 **Duplicates.** Groups of files with identical content, found by hash, with
 where each copy lives, so you can decide which to keep. Regesta never deletes
