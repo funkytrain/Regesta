@@ -577,7 +577,29 @@ if someone else in the tree later fits. **Not now**, instead, only skips it. `â†
 takes back the last step while you stay on that screen.
 
 Its **Linked** view lists everyone already attached to a document, from the
-record or from an entry. Click a name to see their documents.
+record or from an entry. Click the number of documents to see them.
+
+### Correcting and merging people
+
+The **Linked** view is also where the names of the people recorded only in Regesta,
+marked *Local*, are put in order:
+
+- **Edit** corrects the name in every document at once. If someone else is already
+  recorded by that name, or by a spelling Regesta takes for the same, it offers to
+  merge the two.
+- **Merging**: tick two or more, choose who stays, and press **Merge**. Whoever stays
+  is linked to the documents and entries of all of them, with their roles and notes,
+  and keeps the other names as spellings. If two had the same role in the same entry,
+  the surest of the two links is kept.
+- **They are in the tree after all**: press **Edit**, look for them under *Who they are
+  in the tree* and choose them. Their documents become those of the person in Gramps.
+- **Delete** takes away whoever no document is linked to any more.
+
+Merging cannot be undone. Typing the old name again records a new person: two people
+can share a name, and Regesta does not take them for the same one.
+
+The names of people in the tree are corrected in Gramps, and two of them can only be
+merged there: Regesta never writes to your tree.
 
 ---
 

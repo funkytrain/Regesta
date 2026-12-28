@@ -396,16 +396,8 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 .people-switch { display: flex; gap: .3rem; justify-content: center; margin-bottom: 1rem; }
 .people-switch button.active { color: var(--accent); border-color: var(--accent); }
-.linked-people { max-width: 40rem; margin: 0 auto; }
-.linked-people input { width: 100%; font: inherit; padding: .4rem .6rem; margin-bottom: .6rem; }
-.linked-people ul { list-style: none; margin: 0; padding: 0; }
-.linked-people li button {
-  display: flex; width: 100%; gap: .7rem; align-items: baseline; text-align: left;
-  border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
-}
-.linked-people li .count { margin-left: auto; color: var(--ink-faint); }
 
-/* ---------- Places and provenances ---------- */
+/* ---------- Places, provenances and linked people ---------- */
 
 .manage { max-width: 56rem; margin: 0 auto; }
 .mg-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
@@ -439,6 +431,7 @@ a.mg-count { color: var(--accent); }
   padding: .7rem; margin: .3rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .mg-long { grid-column: 1 / -1; }
+.mg-search p { margin: 0; font-size: .82rem; color: var(--ink-faint); }
 .mg-buttons { display: flex; gap: .5rem; align-items: center; }
 .mg-buttons p { margin: 0; }
 @media (max-width: 600px) {

@@ -17,6 +17,7 @@ import { placeIndex, placeKey, registerPlaces } from './places.js';
 import { registerPlaceLinks } from './place-links.js';
 import { registerProvenances } from './provenances.js';
 import { registerEntries } from './entries.js';
+import { registerPeople } from './people-api.js';
 import { registerExport } from './export-api.js';
 import { registerProfileApi } from './profile-setting.js';
 import { registerBackups } from './backups-api.js';
@@ -62,6 +63,7 @@ export function registerApi(app: FastifyInstance, ctx: ApiContext): void {
   registerProvenances(app, db);
   registerScheme(app, db);
   registerEntries(app, ctx);
+  registerPeople(app, ctx);
   registerGramps(app, ctx);
   registerFiles(app, ctx);
   registerExport(app, ctx);
