@@ -313,7 +313,8 @@ async function decideMatch(action) {
           gramps_id: c.gramps_id,
           name: c.name,
           role: s.role,
-          certainty: c.certainty,
+          // Somebody has looked at it: how sure the matching was no longer counts.
+          certainty: 'certain',
         });
       }
     });

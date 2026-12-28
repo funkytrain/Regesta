@@ -453,6 +453,7 @@ function toCheck(center, pending, roles) {
           const other = l.node;
           const [person, doc] = center.kind === 'person' ? [center, other] : [other, center];
           const label = other.kind === 'person' ? other.label : calm(other.label);
+          const known = roles.includes(l.role);
           return `<li class="map-check" data-map-person="${esc(person.id)}" data-map-document="${esc(doc.id)}" data-name="${esc(person.label)}">
             <div>
               <button class="map-link" ${other.kind === 'document' ? `data-doc="${esc(other.id)}" title="${tr('Open the document')}"` : `data-map-at="${esc(`person:${other.id}`)}"`}>${other.kind === 'person' ? `<strong>${esc(label)}</strong>` : marked(label, person.label)}</button>
@@ -462,9 +463,9 @@ function toCheck(center, pending, roles) {
             <div class="map-decide">
               <select data-map-role aria-label="${tr('Link as…')}">
                 <option value="">${tr('Link as…')}</option>
-                ${roles.map((r) => `<option value="${esc(r)}">${esc(roleLabel(r))}</option>`).join('')}
+                ${roles.map((r) => `<option value="${esc(r)}"${r === l.role ? ' selected' : ''}>${esc(roleLabel(r))}</option>`).join('')}
               </select>
-              <button data-map-accept hidden>${tr('Link')}</button>
+              <button data-map-accept${known ? '' : ' hidden'}>${tr('Link')}</button>
               <button class="map-no" data-map-reject>${tr('It is not them')}</button>
               <span class="form-status" role="status"></span>
             </div>
@@ -544,8 +545,9 @@ document.addEventListener('click', (e) => {
   });
 });
 
-// The role is asked for and never assumed: «other» would count as holding the
-// person's own record in «What is missing».
+// Only the role the People screen would give comes chosen. Any other is asked for
+// and never assumed: «other» would count as holding the person's own record in
+// «What is missing».
 document.addEventListener('change', (e) => {
   const role = e.target.closest('[data-map-role]');
   if (role) role.closest('.map-decide').querySelector('[data-map-accept]').hidden = !role.value;

@@ -105,6 +105,15 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
       assert.ok(first.excerpt.includes(who.gaspar));
     });
 
+    test('the role is known for whom the file name is about, and not for who is only named', async () => {
+      const roleIn = async (name: string) => {
+        const { check } = await around(name);
+        return check.find((c: { node: { label: string } }) => who.wedding.test(c.node.label)).role;
+      };
+      assert.equal(await roleIn(who.pedro), 'spouse');
+      assert.equal(await roleIn(who.gaspar), null);
+    });
+
     test('around a document and a place', async () => {
       const map = await around(who.gaspar);
       const doc = map.nodes.find((n: { label: string }) => who.wedding.test(n.label));

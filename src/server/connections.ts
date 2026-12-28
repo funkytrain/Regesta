@@ -51,6 +51,7 @@ const FINDINGS = 40;
 /** What was proposed from the name of each file, as the People screen does. */
 export interface NamedMatch {
   document: number;
+  role: string;
   people: Array<{ candidates: Candidate[] }>;
 }
 
@@ -64,6 +65,8 @@ interface Tie {
   why: Why | null;
   /** Where the text names them, if it does. */
   excerpt: string | null;
+  /** What the People screen would link them as. Null when it cannot be told. */
+  role: string | null;
 }
 
 interface Doc {
@@ -410,7 +413,7 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
     const id = l.gramps_id ?? `#${l.id}`;
     names.set(id, l.name);
     const certainty = (['certain', 'probable', 'uncertain'] as const)[(l.certainty ?? 1) - 1]!;
-    add(docOf.get(l.document_id), id, { linked: true, certainty, why: null, excerpt: null });
+    add(docOf.get(l.document_id), id, { linked: true, certainty, why: null, excerpt: null, role: null });
   }
 
   const rejected = new Map<Doc, Set<string>>();
@@ -430,7 +433,10 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
     for (const { candidates: [best, next] } of m.people) {
       if (!best || best.certainty === 'uncertain' || next?.certainty === best.certainty) continue;
       if (rejected.get(doc)?.has(best.gramps_id)) continue;
-      add(doc, best.gramps_id, { linked: false, certainty: best.certainty, why: best.why, excerpt: null });
+      // «Other» says nothing of what they are there, and it would count as
+      // holding their own record in «What is missing»: that is asked for.
+      const role = m.role === 'other' ? null : m.role;
+      add(doc, best.gramps_id, { linked: false, certainty: best.certainty, why: best.why, excerpt: null, role });
     }
   }
 
@@ -450,8 +456,10 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
     };
     for (const hits of parts) {
       for (const n of whoIsNamed(hits, context)) {
-        const tie: Tie = { linked: false, certainty: n.certainty, why: n.why, excerpt: n.excerpt };
         const before = doc.people.get(n.gramps_id);
+        // The text does not say the role, but the name of the file may have.
+        const role = before?.role ?? null;
+        const tie: Tie = { linked: false, certainty: n.certainty, why: n.why, excerpt: n.excerpt, role };
         // Linked by hand, or read in the name too: the text is what can be shown.
         if (before && !before.excerpt) before.excerpt = n.excerpt;
         add(doc, n.gramps_id, tie);
@@ -589,7 +597,7 @@ interface MapLine extends Partial<Tie> {
 type Brief = Pick<MapNode, 'kind' | 'id' | 'label' | 'type' | 'year' | 'documents'>;
 
 /** Something deduced about the centre, for it to be judged. */
-type Check = Pick<Tie, 'certainty' | 'why' | 'excerpt'> & { node: Brief };
+type Check = Pick<Tie, 'certainty' | 'why' | 'excerpt' | 'role'> & { node: Brief };
 
 interface AroundMap {
   center: MapNode;
@@ -630,7 +638,8 @@ const leftOut = (nodes: MapNode[], drawn: MapNode[]): Brief[] => {
 };
 
 const checkOf = (ties: Array<[MapNode, Tie]>): Check[] =>
-  ties.flatMap(([node, { certainty, why, excerpt }]) => (why ? [{ node: briefOf(node), certainty, why, excerpt }] : []));
+  ties.flatMap(([node, { certainty, why, excerpt, role }]) =>
+    why ? [{ node: briefOf(node), certainty, why, excerpt, role }] : []);
 
 const weight = (t: Tie): number => (t.linked ? 10 : 0) + { certain: 3, probable: 2, uncertain: 1 }[t.certainty];
 

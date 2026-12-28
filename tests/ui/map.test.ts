@@ -182,6 +182,33 @@ test('a document of the map opens on being pressed, and its corner centres it', 
   assert.deepEqual(app.troubles(), []);
 });
 
+test('what is confirmed is stored alike from the People screen and from the map', async () => {
+  const { page, db } = app;
+  const [one, two] = db.prepare("SELECT id FROM document WHERE extension = '.jpg' ORDER BY id LIMIT 2 OFFSET 2").all() as Array<{ id: number }>;
+  const describe = db.prepare("INSERT INTO description (document_id, record_type, date, people) VALUES (?, 'baptism', ?, ?)");
+  describe.run(one!.id, '1788', 'Rosa Soler');
+  describe.run(two!.id, '1799', 'Roque Vidal');
+  const linked = (id: number) => ({
+    ...db.prepare('SELECT v.role, v.certainty FROM link v JOIN entry e ON e.id = v.entry_id WHERE e.document_id = ?').get(id),
+  });
+
+  // Nobody has reviewed the file name, so it is only probable until confirmed.
+  await page.goto(`${app.url}#/people`);
+  await page.waitForSelector('.sug-option:has-text("Rosa Soler") .cert-probable');
+  await page.click('#sug-accept');
+  await page.waitForSelector('.sug-option:has-text("Roque Vidal")');
+  assert.deepEqual(linked(one!.id), { role: 'subject', certainty: 'certain' });
+
+  // The same proposal in the map comes with the role the other screen gives.
+  await page.goto(`${app.url}#/map?at=person:I0012`);
+  await page.waitForSelector('[data-map-person]');
+  assert.equal(await page.inputValue('[data-map-role]'), 'subject');
+  await page.click('[data-map-accept]');
+  await page.waitForSelector('.cmap g.linked', { state: 'attached' });
+  assert.deepEqual(linked(two!.id), { role: 'subject', certainty: 'certain' });
+  assert.deepEqual(app.troubles(), []);
+});
+
 test('on a phone, the map is told in words and nothing is wider than the screen', async () => {
   const { page } = app;
   await page.setViewportSize({ width: 390, height: 800 });
