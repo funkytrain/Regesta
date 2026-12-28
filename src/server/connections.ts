@@ -52,6 +52,7 @@ interface Tie {
   certainty: Certainty;
   /** Null for what was linked by hand: nothing has to be explained. */
   why: Why | null;
+  /** Where the text names them, if it does. */
   excerpt: string | null;
 }
 
@@ -61,6 +62,8 @@ interface Doc {
   type: string | null;
   year: number | null;
   place: string | null;
+  thumbnail: string | null;
+  abstract: string | null;
   /** By person: the Gramps id, or '#' and the id here for who is not in it. */
   people: Map<string, Tie>;
   crowded: boolean;
@@ -72,6 +75,8 @@ interface Graph {
   docOf: Map<number, Doc>;
   names: Map<string, string>;
   byPerson: Map<string, Doc[]>;
+  /** How many documents are of each place, by its key. */
+  byPlace: Map<string, number>;
 }
 
 /** What is known of the tree, worked out once for each copy of it. */
@@ -340,6 +345,7 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
   const rows = db
     .prepare(
       `SELECT d.id, d.hash, COALESCE(NULLIF(des.title, ''), d.name) AS title, ${typeSql()} AS type,
+              d.thumbnail, des.abstract,
               ${yearSql()} AS year,
               COALESCE(${placeSql()}, (SELECT l.name FROM entry a JOIN place l ON l.id = a.place_id
                                         WHERE a.document_id = d.id ORDER BY a.id LIMIT 1)) AS place
@@ -435,8 +441,8 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
       for (const n of whoIsNamed(hits, context)) {
         const tie: Tie = { linked: false, certainty: n.certainty, why: n.why, excerpt: n.excerpt };
         const before = doc.people.get(n.gramps_id);
-        // Read both in the name and in the text: the text is what can be shown.
-        if (before && !before.linked && !before.excerpt) before.excerpt = n.excerpt;
+        // Linked by hand, or read in the name too: the text is what can be shown.
+        if (before && !before.excerpt) before.excerpt = n.excerpt;
         add(doc, n.gramps_id, tie);
       }
     }
@@ -450,7 +456,9 @@ function buildGraph(db: DB, tree: Tree, named: Map<number, Hit[][]>, pending: Na
       byPerson.set(id, [...(byPerson.get(id) ?? []), doc]);
     }
   }
-  return { docs, docOf, names, byPerson };
+  const byPlace = new Map<string, number>();
+  for (const { place } of docs.values()) if (place) byPlace.set(plain(place), (byPlace.get(plain(place)) ?? 0) + 1);
+  return { docs, docOf, names, byPerson, byPlace };
 }
 
 /* ---------- Where to look ---------- */
@@ -552,6 +560,13 @@ interface MapNode {
   year?: number | null;
   /** How many people a compilation names, when it connects nobody. */
   crowd?: number;
+  /** For the card of a document. */
+  place?: string | null;
+  thumbnail?: string | null;
+  abstract?: string | null;
+  names?: string[];
+  /** In how many documents a person or a place is. */
+  documents?: number;
 }
 
 interface MapLine extends Partial<Tie> {
@@ -567,15 +582,23 @@ interface AroundMap {
   more: number;
 }
 
-const docNode = (d: Doc, ring: 0 | 1 | 2): MapNode => ({
+/** As much of an abstract as fits on a card. */
+const SUMMARY = 220;
+
+const docNode = (g: Graph, d: Doc, ring: 0 | 1 | 2): MapNode => ({
   key: `d${d.id}`, kind: 'document', id: String(d.id), label: d.title, ring, type: d.type, year: d.year,
+  place: d.place, thumbnail: d.thumbnail,
+  abstract: d.abstract && d.abstract.length > SUMMARY ? `${d.abstract.slice(0, SUMMARY).trimEnd()}…` : d.abstract,
+  names: [...d.people.keys()].map((id) => g.names.get(id) ?? id),
   ...(d.crowded ? { crowd: d.people.size } : {}),
 });
 const personNode = (g: Graph, id: string, ring: 0 | 1 | 2): MapNode => ({
   key: `p${id}`, kind: 'person', id, label: g.names.get(id) ?? id, ring,
+  documents: g.byPerson.get(id)?.length ?? 0,
 });
-const placeNode = (name: string, ring: 0 | 1 | 2): MapNode => ({
+const placeNode = (g: Graph, name: string, ring: 0 | 1 | 2): MapNode => ({
   key: `l${plain(name)}`, kind: 'place', id: name, label: name, ring,
+  documents: g.byPlace.get(plain(name)) ?? 0,
 });
 
 const weight = (t: Tie): number => (t.linked ? 10 : 0) + { certain: 3, probable: 2, uncertain: 1 }[t.certainty];
@@ -598,7 +621,7 @@ function aroundPerson(g: Graph, tree: Tree, id: string): AroundMap | null {
     if (d.crowded) continue;
     for (const other of d.people.keys()) if (other !== id) others.set(other, [...(others.get(other) ?? []), d]);
     if (d.place) {
-      const n = placeNode(d.place, 2);
+      const n = placeNode(g, d.place, 2);
       const p = places.get(n.key) ?? { node: n, docs: [] };
       places.set(n.key, p);
       p.docs.push(d);
@@ -611,7 +634,7 @@ function aroundPerson(g: Graph, tree: Tree, id: string): AroundMap | null {
   return {
     center,
     nodes: [
-      ...docs.map((d) => docNode(d, 1)),
+      ...docs.map((d) => docNode(g, d, 1)),
       ...shown.map(([other]) => ({ ...personNode(g, other, 2), kin: tree.kin(id, other) })),
       ...shownPlaces.map((p) => p.node),
     ],
@@ -628,7 +651,7 @@ function aroundPerson(g: Graph, tree: Tree, id: string): AroundMap | null {
 function aroundDocument(g: Graph, tree: Tree, id: number): AroundMap | null {
   const doc = g.docOf.get(id);
   if (!doc) return null;
-  const center = docNode(doc, 0);
+  const center = docNode(g, doc, 0);
   const all = [...doc.people].sort((a, b) => weight(b[1]) - weight(a[1]));
   const people = all.slice(0, FIRST_RING);
 
@@ -640,14 +663,14 @@ function aroundDocument(g: Graph, tree: Tree, id: number): AroundMap | null {
   }
   const ranked = [...others].sort((a, b) => b[1].length - a[1].length || byYear(a[0], b[0]));
   const shown = ranked.slice(0, SECOND_RING);
-  const place = doc.place ? placeNode(doc.place, 1) : null;
+  const place = doc.place ? placeNode(g, doc.place, 1) : null;
 
   return {
     center,
     nodes: [
       ...people.map(([person]) => personNode(g, person, 1)),
       ...(place ? [place] : []),
-      ...shown.map(([d]) => docNode(d, 2)),
+      ...shown.map(([d]) => docNode(g, d, 2)),
     ],
     lines: [
       ...people.map(([person, tie]) => ({ from: center.key, to: `p${person}`, ...tie })),
@@ -664,7 +687,7 @@ function aroundPlace(g: Graph, name: string): AroundMap | null {
   const key = plain(name);
   const here = [...g.docs.values()].filter((d) => d.place && !d.crowded && plain(d.place) === key);
   if (!key || here.length === 0) return null;
-  const center = placeNode(here[0]!.place!, 0);
+  const center = placeNode(g, here[0]!.place!, 0);
 
   const count = new Map<string, number>();
   for (const d of here) for (const id of d.people.keys()) count.set(id, (count.get(id) ?? 0) + 1);
@@ -675,7 +698,7 @@ function aroundPlace(g: Graph, name: string): AroundMap | null {
   for (const id of people) {
     for (const d of g.byPerson.get(id)!) {
       if (!d.place || d.crowded || plain(d.place) === key) continue;
-      const n = placeNode(d.place, 2);
+      const n = placeNode(g, d.place, 2);
       const p = beyond.get(n.key) ?? { node: n, people: new Set() };
       beyond.set(n.key, p);
       p.people.add(id);

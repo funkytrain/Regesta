@@ -1103,4 +1103,10 @@ export default {
   'What ties {0} to…?': '¿Qué une a {0} con…?',
   'Link as…': 'Enlazar como…',
   'Two different people are needed': 'Hacen falta dos personas distintas',
+  'Put it at the centre': 'Ponerlo en el centro',
+  'Put everything back in its place': 'Volver a colocarlo todo',
+  'Drag to move · Wheel to zoom': 'Arrastra para mover · Rueda para acercar',
+  'Names': 'Nombra a',
+  'In {0} document of the archive': 'En {0} documento del archivo',
+  'In {0} documents of the archive': 'En {0} documentos del archivo',
 };

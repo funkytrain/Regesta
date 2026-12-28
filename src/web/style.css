@@ -1943,34 +1943,67 @@ body:has(.viewer:not([hidden])) .batch-bar { display: none; }
 .cmap-outline div .map-link { font-weight: 400; color: var(--ink-soft); }
 .cmap-outline div .map-link.stranger { color: var(--warning); }
 @container (max-width: 780px) {
-  .cmap-scroll, .map-legend span { display: none; }
+  .cmap-view, .map-legend span, .cmap-hint { display: none; }
   .cmap-outline { display: block; }
   .map-check { grid-template-columns: 1fr; }
 }
 
-.cmap-scroll { overflow-x: auto; padding: .3rem 2px; }
-.cmap { position: relative; max-width: 1500px; margin: 0 auto; }
-.cmap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.cmap path { fill: none; stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; transition: opacity .12s; }
-.cmap path.deduced { stroke-dasharray: 6 4; }
-.cmap path.uncertain { stroke-dasharray: 2 4; stroke: var(--ink-faint); }
-.cmap path.place { stroke: var(--line); }
-.cmap.lit path:not(.on) { opacity: .15; }
-.cmap.lit path.on { stroke-width: 2.4; }
-.cmap.lit .cmap-node:not(.on) { opacity: .45; }
+.cmap-view {
+  position: relative; overflow: hidden; margin-top: .4rem; cursor: grab;
+  border: 1px solid var(--line-soft); border-radius: var(--radius);
+  /* Dragging is for the map, also with a finger. */
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.cmap-view.dragging, .cmap-view.dragging * { cursor: grabbing; }
+.cmap { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cmap svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.cmap path { fill: none; }
+/* Wider than the line that is seen, to be able to point at it. */
+.cmap .near { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.cmap .place .near { pointer-events: none; }
+.cmap .ink { stroke: var(--accent); stroke-width: 1.6; transition: opacity .12s; }
+.cmap .deduced .ink { stroke-dasharray: 6 4; }
+.cmap .uncertain .ink { stroke-dasharray: 2 4; stroke: var(--ink-faint); }
+.cmap .place .ink { stroke: var(--line); }
+.cmap.lit g:not(.on) .ink { opacity: .15; }
+.cmap.lit g.on .ink { stroke-width: 2.4; }
+/* Only what it says: a see-through box would let the lines behind it cross it. */
+.cmap.lit .cmap-node:not(.on) { border-color: var(--line-soft); }
+.cmap.lit .cmap-node:not(.on) .cn-main { opacity: .4; }
 .cmap-node {
-  position: absolute; display: flex; flex-direction: column; justify-content: center;
-  padding: .2rem .7rem; text-align: left; line-height: 1.3; overflow: hidden;
+  position: absolute; overflow: hidden;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   transition: opacity .12s;
 }
+.cn-main {
+  display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%;
+  padding: .2rem .7rem; text-align: left; line-height: 1.3; border: 0; background: none; cursor: pointer;
+}
+div.cn-main { cursor: inherit; }
+.cn-main:focus-visible { outline-offset: -3px; }
+.cn-center {
+  position: absolute; right: 0; top: 0; padding: 0 .4rem; border: 0; background: var(--surface);
+  color: var(--ink-faint); line-height: 1.6; opacity: 0;
+}
+.cmap-node:hover .cn-center, .cn-center:focus-visible { opacity: 1; }
+@media (hover: none) { .cn-center { opacity: 1; } }
+.cmap-zoom { position: absolute; right: .5rem; bottom: .5rem; display: flex; font-size: .8rem; }
+.cmap-zoom button { padding: .15rem .6rem; border-radius: 0; margin-left: -1px; min-width: 2rem; }
+
+.map-card { max-width: 340px; font-size: .84rem; pointer-events: none; }
+.map-card img { float: right; width: 84px; max-height: 110px; object-fit: cover; object-position: top; margin: 0 0 .4rem .7rem; }
+.map-card p { margin: .25rem 0; color: var(--ink-soft); }
+.map-card b { font-weight: 500; color: var(--ink-faint); }
+.map-card blockquote { margin: .35rem 0; clear: both; font-family: "Spectral", Georgia, serif; }
+.map-card .sug-facts { margin-top: .4rem; }
 .cmap-node small, .cmap-node span { overflow: hidden; text-overflow: ellipsis; }
 .cmap-node small { font-size: .7rem; color: var(--ink-faint); white-space: nowrap; }
 .cmap-node span {
   font-size: .8rem; line-height: 1.2; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
-.cmap-node.person { border-radius: 1.5rem; padding-inline: 1rem; }
+.cmap-node.person { border-radius: 1.5rem; }
+.cmap-node.person .cn-main { padding-inline: 1rem; }
 .cmap-node.document { border-left: 3px solid var(--accent); }
 .cmap-node.place { border-style: dashed; }
 /* Whom the tree does not explain is what the map is for. */

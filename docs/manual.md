@@ -414,8 +414,12 @@ it inside the names of your files, their descriptions and their text.
 Each line is one finding: click it to see it drawn. **See in the map**, in the record
 of a document, starts from that document instead.
 
-Click a person, a document or a place to put it at the centre and see what is
-around it; click anything there to move on, and Back to return. In a person's map,
+In the map, click a person or a place to put it at the centre and see what is around
+it, and a document to open it; the **◎** in the corner of a document puts that one at
+the centre. Back returns. Point at a box or a line to read more about it.
+
+Drag the background to move the map, or a box to put it elsewhere. **The wheel**,
+a pinch or the buttons in the corner zoom; the percentage puts everything back. In a person's map,
 whoever has no close kinship with them stands out in colour.
 
 A solid line is something you linked; a dashed one was deduced, and a dotted one is

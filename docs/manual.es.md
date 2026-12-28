@@ -535,8 +535,13 @@ Primero se abre **Dónde mirar**, con lo que quizá merezca tu atención:
 Cada línea es un hallazgo: púlsala para verlo dibujado. **Ver en el mapa**, en la ficha
 de un documento, parte de ese documento.
 
-Pulsa una persona, un documento o un lugar para ponerlo en el centro y ver lo que lo
-rodea; pulsa cualquier cosa del mapa para seguir, y Atrás para volver. En el mapa de
+En el mapa, pulsa una persona o un lugar para ponerlo en el centro y ver lo que lo
+rodea, y un documento para abrirlo; el **◎** de la esquina de un documento pone ese en
+el centro. Con Atrás vuelves. Pasa el ratón por una caja o una línea para saber más.
+
+Arrastra el fondo para mover el mapa, o una caja para cambiarla de sitio. **La
+rueda**, un pellizco o los botones de la esquina acercan y alejan; el porcentaje vuelve
+a colocarlo todo. En el mapa de
 una persona, quien no tiene parentesco cercano con ella destaca en color.
 
 La línea continua es lo que enlazaste tú; la discontinua, lo deducido, y la de puntos,

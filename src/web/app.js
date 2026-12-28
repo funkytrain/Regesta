@@ -1503,6 +1503,10 @@ function redrawBehindViewer() {
   } else if (state.section === 'home') {
     const focused = document.activeElement?.id;
     void showHome().then(() => focused && document.getElementById(focused)?.focus());
+  } else if (state.section === 'map') {
+    // Who was linked in the viewer is drawn as linked.
+    const top = main.scrollTop;
+    void showMap().then(() => main.scrollTo({ top }));
   }
 }
 

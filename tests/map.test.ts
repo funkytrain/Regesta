@@ -95,6 +95,10 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
       const kin = Object.fromEntries(map.nodes.map((n: { label: string; kin: string }) => [n.label, n.kin]));
       assert.equal(kin[who.pedro], null);
       assert.equal(kin[who.isabel], 'child');
+      // What the card of each says.
+      const doc = map.nodes.find((n: { label: string }) => who.wedding.test(n.label));
+      assert.ok(doc.names.includes(who.pedro) && doc.abstract && doc.place);
+      assert.equal(map.center.documents, 3);
       const first = map.lines.find((l: { from: string }) => l.from === map.center.key);
       assert.equal(first.linked, false);
       assert.ok(first.why.length > 0);
@@ -115,7 +119,7 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
         const keys = new Set([map.center, ...map.nodes].map((n: { key: string }) => n.key));
         for (const l of map.lines) assert.ok(keys.has(l.from) && keys.has(l.to), `${l.from} ${l.to}`);
         const { at } = layout([map.center, ...map.nodes], map.lines);
-        const spots = [...at.values()].map((p: { column: string; top: number }) => `${p.column} ${p.top}`);
+        const spots = [...at.values()].map((p: { x: number; y: number }) => `${p.x} ${p.y}`);
         assert.equal(new Set(spots).size, keys.size, 'two on the same spot');
       }
     });
@@ -159,6 +163,7 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
       });
       const linked = (await lines()).filter((l: { linked: boolean }) => l.linked);
       assert.deepEqual(linked.map((l: { to: string }) => l.to), [`d${doc}`]);
+      assert.match(linked[0].excerpt, new RegExp(who.gaspar), 'the passage is still shown');
       assert.ok((await findings()).unlinked.list.every((x: { document: { id: number } }) => x.document.id !== doc));
     });
 

@@ -4,8 +4,9 @@ import { formatNumber, locale, plural, tr } from './i18n.js';
 import { esc, fetchJson, fold, sendJson } from './common.js';
 import { main, RECORD_TYPES, state } from './state.js';
 import { goTo, renderBrowser, roleLabel } from './app.js';
-import { explain } from './people.js';
-import { BOX, COLUMNS, curve, layout } from './map-layout.js';
+import { explain, portraitLines } from './people.js';
+import { layout } from './map-layout.js';
+import { attachMap, hideCard } from './map-view.js';
 
 const KIN = {
   parent: tr('Father or mother'),
@@ -22,6 +23,7 @@ let drawing = 0;
 export async function showMap() {
   const turn = ++drawing;
   const at = state.mapAt;
+  hideCard();
   main.innerHTML = `<p class="loading">${tr('Looking for connections… The first time, a large archive takes a few seconds.')}</p>`;
 
   const [, kind, id] = /^(\w+):(.*)$/s.exec(at ?? '') ?? [];
@@ -50,6 +52,12 @@ export async function showMap() {
   }
   if (turn !== drawing || state.section !== 'map') return;
   main.innerHTML = kind === 'path' ? pathPage(data) : at ? aroundPage(data, roles) : findingsPage(data);
+
+  const view = main.querySelector('.cmap-view');
+  if (!view) return;
+  const { center, lines } = data;
+  const nodes = [center, ...data.nodes];
+  attachMap(view, { key: at, nodes, lines, sheet: layout(nodes, lines), about: (what) => aboutOf(what, data) });
 }
 
 /** A box to find someone of the tree. `then` is the address, but for who. */
@@ -176,7 +184,7 @@ function pathPage({ from, to, kin, routes }) {
     const doubtful = s.ties.some((t) => !t.linked && t.certainty === 'uncertain');
     return `
       <li class="mp-doc${doubtful ? ' doubtful' : ''}">
-        <button class="map-link" data-map-at="${esc(`document:${s.document.id}`)}" title="${esc(s.document.title)}">${esc(calm(s.document.title))}</button>
+        <button class="map-link" data-doc="${esc(s.document.id)}" title="${tr('Open the document')}">${esc(calm(s.document.title))}</button>
         <small>${esc([beyondTitle(s.document), doubtful ? tr('uncertain') : ''].filter(Boolean).join(' · '))}</small>
         ${texts.map((t) => `<blockquote>${esc(t)}</blockquote>`).join('')}
       </li>
@@ -214,8 +222,6 @@ const styleOf = (l) => (!l.certainty ? 'place' : l.linked ? 'linked' : l.certain
 
 function aroundPage({ center, nodes, lines, more }, roles) {
   const all = [center, ...nodes];
-  const { height, at } = layout(all, lines);
-  const pct = (n) => COLUMNS[at.get(n.key).column];
   const small = (n) =>
     n.kind === 'document'
       ? docLabel(n)
@@ -234,29 +240,38 @@ function aroundPage({ center, nodes, lines, more }, roles) {
     ['uncertain', tr('Deduced, uncertain')],
   ].filter(([style]) => styles.has(style));
 
+  const node = (n) => {
+    const stranger = center.kind === 'person' && n.kind === 'person' && n.ring === 2 && !n.kin;
+    const at = esc(`${n.kind}:${n.id}`);
+    // A document opens; anything else, and a document by its corner, goes to
+    // the centre.
+    const does = n.kind === 'document' ? `data-doc="${esc(n.id)}"` : `data-map-at="${at}"`;
+    const tag = n.ring === 0 && n.kind !== 'document' ? 'div' : 'button';
+    return `
+      <div class="cmap-node ${n.kind}${n.ring === 0 ? ' center' : ''}${stranger ? ' stranger' : ''}" data-key="${esc(n.key)}">
+        <${tag} class="cn-main" ${tag === 'button' ? does : ''}>
+          <small>${esc(small(n))}${n.crowd ? ` · ${tr('names {0} people', formatNumber(n.crowd))}` : ''}</small>
+          <span>${esc(n.kind === 'person' ? n.label : calm(n.label))}</span>
+        </${tag}>
+        ${
+          n.kind === 'document' && n.ring > 0
+            ? `<button class="cn-center" data-map-at="${at}" title="${tr('Put it at the centre')}" aria-label="${tr('Put it at the centre')}">◎</button>`
+            : ''
+        }
+      </div>`;
+  };
   const drawn = `
-    <div class="cmap-scroll">
-      <div class="cmap" style="height:${height}px">
-        <svg viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">
-          ${lines
-            .map((l) => `<path class="${styleOf(l)}" data-from="${esc(l.from)}" data-to="${esc(l.to)}"
-                               d="${curve(at.get(l.from), at.get(l.to))}"/>`)
-            .join('')}
+    <div class="cmap-view">
+      <div class="cmap">
+        <svg aria-hidden="true">
+          ${lines.map((l, i) => `<g class="${styleOf(l)}" data-line="${i}"><path class="near"/><path class="ink"/></g>`).join('')}
         </svg>
-        ${all
-          .map((n) => {
-            const [left, width] = pct(n);
-            const stranger = center.kind === 'person' && n.kind === 'person' && n.ring === 2 && !n.kin;
-            const box = `style="left:${left}%;width:${width}%;top:${at.get(n.key).top}px;height:${BOX}px" data-key="${esc(n.key)}"`;
-            const inside = `<small>${esc(small(n))}${
-              n.crowd ? ` · ${tr('names {0} people', formatNumber(n.crowd))}` : ''
-            }</small><span>${esc(n.kind === 'person' ? n.label : calm(n.label))}</span>`;
-            return n.ring === 0
-              ? `<div class="cmap-node center ${n.kind}" ${box} title="${esc(n.label)}">${inside}</div>`
-              : `<button class="cmap-node ${n.kind}${stranger ? ' stranger' : ''}" ${box} title="${esc(n.label)}"
-                         data-map-at="${esc(`${n.kind}:${n.id}`)}">${inside}</button>`;
-          })
-          .join('')}
+        ${all.map(node).join('')}
+      </div>
+      <div class="cmap-zoom">
+        <button data-map-zoom="out" title="${tr('Zoom out')}" aria-label="${tr('Zoom out')}">−</button>
+        <button data-map-zoom="fit" title="${tr('Put everything back in its place')}"></button>
+        <button data-map-zoom="in" title="${tr('Zoom in')}" aria-label="${tr('Zoom in')}">+</button>
       </div>
     </div>`;
 
@@ -265,11 +280,14 @@ function aroundPage({ center, nodes, lines, more }, roles) {
     <div class="map-head">
       <div>
         <button class="map-back" data-go="map">${tr('← Where to look')}</button>
-        <h1>${esc(center.kind === 'person' ? center.label : calm(center.label))}</h1>
+        <h1>${
+          center.kind === 'document'
+            ? `<button class="map-link" data-doc="${esc(center.id)}" title="${tr('Open the document')}">${esc(calm(center.label))}</button>`
+            : esc(center.kind === 'person' ? center.label : calm(center.label))
+        }</h1>
       </div>
       ${searchBox()}
     </div>
-    ${center.kind === 'document' ? `<p><button data-doc="${esc(center.id)}">${tr('Open the document')}</button></p>` : ''}
     ${
       nodes.length === 0
         ? `<p>${tr('No document names them, as far as is known.')}</p>`
@@ -278,6 +296,7 @@ function aroundPage({ center, nodes, lines, more }, roles) {
            <p class="map-legend">
              ${legend.map(([style, label]) => `<span class="${style}">${label}</span>`).join('')}
              ${more > 0 ? `<em>${plural(more, '{0} more is not drawn.', '{0} more are not drawn.')}</em>` : ''}
+             <em class="cmap-hint">${tr('Drag to move · Wheel to zoom')}</em>
            </p>`
     }
     ${
@@ -290,6 +309,44 @@ function aroundPage({ center, nodes, lines, more }, roles) {
 }
 
 /**
+ * What the card says of a box or of a line: first what is known already, and
+ * then what has to be asked for.
+ */
+function aboutOf(what, { center, nodes, lines }) {
+  const title = (n) => esc(n.kind === 'person' ? n.label : calm(n.label));
+  const tie = (l) =>
+    l?.certainty
+      ? `${l.excerpt ? `<blockquote>${esc(l.excerpt)}</blockquote>` : ''}
+         <p>${l.linked ? tr('Linked by you') : `${esc(tr(l.certainty))}: ${esc(explain(l.why))}`}</p>`
+      : '';
+
+  if (!what.key) {
+    const [from, to] = [what.from, what.to].map((k) => [center, ...nodes].find((n) => n.key === k));
+    return [`<strong>${title(from)} — ${title(to)}</strong>${tie(what)}`];
+  }
+
+  const own = tie(lines.find((l) => l.from === center.key && l.to === what.key));
+  if (what.kind === 'document') {
+    const facts = [docLabel(what), what.place && calm(what.place)].filter(Boolean).join(' · ');
+    return [`
+      ${what.thumbnail ? `<img src="/thumb/${esc(what.thumbnail)}" alt="">` : ''}
+      <strong>${title(what)}</strong>
+      <p>${esc(facts)}</p>
+      ${what.abstract ? `<p class="mc-abstract">${esc(what.abstract)}</p>` : ''}
+      ${what.names?.length ? `<p><b>${tr('Names')}</b> ${esc(listed(what.names, 8))}</p>` : ''}
+      ${own}`];
+  }
+  const inAll = `<p>${plural(what.documents, 'In {0} document of the archive', 'In {0} documents of the archive')}</p>`;
+  const first = `<strong>${title(what)}</strong>${inAll}${own}`;
+  if (what.kind === 'place' || what.id.startsWith('#')) return [first];
+  return [
+    first,
+    fetchJson(`/api/gramps/person/${encodeURIComponent(what.id)}/portrait`).then((portrait) =>
+      portraitLines({ gramps_id: what.id, portrait })),
+  ];
+}
+
+/**
  * The same map in words, for where five columns do not fit: what is next to
  * the centre, and under each, what is beyond it.
  */
@@ -297,7 +354,9 @@ function outline({ center, nodes, lines }) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const link = (n) => {
     const stranger = center.kind === 'person' && n.kind === 'person' && !n.kin;
-    return `<button class="map-link${stranger ? ' stranger' : ''}" data-map-at="${esc(`${n.kind}:${n.id}`)}">${esc(n.kind === 'person' ? n.label : calm(n.label))}</button>`;
+    return `<button class="map-link${stranger ? ' stranger' : ''}" ${
+      n.kind === 'document' ? `data-doc="${esc(n.id)}"` : `data-map-at="${esc(`${n.kind}:${n.id}`)}"`
+    }>${esc(n.kind === 'person' ? n.label : calm(n.label))}</button>`;
   };
   return `<ul class="cmap-outline">${nodes
     .filter((n) => n.ring === 1)
@@ -414,25 +473,6 @@ document.addEventListener('change', (e) => {
   const role = e.target.closest('[data-map-role]');
   if (role) role.closest('.map-decide').querySelector('[data-map-accept]').hidden = !role.value;
 });
-
-/** Follows with the eye what something is connected with. */
-function light(node) {
-  const map = main.querySelector('.cmap');
-  if (!map) return;
-  map.classList.toggle('lit', !!node);
-  const near = new Set(node ? [node.dataset.key] : []);
-  for (const line of map.querySelectorAll('path')) {
-    const { from, to } = line.dataset;
-    const on = !!node && [from, to].includes(node.dataset.key);
-    line.classList.toggle('on', on);
-    if (on) near.add(from).add(to);
-  }
-  for (const n of map.querySelectorAll('.cmap-node')) n.classList.toggle('on', near.has(n.dataset.key));
-}
-for (const event of ['mouseover', 'focusin']) {
-  main.addEventListener(event, (e) => light(e.target.closest?.('.cmap-node')));
-}
-main.addEventListener('mouseleave', () => light(null));
 
 let waiting = null;
 document.addEventListener('input', (e) => {
