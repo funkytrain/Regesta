@@ -526,10 +526,14 @@ Primero se abre **Dónde mirar**, con lo que quizá merezca tu atención:
 
 - **Aparecen juntos, y el árbol no dice por qué**: personas que coinciden en los
   mismos documentos más de una vez, algunas sin parentesco cercano en el árbol. Un
-  padrino o un testigo a menudo es familia.
+  padrino o un testigo a menudo es familia. Lo que clasifiques como trabajo de
+  investigación, libro o artículo no cuenta: tus notas los juntan porque lo hiciste tú.
 - **Documentos que nombran a tu familia y no están enlazados con nadie.**
 - **Donde el árbol no los sitúa**: alguien a quien se nombra en un documento de un
   lugar donde el árbol no tiene nada suyo.
+
+Cada línea es un hallazgo: púlsala para verlo dibujado. **Ver en el mapa**, en la ficha
+de un documento, parte de ese documento.
 
 Pulsa una persona, un documento o un lugar para ponerlo en el centro y ver lo que lo
 rodea; pulsa cualquier cosa del mapa para seguir, y Atrás para volver. En el mapa de
@@ -539,8 +543,14 @@ La línea continua es lo que enlazaste tú; la discontinua, lo deducido, y la de
 lo dudoso. Bajo el mapa, **Por comprobar** enseña en qué se apoya cada deducción: di
 con qué papel aparece y enlázalo, o descártalo. En Gramps no se escribe nada.
 
-Un nombre solo se propone si algo lo respalda: nadie más lo lleva en el árbol, las
-fechas lo permiten, o se nombra al lado a un pariente cercano. Entre varios homónimos
+**¿Qué une a … con…?**, bajo el mapa de una persona, busca la cadena de documentos más
+corta entre ella y otra: alguien que sale en el primero y en el segundo, y así hasta
+llegar. Enseña hasta tres caminos, cada uno por documentos distintos.
+
+Un nombre solo se propone si algo lo respalda: es un nombre completo que nadie más
+lleva en el árbol y las fechas lo permiten, o se nombra al lado a un pariente cercano.
+Uno más corto de lo habitual en tu árbol, como «Juan García», puede ser de cualquiera
+y se deja fuera. Entre varios homónimos
 no se propone a nadie. Un documento que nombra a más de 12 personas se muestra, pero no
 conecta a nadie: estar juntos en un árbol o en un padrón no demuestra nada.
 

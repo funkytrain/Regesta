@@ -1,7 +1,7 @@
 /** The map: how documents, people and places hold together. */
 
-import { formatNumber, plural, tr } from './i18n.js';
-import { esc, fetchJson, sendJson } from './common.js';
+import { formatNumber, locale, plural, tr } from './i18n.js';
+import { esc, fetchJson, fold, sendJson } from './common.js';
 import { main, RECORD_TYPES, state } from './state.js';
 import { goTo, renderBrowser, roleLabel } from './app.js';
 import { explain } from './people.js';
@@ -24,11 +24,14 @@ export async function showMap() {
   const at = state.mapAt;
   main.innerHTML = `<p class="loading">${tr('Looking for connections… The first time, a large archive takes a few seconds.')}</p>`;
 
+  const [, kind, id] = /^(\w+):(.*)$/s.exec(at ?? '') ?? [];
   let data;
   let roles = [];
   try {
-    if (at) {
-      const [, kind, id] = /^(\w+):(.*)$/s.exec(at) ?? [];
+    if (kind === 'path') {
+      const [from, to] = id.split('~');
+      data = await fetchJson(`/api/map/path?${new URLSearchParams({ from, to: to ?? '' })}`);
+    } else if (at) {
       const params = new URLSearchParams(kind ? { [kind]: id } : {});
       [data, { roles }] = await Promise.all([fetchJson(`/api/map/around?${params}`), fetchJson('/api/roles')]);
     } else {
@@ -46,68 +49,163 @@ export async function showMap() {
     return;
   }
   if (turn !== drawing || state.section !== 'map') return;
-  main.innerHTML = at ? aroundPage(data, roles) : findingsPage(data);
-  // On a phone the drawing is wider than the screen: the centre comes first.
-  const scroll = main.querySelector('.cmap-scroll');
-  if (scroll) scroll.scrollLeft = (scroll.scrollWidth - scroll.clientWidth) / 2;
+  main.innerHTML = kind === 'path' ? pathPage(data) : at ? aroundPage(data, roles) : findingsPage(data);
 }
 
-const searchBox = () => `
+/** A box to find someone of the tree. `then` is the address, but for who. */
+const searchBox = (then = 'person:', label = tr('Put someone of the tree at the centre…')) => `
   <div class="map-search">
-    <input id="map-q" type="search" autocomplete="off" placeholder="${tr('Put someone of the tree at the centre…')}"
-           aria-label="${tr('Put someone of the tree at the centre…')}">
-    <div id="map-found"></div>
+    <input type="search" autocomplete="off" data-map-find="${esc(then)}" placeholder="${esc(label)}" aria-label="${esc(label)}">
+    <div class="map-found"></div>
   </div>`;
+
+const ROMAN = /^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/;
+
+/** A file name all in capitals, said without shouting. The rest, as it is. */
+export function calm(text) {
+  if (/\p{Ll}/u.test(text)) return text;
+  return text.replace(/\p{L}+/gu, (word, i) => {
+    if (word.length > 1 && ROMAN.test(word)) return word;
+    const low = word.toLowerCase();
+    return i > 0 && word.length < 3 ? low : word[0] + low.slice(1);
+  });
+}
+
+const docLabel = (d) => [RECORD_TYPES[d.type] ?? RECORD_TYPES.unknown, d.year].filter(Boolean).join(' · ');
+/** Of that, what the title does not say already. Often, nothing. */
+const beyondTitle = (d) => [RECORD_TYPES[d.type === 'unknown' ? null : d.type], d.year]
+  .filter((x) => x && !fold(d.title).includes(fold(x)))
+  .join(' · ');
+const inWords = new Intl.ListFormat(locale, { type: 'conjunction' });
+
+/** Names in a sentence: the first few, and how many more. */
+function listed(names, most = 4) {
+  const shown = names.length > most ? names.slice(0, most - 1) : names;
+  const rest = names.length - shown.length;
+  return inWords.format(rest ? [...shown, tr('{0} more', formatNumber(rest))] : shown);
+}
 
 /* ---------- Where to look ---------- */
 
-const chip = (kind, id, label, title = '') =>
-  `<button class="map-chip ${kind}" data-map-at="${esc(`${kind}:${id}`)}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
-const personChip = (p) => chip('person', p.id, p.name);
-const docLabel = (d) => [RECORD_TYPES[d.type] ?? RECORD_TYPES.unknown, d.year].filter(Boolean).join(' · ');
-const docChip = (d) => chip('document', d.id, d.title, docLabel(d));
+/** How many of each kind are listed before asking for more. */
+const AT_FIRST = 6;
+
+/** One finding, one line, one thing to press: what is in it is on the map. */
+const row = (at, title, side, about = '') => `
+  <button class="map-row" data-map-at="${esc(at)}">
+    <span class="mr-title">${esc(title)}</span>
+    <span class="mr-side">${esc(side)}</span>
+    ${about ? `<span class="mr-about">${esc(about)}</span>` : ''}
+  </button>`;
+
+function yearsOf(documents) {
+  const years = documents.map((d) => d.year).filter(Boolean);
+  if (years.length === 0) return '';
+  const [first, last] = [Math.min(...years), Math.max(...years)];
+  return first === last ? String(first) : `${first}–${last}`;
+}
+const howMany = (documents, ...more) =>
+  [plural(documents.length, '{0} document', '{0} documents'), yearsOf(documents), ...more].filter(Boolean).join(' · ');
 
 function findingsPage({ together, unlinked, places }) {
-  const section = (title, about, { total, list }, row) =>
-    total === 0
-      ? ''
-      : `<section class="map-findings">
-           <h2>${title} <span class="count">${formatNumber(total)}</span></h2>
-           <p class="search-summary">${about}</p>
-           <ul>${list.map((x) => `<li>${row(x)}</li>`).join('')}</ul>
-           ${total > list.length ? `<p class="search-summary">${tr('The first {0} are shown.', formatNumber(list.length))}</p>` : ''}
-         </section>`;
+  const section = (title, about, { total, list }, draw) => {
+    if (total === 0) return '';
+    const rows = list.map(draw);
+    return `
+      <section class="map-findings">
+        <h2>${title} <span class="count">${formatNumber(total)}</span></h2>
+        <p class="search-summary">${about}</p>
+        ${rows.slice(0, AT_FIRST).join('')}
+        ${
+          rows.length > AT_FIRST
+            ? `<details class="map-more"><summary>${tr('See {0} more', formatNumber(rows.length - AT_FIRST))}</summary>
+                 ${rows.slice(AT_FIRST).join('')}
+                 ${total > list.length ? `<p class="search-summary">${tr('The first {0} are shown.', formatNumber(list.length))}</p>` : ''}
+               </details>`
+            : ''
+        }
+      </section>`;
+  };
 
   const found = [
     section(
       tr('Together, and the tree does not say why'),
-      tr('They appear in the same documents more than once, and the tree ties some of them by no close kinship. A godfather, a witness or a neighbour is often family.'),
+      tr('They share more than one document with no close kinship in the tree. A godfather or a witness is often family.'),
       together,
-      (x) => `${x.people.map(personChip).join(' ')}
-        <div class="map-in">${plural(x.documents.length, 'In {0} document:', 'In {0} documents:')}
-          ${x.documents.map(docChip).join(' ')}
-          ${x.doubtful ? `<span class="tag" title="${tr('There were no dates to check the names against: they may be namesakes.')}">${tr('uncertain')}</span>` : ''}</div>`,
+      (x) => row(
+        `person:${x.people[0].id}`,
+        listed(x.people.map((p) => p.name)),
+        howMany(x.documents, x.doubtful ? tr('uncertain') : ''),
+      ),
     ),
     section(
       tr('Documents that name your family and are linked to nobody'),
       tr('Their text names several people of the tree.'),
       unlinked,
-      (x) => `${docChip(x.document)}
-        <div class="map-in">${plural(x.people.length, 'Names {0} person:', 'Names {0} people:')} ${x.people.map(personChip).join(' ')}</div>`,
+      (x) => row(
+        `document:${x.document.id}`, calm(x.document.title), beyondTitle(x.document), listed(x.people.map((p) => p.name)),
+      ),
     ),
     section(
       tr('Where the tree does not place them'),
       tr('They are named in a document of a place where the tree has nothing of theirs.'),
       places,
-      (x) => `${personChip(x.person)} ${tr('in')} ${chip('place', x.place, x.place)}
-        <div class="map-in">${x.documents.map(docChip).join(' ')}</div>`,
+      (x) => row(
+        `person:${x.person.id}`, tr('{0}, in {1}', x.person.name, calm(x.place)), howMany(x.documents),
+        listed(x.documents.map((d) => calm(d.title)), 2),
+      ),
     ),
   ].join('');
 
   return `
-    <div class="map-head"><h1>${tr('Map')}</h1>${searchBox()}</div>
-    <p class="search-summary">${tr('What the documents connect and may be worth a look. Click anything to see what is around it.')}</p>
-    ${found || `<p>${tr('Nothing stands out yet. The more documents are transcribed or linked, the more there is to find.')}</p>`}`;
+    <div class="map-page">
+      <div class="map-head"><h1>${tr('Map')}</h1>${searchBox()}</div>
+      ${found || `<p>${tr('Nothing stands out yet. The more documents are transcribed or linked, the more there is to find.')}</p>`}
+    </div>`;
+}
+
+/* ---------- From one person to another ---------- */
+
+function pathPage({ from, to, kin, routes }) {
+  const person = (p) => `<li class="mp-person"><button class="map-link" data-map-at="${esc(`person:${p.id}`)}">${esc(p.name)}</button></li>`;
+  const step = (s) => {
+    // One passage is enough when both are named in it.
+    const [one, two] = s.ties.map((t) => t.excerpt);
+    const names = (text, p) => text && fold(text).includes(fold(p.name.split(' ').slice(0, 2).join(' ')));
+    const texts = names(one, s.to) ? [one] : names(two, s.from) ? [two] : [one, two].filter(Boolean);
+    const doubtful = s.ties.some((t) => !t.linked && t.certainty === 'uncertain');
+    return `
+      <li class="mp-doc${doubtful ? ' doubtful' : ''}">
+        <button class="map-link" data-map-at="${esc(`document:${s.document.id}`)}" title="${esc(s.document.title)}">${esc(calm(s.document.title))}</button>
+        <small>${esc([beyondTitle(s.document), doubtful ? tr('uncertain') : ''].filter(Boolean).join(' · '))}</small>
+        ${texts.map((t) => `<blockquote>${esc(t)}</blockquote>`).join('')}
+      </li>
+      ${person(s.to)}`;
+  };
+  return `
+    <div class="map-page">
+      <div class="map-head">
+        <div>
+          <button class="map-back" data-map-at="${esc(`person:${from.id}`)}">← ${esc(from.name)}</button>
+          <h1>${tr('What ties {0} to {1}', esc(from.name), esc(to.name))}</h1>
+        </div>
+      </div>
+      <p class="search-summary">${tr('In the tree: {0}.', (kin ? KIN[kin] : tr('No close kinship')).toLowerCase())}</p>
+      ${
+        routes.length === 0
+          ? `<p>${tr('No chain of documents joins them, as far as is known.')}</p>`
+          : routes
+              .map(
+                (steps, i) => `
+            <section class="map-findings">
+              <h2>${i === 0 ? tr('The shortest way') : tr('Another way')}
+                <span class="count">${plural(steps.length, '{0} document', '{0} documents')}</span></h2>
+              <ol class="map-path">${person(steps[0].from)}${steps.map(step).join('')}</ol>
+            </section>`,
+              )
+              .join('')
+      }
+    </div>`;
 }
 
 /* ---------- Around something ---------- */
@@ -152,7 +250,7 @@ function aroundPage({ center, nodes, lines, more }, roles) {
             const box = `style="left:${left}%;width:${width}%;top:${at.get(n.key).top}px;height:${BOX}px" data-key="${esc(n.key)}"`;
             const inside = `<small>${esc(small(n))}${
               n.crowd ? ` · ${tr('names {0} people', formatNumber(n.crowd))}` : ''
-            }</small><span>${esc(n.label)}</span>`;
+            }</small><span>${esc(n.kind === 'person' ? n.label : calm(n.label))}</span>`;
             return n.ring === 0
               ? `<div class="cmap-node center ${n.kind}" ${box} title="${esc(n.label)}">${inside}</div>`
               : `<button class="cmap-node ${n.kind}${stranger ? ' stranger' : ''}" ${box} title="${esc(n.label)}"
@@ -163,10 +261,11 @@ function aroundPage({ center, nodes, lines, more }, roles) {
     </div>`;
 
   return `
+    <div class="map-around">
     <div class="map-head">
       <div>
         <button class="map-back" data-go="map">${tr('← Where to look')}</button>
-        <h1>${esc(center.label)}</h1>
+        <h1>${esc(center.kind === 'person' ? center.label : calm(center.label))}</h1>
       </div>
       ${searchBox()}
     </div>
@@ -175,12 +274,40 @@ function aroundPage({ center, nodes, lines, more }, roles) {
       nodes.length === 0
         ? `<p>${tr('No document names them, as far as is known.')}</p>`
         : `${drawn}
+           ${outline({ center, nodes, lines })}
            <p class="map-legend">
              ${legend.map(([style, label]) => `<span class="${style}">${label}</span>`).join('')}
              ${more > 0 ? `<em>${plural(more, '{0} more is not drawn.', '{0} more are not drawn.')}</em>` : ''}
            </p>`
     }
-    ${toCheck({ center, nodes, lines }, roles)}`;
+    ${
+      center.kind === 'person'
+        ? `<div class="map-ask">${searchBox(`path:${center.id}~`, tr('What ties {0} to…?', center.label))}</div>`
+        : ''
+    }
+    ${toCheck({ center, nodes, lines }, roles)}
+    </div>`;
+}
+
+/**
+ * The same map in words, for where five columns do not fit: what is next to
+ * the centre, and under each, what is beyond it.
+ */
+function outline({ center, nodes, lines }) {
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const link = (n) => {
+    const stranger = center.kind === 'person' && n.kind === 'person' && !n.kin;
+    return `<button class="map-link${stranger ? ' stranger' : ''}" data-map-at="${esc(`${n.kind}:${n.id}`)}">${esc(n.kind === 'person' ? n.label : calm(n.label))}</button>`;
+  };
+  return `<ul class="cmap-outline">${nodes
+    .filter((n) => n.ring === 1)
+    .map((n) => {
+      const beyond = lines.filter((l) => l.from === n.key).map((l) => byKey.get(l.to));
+      return `<li>${link(n)}
+        <small>${n.kind === 'document' ? esc(beyondTitle({ ...n, title: n.label })) : ''}</small>
+        ${beyond.length ? `<div>${beyond.map(link).join(', ')}</div>` : ''}</li>`;
+    })
+    .join('')}</ul>`;
 }
 
 /** What was deduced about the centre: why, and whether it is so. */
@@ -201,19 +328,20 @@ function toCheck({ center, nodes, lines }, roles) {
         .map((l) => {
           const other = byKey.get(l.to);
           const [person, doc] = center.kind === 'person' ? [center, other] : [other, center];
-          return `<li data-map-person="${esc(person.id)}" data-map-document="${esc(doc.id)}" data-name="${esc(person.label)}">
-            ${chip(other.kind, other.id, other.label)}
-            <span class="tag cert-${esc(l.certainty)}">${esc(tr(l.certainty))}</span>
-            ${l.excerpt ? `<blockquote>${esc(l.excerpt)}</blockquote>` : ''}
-            <div class="map-why">${esc(explain(l.why))}</div>
+          const label = other.kind === 'person' ? other.label : calm(other.label);
+          return `<li class="map-check" data-map-person="${esc(person.id)}" data-map-document="${esc(doc.id)}" data-name="${esc(person.label)}">
+            <div>
+              <button class="map-link" ${other.kind === 'document' ? `data-doc="${esc(other.id)}" title="${tr('Open the document')}"` : `data-map-at="${esc(`person:${other.id}`)}"`}>${esc(label)}</button>
+              ${l.excerpt ? `<blockquote>${esc(l.excerpt)}</blockquote>` : ''}
+              <div class="map-why">${esc(tr(l.certainty))}: ${esc(explain(l.why))}</div>
+            </div>
             <div class="map-decide">
-              <select data-map-role aria-label="${tr('In what role?')}">
-                <option value="">${tr('In what role?')}</option>
+              <select data-map-role aria-label="${tr('Link as…')}">
+                <option value="">${tr('Link as…')}</option>
                 ${roles.map((r) => `<option value="${esc(r)}">${esc(roleLabel(r))}</option>`).join('')}
               </select>
-              <button data-map-accept disabled>${tr('It is them: link')}</button>
-              <button data-map-reject>${tr('It is not them')}</button>
-              <button data-doc="${esc(doc.id)}">${tr('Open the document')}</button>
+              <button data-map-accept hidden>${tr('Link')}</button>
+              <button class="map-no" data-map-reject>${tr('It is not them')}</button>
               <span class="form-status" role="status"></span>
             </div>
           </li>`;
@@ -284,7 +412,7 @@ document.addEventListener('click', (e) => {
 // person's own record in «What is missing».
 document.addEventListener('change', (e) => {
   const role = e.target.closest('[data-map-role]');
-  if (role) role.closest('.map-decide').querySelector('[data-map-accept]').disabled = !role.value;
+  if (role) role.closest('.map-decide').querySelector('[data-map-accept]').hidden = !role.value;
 });
 
 /** Follows with the eye what something is connected with. */
@@ -308,19 +436,19 @@ main.addEventListener('mouseleave', () => light(null));
 
 let waiting = null;
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'map-q') return;
+  const field = e.target.closest('[data-map-find]');
+  if (!field) return;
   clearTimeout(waiting);
-  const text = e.target.value.trim();
+  const text = field.value.trim();
   waiting = setTimeout(async () => {
     const people = text.length < 2
       ? []
       : await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`).catch(() => []);
-    const box = document.getElementById('map-found');
-    if (!box || document.getElementById('map-q').value.trim() !== text) return;
-    box.innerHTML = people
+    if (!field.isConnected || field.value.trim() !== text) return;
+    field.nextElementSibling.innerHTML = people
       .map((p) => {
         const name = [p.name, p.surname].filter(Boolean).join(' ') || p.gramps_id;
-        return `<button data-map-at="${esc(`person:${p.gramps_id}`)}"><span>${esc(name)}</span>
+        return `<button data-map-at="${esc(field.dataset.mapFind + p.gramps_id)}"><span>${esc(name)}</span>
                   <small>${esc(p.dates ?? '')} ${esc(p.gramps_id)}</small></button>`;
       })
       .join('');

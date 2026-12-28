@@ -405,10 +405,14 @@ it inside the names of your files, their descriptions and their text.
 
 - **Together, and the tree does not say why**: people who appear in the same
   documents more than once, some of them with no close kinship in the tree. A
-  godfather or a witness is often family.
+  godfather or a witness is often family. What you classify as a research paper, a book
+  or an article does not count: your own notes put people together because you did.
 - **Documents that name your family and are linked to nobody.**
 - **Where the tree does not place them**: someone named in a document of a place
   where the tree has nothing of theirs.
+
+Each line is one finding: click it to see it drawn. **See in the map**, in the record
+of a document, starts from that document instead.
 
 Click a person, a document or a place to put it at the centre and see what is
 around it; click anything there to move on, and Back to return. In a person's map,
@@ -418,8 +422,13 @@ A solid line is something you linked; a dashed one was deduced, and a dotted one
 uncertain. Below the map, **To check** shows what each deduction rests on: say in
 what role they appear and link them, or rule them out. Nothing is written to Gramps.
 
-A name is only proposed when something backs it: nobody else in the tree bears it,
-the dates allow it, or a close relative is named beside it. Among several namesakes,
+**What ties … to…?**, under a person's map, looks for the shortest chain of documents
+from that person to another: somebody who is in both the first and the second, and so
+on. It shows up to three ways, each through different documents.
+
+A name is only proposed when something backs it: it is a whole name that nobody else
+in the tree bears and the dates allow, or a close relative is named beside it. One
+shorter than names usually are in your tree is anybody's, and is left out. Among several namesakes,
 nobody is proposed. A document that names more than 12 people is shown, but connects
 nobody: being together in a pedigree or a census proves nothing.
 

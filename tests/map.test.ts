@@ -68,9 +68,20 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
       const { together } = await findings();
       assert.equal(together.total, 1);
       assert.deepEqual(names(together.list[0].people), [who.ana, who.gaspar, who.pedro].sort());
+      // Whom the tree does not explain goes first.
+      assert.equal(together.list[0].people[0].name, who.gaspar);
       // The copy of the wedding is the same document, and does not count twice.
       assert.deepEqual(together.list[0].documents.map((d: { year: number }) => d.year), [1599, 1601, 1625]);
       assert.equal(together.list[0].doubtful, false);
+    });
+
+    test('a study of the family is no coincidence', async () => {
+      const { together } = await findings();
+      const retype = db.prepare('UPDATE description SET record_type = ? WHERE document_id = ?');
+      const [wedding] = together.list[0].documents;
+      retype.run('research', wedding.id);
+      assert.equal((await findings()).together.list[0].documents.length, 2);
+      retype.run('marriage', wedding.id);
     });
 
     test('whoever is named where the tree does not place them', async () => {
@@ -107,6 +118,28 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
         const spots = [...at.values()].map((p: { column: string; top: number }) => `${p.column} ${p.top}`);
         assert.equal(new Set(spots).size, keys.size, 'two on the same spot');
       }
+    });
+
+    test('what ties two people: the shortest chain, and others', async () => {
+      const path = async (a: string, b: string) => get(`/api/map/path?from=${idOf(a)}&to=${idOf(b)}`);
+      const { body } = await path(who.gaspar, who.pedro);
+      assert.equal(body.kin, null);
+      // One for each document they share, none of them twice.
+      assert.deepEqual(body.routes.map((r: object[]) => r.length), [1, 1, 1]);
+      assert.equal(new Set(body.routes.flat().map((s: { document: { id: number } }) => s.document.id)).size, 3);
+
+      // Never in the same document: through somebody who is in both.
+      const joan = gramps.people().find((p) => p.gramps_id === 'I0004')!.name;
+      const far = (await path(joan, who.isabel)).body.routes[0];
+      assert.equal(far.length, 2);
+      assert.equal(far[0].from.name, joan);
+      assert.equal(far[0].to.id, far[1].from.id);
+      assert.equal(far[1].to.name, who.isabel);
+
+      // Two centuries apart, nothing does.
+      assert.deepEqual((await path(who.pedro, who.rosa)).body.routes, []);
+      assert.equal((await path(who.pedro, who.pedro)).code, 404);
+      assert.equal((await get('/api/map/path?from=I9999&to=I0000')).code, 404);
     });
 
     test('ruling out and linking change the map', async () => {

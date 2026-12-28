@@ -27,6 +27,12 @@ import { placeKey } from './places.js';
  */
 export const CROWD = 12;
 
+/**
+ * What somebody wrote later about the family, notes of one's own included.
+ * It puts people together because its author did, so it is no coincidence.
+ */
+const STUDIES: ReadonlySet<string | null> = new Set(['research', 'book', 'article']);
+
 /** How many are drawn around the centre, and beyond them. */
 const FIRST_RING = 14;
 const SECOND_RING = 16;
@@ -231,6 +237,14 @@ export function registerConnections(app: FastifyInstance, ctx: ApiContext, match
     return findings(c.graph, c.tree);
   });
 
+  /** What ties two people together, through the documents. */
+  app.get<{ Querystring: { from?: string; to?: string } }>('/api/map/path', async (request, reply) => {
+    const c = await connections();
+    if (!c) return reply.code(503).send({ error: 'No tree is connected' });
+    const { from = '', to = '' } = request.query;
+    return routes(c.graph, c.tree, from, to) ?? reply.code(404).send({ error: 'Two different people are needed' });
+  });
+
   /** What is around a person, a document or a place. */
   app.get<{ Querystring: { person?: string; document?: string; place?: string } }>(
     '/api/map/around',
@@ -248,6 +262,76 @@ export function registerConnections(app: FastifyInstance, ctx: ApiContext, match
       return map ?? reply.code(404).send({ error: 'Nothing to put at the centre' });
     },
   );
+}
+
+/* ---------- From one person to another ---------- */
+
+/** Ways shown between two people: the shortest, and others through other documents. */
+const ROUTES = 3;
+
+interface Step {
+  from: string;
+  to: string;
+  doc: Doc;
+}
+
+/**
+ * The shortest chain of documents from one person to another: somebody in
+ * both the first and the second, and so on. Doubtful names lengthen it, so
+ * that a sure way is taken before a doubtful one of the same steps.
+ */
+function shortest(g: Graph, from: string, to: string, avoid: ReadonlySet<Doc>): Step[] | null {
+  const cost = (t: Tie): number => (t.linked || t.certainty !== 'uncertain' ? 1 : 1.4);
+  const far = new Map<string, number>([[from, 0]]);
+  const came = new Map<string, Step>();
+  const done = new Set<string>();
+  for (;;) {
+    let here: string | null = null;
+    for (const [id, d] of far) if (!done.has(id) && (here === null || d < far.get(here)!)) here = id;
+    if (here === null) return null;
+    if (here === to) break;
+    done.add(here);
+    for (const doc of g.byPerson.get(here) ?? []) {
+      if (doc.crowded || avoid.has(doc)) continue;
+      for (const [next, tie] of doc.people) {
+        const d = far.get(here)! + cost(doc.people.get(here)!) + cost(tie);
+        if (done.has(next) || d >= (far.get(next) ?? Infinity)) continue;
+        far.set(next, d);
+        came.set(next, { from: here, to: next, doc });
+      }
+    }
+  }
+  const steps: Step[] = [];
+  for (let at = to; at !== from; at = steps[0]!.from) steps.unshift(came.get(at)!);
+  return steps;
+}
+
+function routes(g: Graph, tree: Tree, from: string, to: string) {
+  const name = (id: string): string | undefined => g.names.get(id) ?? tree.names.get(id);
+  if (from === to || !name(from) || !name(to)) return null;
+  const person = (id: string) => ({ id, name: name(id)! });
+
+  const found: Step[][] = [];
+  const used = new Set<Doc>();
+  while (found.length < ROUTES) {
+    const steps = shortest(g, from, to, used);
+    if (!steps) break;
+    found.push(steps);
+    for (const s of steps) used.add(s.doc);
+  }
+  return {
+    from: person(from),
+    to: person(to),
+    kin: tree.kin(from, to),
+    routes: found.map((steps) =>
+      steps.map((s) => ({
+        from: person(s.from),
+        to: person(s.to),
+        document: brief(s.doc),
+        ties: [s.doc.people.get(s.from)!, s.doc.people.get(s.to)!],
+      })),
+    ),
+  };
 }
 
 /* ---------- The connections ---------- */
@@ -381,7 +465,7 @@ function findings(g: Graph, tree: Tree) {
   const pairs = new Map<string, { a: string; b: string; docs: Doc[]; doubtful: number }>();
   const seen = new Map<string, Set<string>>();
   for (const d of [...g.docs.values()].sort(byYear)) {
-    if (d.crowded) continue;
+    if (d.crowded || STUDIES.has(d.type)) continue;
     const ids = [...d.people.keys()].filter((id) => tree.names.has(id)).sort();
     for (const [i, a] of ids.entries()) {
       for (const b of ids.slice(i + 1)) {
@@ -414,7 +498,12 @@ function findings(g: Graph, tree: Tree) {
   const together = [...groups.values()]
     .sort((x, y) => y.sure - x.sure || y.docs.length - x.docs.length || x.people.size - y.people.size)
     .map((x) => ({
-      people: [...x.people].map(person),
+      // First whoever the tree ties to fewest of the others: they are the
+      // reason to look, and whom the map is drawn around.
+      people: [...x.people]
+        .map((id) => ({ id, ties: [...x.people].filter((other) => tree.kin(id, other) !== null).length }))
+        .sort((a, b) => a.ties - b.ties)
+        .map(({ id }) => person(id)),
       documents: x.docs.map(brief),
       // Fewer than two are beyond doubt: it may be a namesake.
       doubtful: x.sure < 2,

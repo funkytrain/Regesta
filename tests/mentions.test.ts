@@ -75,6 +75,14 @@ describe('names of the tree in a text', () => {
     assert.deepEqual(ids(named(people, 'hijo de Pedro Soler y de Ana Miró', { relatives })), ['I0', 'I1']);
   });
 
+  test('a name shorter than they usually are is nobody in particular', () => {
+    use('es-parish');
+    const people = tree('Juan García', 'Pedro Soler Gil', 'Ana Miró Roca');
+    assert.deepEqual(named(people, 'ante Juan García, vecino'), []);
+    const relatives = (id: string) => new Set(id === 'I0' ? ['I2'] : id === 'I2' ? ['I0'] : []);
+    assert.deepEqual(ids(named(people, 'Juan García y su mujer Ana Miró Roca', { relatives })), ['I0', 'I2']);
+  });
+
   test('the dates rule out whoever was not born, and make the rest likelier', () => {
     use('es-parish');
     const people = tree('Rosa Soler Gil');

@@ -7,8 +7,8 @@
  *
  * What is found is a name, not a person. Within one lineage the same names
  * recur for generations, so a name only becomes a proposal when something
- * else backs it: nobody else in the tree bears it, the dates allow it, or a
- * close relative is named a few words away. With several namesakes and
+ * else backs it: it is a whole name that nobody else in the tree bears and the
+ * dates allow, or a close relative is named a few words away. With several namesakes and
  * nothing to choose between them, nobody is proposed.
  */
 
@@ -105,7 +105,7 @@ export class NameFinder {
       if (short.length >= 2 && short.length < whole.length) this.add(short, p.gramps_id, 'short');
     }
     lengths.sort((a, b) => a - b);
-    this.usual = lengths[Math.floor(lengths.length / 2)] ?? 2;
+    this.usual = lengths[Math.floor((lengths.length - 1) / 2)] ?? 2;
   }
 
   /** The match key of a word. Kept: a text repeats the same few thousand. */
@@ -259,19 +259,17 @@ export function whoIsNamed(hits: Hit[], ctx: Context): Mention[] {
     if (backed.length === 1) {
       const { id, kin } = backed[0]!;
       found = { gramps_id: id, certainty: 'probable', why: ['named close to {0}, of the same family in the tree', ctx.name(kin!)] };
-    } else if (whole && ids.length === 1) {
+      // Where names usually have two surnames, one with a single surname that
+      // only one person in the tree bears is still anybody's: 'Juan García'.
+    } else if (whole && ids.length === 1 && h.length >= ctx.usual) {
       const id = ids[0]!;
       const dated = ctx.year !== null && ctx.span(id) !== null;
-      // Shorter than names are in this tree, it says less than it seems.
-      const says = h.length >= ctx.usual;
       found = {
         gramps_id: id,
-        certainty: dated && says ? 'probable' : 'uncertain',
-        why: !dated
-          ? ['the only one in the tree with that name, but there are no dates to check it against']
-          : says
-            ? ['the only one in the tree with that name who could be named that year']
-            : ['the only one in the tree with that name, but it is a short name and may be somebody else'],
+        certainty: dated ? 'probable' : 'uncertain',
+        why: dated
+          ? ['the only one in the tree with that name who could be named that year']
+          : ['the only one in the tree with that name, but there are no dates to check it against'],
       };
     }
     if (!found) continue;
