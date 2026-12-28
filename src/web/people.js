@@ -1,10 +1,11 @@
 /** People: who in the tree each document is about. */
 
 import { formatNumber, plural, tr } from './i18n.js';
-import { esc, fetchJson, fold, sendJson } from './common.js';
+import { esc, fetchJson, sendJson } from './common.js';
 import { keyIsTaken, main, readableYear, RECORD_TYPES, state, viewer } from './state.js';
 import { isBrowserFilter, setBrowserFilter } from './browser.js';
-import { clearFilters, goTo, openDocument, previewPdfs, renderBrowser, roleLabel, showDate } from './app.js';
+import { showList } from './manage-list.js';
+import { goTo, openDocument, previewPdfs, renderBrowser, roleLabel, showDate } from './app.js';
 
 /**
  * Identifies in Gramps whoever gives each document its name.
@@ -35,31 +36,78 @@ export function explain([sentence, ...parts]) {
     x.event ? tr(x.event).toLowerCase() : x.why ? explain(x.why) : x));
 }
 
-async function showLinkedPeople() {
-  main.innerHTML = `<p class="loading">${tr('Loading…')}</p>`;
-  const people = await fetchJson('/api/people/linked');
-  if (state.section !== 'people' || state.peopleView !== 'linked') return;
+/** Someone of the tree, told apart from their namesakes. */
+const labelOf = (p) => (p.gramps_id ? `${p.name} (${p.gramps_id})` : p.name);
 
-  main.innerHTML = `
-    ${peopleSwitch()}
-    <div class="linked-people">
-      <p class="search-summary">${tr('<strong>{0}</strong> people linked to documents', formatNumber(people.length))}</p>
-      ${
-        people.length
-          ? `<input id="linked-filter" placeholder="${tr('Filter by name…')}" autocomplete="off">
-             <ul>${people
-               .map(
-                 (p) => `<li><button data-open-person="${p.id}" data-name="${esc(p.name)}">
-                   <span>${esc(p.name)}</span>
-                   ${p.gramps_id ? `<code>${esc(p.gramps_id)}</code>` : ''}
-                   <span class="count">${formatNumber(p.documents)}</span>
-                 </button></li>`,
-               )
-               .join('')}</ul>`
-          : `<p>${tr('Nobody yet. Link a document from its record, or from To identify.')}</p>`
-      }
-    </div>`;
-}
+const mergeNotice = (from, into) =>
+  plural(
+    from.reduce((n, p) => n + p.uses, 0),
+    '{1} will become "{2}" in {0} document. This cannot be undone.',
+    '{1} will become "{2}" in {0} documents. This cannot be undone.',
+    from.map((p) => `"${p.name}"`).join(', '),
+    labelOf(into),
+  );
+
+const mergePeople = (from, into) => sendJson('POST', '/api/people/merge', { from: from.map((p) => p.id), ...into });
+
+/**
+ * Everyone linked to a document. Whoever is recorded only here can be
+ * corrected and merged; those of the tree are corrected in Gramps, but another
+ * can be merged into them.
+ */
+const LINKED = {
+  count: (n) => plural(n, '{0} person', '{0} people'),
+  empty: tr('Nobody yet. Link a document from its record, or from To identify.'),
+  load: async () =>
+    (await fetchJson('/api/people/list')).map((p) => ({
+      ...p,
+      key: String(p.id),
+      detail: p.gramps_id ?? tr('Local'),
+      also: p.spellings,
+      link: `#/search?person=${p.id}`,
+    })),
+  fields: [['name', tr('Name')]],
+  label: labelOf,
+  editable: (p) => !p.gramps_id,
+  save: async (item, { name }) => {
+    try {
+      await sendJson('PUT', `/api/person/${item.id}`, { name });
+    } catch (e) {
+      const known = e.told?.exists;
+      if (!known) throw e;
+      if (!confirm(`${e.message}\n\n${tr('Merge "{0}" into it? This cannot be undone.', item.name)}`)) throw e;
+      await mergePeople([item], { into: known.id });
+    }
+  },
+  targets: (picked) => {
+    const ofTheTree = picked.filter((p) => p.gramps_id);
+    return ofTheTree.length > 1 ? [] : ofTheTree.length ? ofTheTree : picked;
+  },
+  noTarget: tr('Two people of the tree can only be merged in Gramps.'),
+  merge: (from, into) => mergePeople(from, { into: into.id }),
+  mergeNotice,
+  search: {
+    label: tr('Who they are in the tree'),
+    hint: tr('Search the tree by name…'),
+    none: tr('Nobody in the tree by that name.'),
+    find: async (text) =>
+      (await fetchJson(`/api/gramps/people?q=${encodeURIComponent(text)}`)).map((p) => ({
+        ...p,
+        name: [p.name, p.surname].filter(Boolean).join(' ') || p.gramps_id,
+      })),
+    notice: (item, into) => mergeNotice([item], into),
+    choose: (item, into) => mergePeople([item], { gramps_id: into.gramps_id }),
+    is: (p, into) => p.gramps_id === into.gramps_id,
+  },
+  remove: (items) => sendJson('POST', '/api/people/delete', { people: items.map((p) => p.id) }),
+  removable: (p) => !p.gramps_id && p.uses === 0,
+  removeNotice: (items) =>
+    items.length === 1
+      ? tr('Delete "{0}"? No document is linked to them.', items[0].name)
+      : tr('Delete {0} people no document is linked to?', items.length),
+};
+
+const showLinkedPeople = () => showList(main, LINKED, peopleSwitch(), () => void renderBrowser());
 
 // Filter boxes of the People and Places tabs in the side browser. The counts
 // are not searched, only the names.
@@ -76,29 +124,11 @@ document.addEventListener('click', (e) => {
   document.getElementById(clear.dataset.clearFilter)?.focus();
 });
 
-document.addEventListener('input', (e) => {
-  if (e.target.id !== 'linked-filter') return;
-  const wanted = fold(e.target.value.trim());
-  for (const li of document.querySelectorAll('.linked-people li')) {
-    li.hidden = !fold(li.textContent).includes(wanted);
-  }
-});
-
 document.addEventListener('click', (e) => {
   const view = e.target.closest('[data-people-view]');
-  if (view) {
-    state.peopleView = view.dataset.peopleView;
-    goTo('people');
-    return;
-  }
-
-  const person = e.target.closest('[data-open-person]');
-  if (person) {
-    clearFilters();
-    state.person = person.dataset.openPerson;
-    goTo('search');
-    void renderBrowser();
-  }
+  if (!view) return;
+  state.peopleView = view.dataset.peopleView;
+  goTo('people');
 });
 
 async function showMatches() {

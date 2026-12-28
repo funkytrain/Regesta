@@ -716,8 +716,30 @@ pantalla.
 ### Ver quién está ya enlazado
 
 En **Personas**, la vista **Enlazadas** lista a todas las personas unidas a algún
-documento, desde la ficha o desde una partida. Pulsa un nombre para ver sus
-documentos.
+documento, desde la ficha o desde una partida. Pulsa el número de documentos para
+verlos.
+
+### Corregir y fundir personas
+
+En **Enlazadas** se ponen también en orden los nombres de quienes solo están en
+Regesta, marcados como *Local*:
+
+- **Editar** corrige el nombre en todos los documentos a la vez. Si ya hay alguien
+  anotado con ese nombre, o con una grafía que Regesta da por igual, te propone fundir
+  a los dos.
+- **Fundir**: marca dos o más, elige quién se queda y pulsa **Fundir**. Quien se queda
+  recibe los documentos y las partidas de todos, con sus papeles y sus notas, y
+  conserva los otros nombres como grafías. Si dos tenían el mismo papel en la misma
+  partida, queda el enlace más seguro.
+- **Al final sí está en el árbol**: pulsa **Editar**, búscalo en *Quién es en el árbol*
+  y elígelo. Sus documentos pasan a ser los de esa persona de Gramps.
+- **Borrar** quita a quien ya no tiene ningún documento enlazado.
+
+Fundir no se puede deshacer. Si vuelves a escribir el nombre antiguo se anota a otra
+persona: puede haber dos con el mismo nombre, y Regesta no las da por la misma.
+
+El nombre de quien está en el árbol se corrige en Gramps, y a dos personas del árbol
+solo se las puede fundir allí: Regesta nunca escribe en tu árbol.
 
 ---
 

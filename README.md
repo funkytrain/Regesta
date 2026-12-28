@@ -118,7 +118,8 @@ uncertain), shown differently on screen — so a hypothesis never reads like a
 fact.
 
 **Keeps names in order.** The same parish spelled three ways becomes one in the
-Places screen, and typing an old spelling leads to it.
+Places screen, and typing an old spelling leads to it. People who are not in your
+tree can be renamed, merged, or turned into someone who is.
 
 **Shows what Gramps knows, beside the document.** Identifiers, events, marriages,
 who else took part, the citations already recorded.

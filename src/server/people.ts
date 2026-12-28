@@ -173,3 +173,58 @@ export function ensurePerson(db: DB, name: string, grampsId: string | null): num
     .run(limpio, clave);
   return Number(res.lastInsertRowid);
 }
+
+/** From the least sure to the surest. */
+const SURER = [...CERTAINTIES].reverse();
+
+/**
+ * Turns one person into another: everything the first was linked to is linked
+ * to the second, and how the first was called is kept as a spelling. Must run
+ * inside a transaction.
+ */
+export function mergePerson(db: DB, from: number, into: number): void {
+  const read = db.prepare('SELECT name, notes FROM person WHERE id = ?');
+  const [a, b] = [from, into].map((id) => read.get(id) as { name: string; notes: string | null });
+  const together = (kept: string | null, other: string | null): string | null =>
+    kept && other && kept !== other ? `${kept}\n${other}` : kept || other;
+
+  db.prepare(
+    `INSERT OR IGNORE INTO document_person (document_id, person_id)
+       SELECT document_id, ? FROM document_person WHERE person_id = ?`,
+  ).run(into, from);
+
+  type Link = { id: number; entry_id: number; role: string; certainty: string; notes: string | null };
+  const same = db.prepare('SELECT * FROM link WHERE person_id = ? AND entry_id = ? AND role = ?');
+  for (const link of db.prepare('SELECT * FROM link WHERE person_id = ?').all(from) as Link[]) {
+    const known = same.get(into, link.entry_id, link.role) as Link | undefined;
+    if (!known) {
+      db.prepare('UPDATE link SET person_id = ? WHERE id = ?').run(into, link.id);
+      continue;
+    }
+    // Both had that role there: one link is left, as sure as the surest of
+    // the two and with the notes of both.
+    const certainty = SURER.indexOf(link.certainty) > SURER.indexOf(known.certainty) ? link.certainty : known.certainty;
+    db.prepare('UPDATE link SET certainty = ?, notes = ? WHERE id = ?').run(
+      certainty, together(known.notes, link.notes), known.id,
+    );
+  }
+
+  db.prepare(
+    `INSERT OR IGNORE INTO name_variant (person_id, spelling, source)
+       SELECT ?, spelling, source FROM name_variant WHERE person_id = ?`,
+  ).run(into, from);
+  db.prepare('INSERT OR IGNORE INTO name_variant (person_id, spelling) VALUES (?, ?)').run(into, a!.name);
+  db.prepare('DELETE FROM name_variant WHERE person_id = ? AND spelling = ?').run(into, b!.name);
+  db.prepare('UPDATE person SET notes = ? WHERE id = ?').run(together(b!.notes, a!.notes), into);
+
+  // What is left of the first goes with it: the links that were repeated.
+  db.prepare('DELETE FROM person WHERE id = ?').run(from);
+  indexDocumentsOf(db, into);
+}
+
+/** Corrects the name of someone who is not in the tree. Must run inside a transaction. */
+export function renamePerson(db: DB, id: number, name: string): void {
+  db.prepare('UPDATE person SET name = ?, match_key = ? WHERE id = ?').run(name, matchKey(name), id);
+  db.prepare('DELETE FROM name_variant WHERE person_id = ? AND spelling = ?').run(id, name);
+  indexDocumentsOf(db, id);
+}

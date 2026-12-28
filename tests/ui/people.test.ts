@@ -75,3 +75,56 @@ test('the arrows go through the matches, and each says who they were', async () 
   assert.equal(await page.locator('.person-card').count(), 0);
   assert.deepEqual(app.troubles(), []);
 });
+
+test('local people are renamed, merged, and found to be in the tree', async () => {
+  const { page, db, url } = app;
+  const ids = (db.prepare('SELECT id FROM document ORDER BY id LIMIT 3').all() as Array<{ id: number }>).map((d) => d.id);
+  const link = (document: number, name: string) => fetch(`${url}api/gramps/link`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ document, name }),
+  });
+  for (const [i, name] of ['Bruno Tormo', 'Bruno Tormo Salcedo', 'Bruno Gyl'].entries()) await link(ids[i]!, name);
+
+  const row = (name: string) => `.mg-list .mg-row:has(strong:text-is("${name}"))`;
+  await page.goto(`${url}#/people?view=linked`);
+  await page.waitForSelector(row('Bruno Tormo'));
+  // Whoever is in the tree is corrected there.
+  assert.equal(await page.locator(`${row('Ana Gil')} [data-mg="edit"]`).count(), 0);
+
+  // An accent alone, which typing the name again could not correct.
+  await page.click(`${row('Bruno Tormo')} [data-mg="edit"]`);
+  await page.fill('.mg-form [name="name"]', 'Bruno Tórmo');
+  await page.press('.mg-form [name="name"]', 'Enter');
+  await page.waitForSelector(row('Bruno Tórmo'));
+
+  // A name already recorded: they are merged, if told to.
+  await page.click(`${row('Bruno Tórmo')} [data-mg="edit"]`);
+  await page.fill('.mg-form [name="name"]', 'Bruno Tormo Salcedo');
+  page.once('dialog', (d) => void d.accept());
+  await page.press('.mg-form [name="name"]', 'Enter');
+  await page.waitForSelector(`${row('Bruno Tormo Salcedo')}:has-text("2 documents"):has-text("«Bruno Tórmo»")`);
+
+  // Looked for in the tree, with the arrows and the card.
+  await page.click(`${row('Bruno Gyl')} [data-mg="edit"]`);
+  await page.fill('.mg-search input', 'bruno');
+  await page.waitForSelector('.mg-found [data-tree-person="I3"]');
+  await page.press('.mg-search input', 'Enter');
+  assert.equal(await page.locator('.mg-search').count(), 1);
+  await page.press('.mg-search input', 'ArrowDown');
+  await page.waitForSelector('.person-card:has-text("Nothing else recorded")');
+  page.once('dialog', (d) => void d.accept());
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(`${row('Bruno Gil')}:has-text("I3"):has-text("«Bruno Gyl»")`);
+
+  // Ticked with someone of the tree, that is who stays; two of them, nobody.
+  await page.check(`${row('Bruno Tormo Salcedo')} input`);
+  await page.check(`${row('Bruno Gil')} input`);
+  assert.deepEqual(await page.locator('#mg-into option').allTextContents(), ['Bruno Gil (I3)']);
+  await page.check(`${row('Ana Gil')} input`);
+  await page.waitForSelector('.mg-merge:has-text("can only be merged in Gramps")');
+  await page.click('[data-mg="none"]');
+
+  await page.click(`${row('Bruno Tormo Salcedo')} .mg-count`);
+  await page.waitForFunction(() => document.querySelector('.search-summary strong')?.textContent === '2');
+  // The refusal that offered to merge is the only thing that went wrong.
+  assert.deepEqual(app.troubles().filter((t) => !t.includes('409')), []);
+});

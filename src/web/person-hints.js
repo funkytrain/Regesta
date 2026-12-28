@@ -7,8 +7,9 @@ import { tr } from './i18n.js';
 import { fetchJson } from './common.js';
 import { portraitLines } from './people.js';
 
-const ROW = '#gramps-results .gramps-op';
-const OF_THE_TREE = '#gramps-results [data-link-to]';
+/** Where people of the tree are looked for: a field, and its matches below. */
+const SEARCH = '.gramps-search, .mg-search';
+const OF_THE_TREE = '#gramps-results [data-link-to], .mg-found [data-tree-person]';
 
 let card = null;
 /** The match the card is about, or is about to be. */
@@ -56,7 +57,7 @@ function show(row) {
   if (row === shown) return;
   hidePortrait();
   shown = row;
-  const id = row.dataset.linkTo;
+  const id = row.dataset.linkTo ?? row.dataset.treePerson;
   // A moment's wait, so that sweeping across the list asks for nothing.
   wait = setTimeout(async () => {
     card = document.createElement('div');
@@ -113,16 +114,18 @@ document.addEventListener(
   'keydown',
   (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const field = e.target.closest?.('#gramps-q');
-    const row = e.target.closest?.(ROW);
-    if (!field && !row) return;
+    const search = e.target.closest?.(SEARCH);
+    const input = search?.querySelector('input');
+    const field = e.target === input;
+    const row = e.target.closest?.('.gramps-op');
+    if (!search || (!field && !row)) return;
 
-    const rows = [...document.querySelectorAll(ROW)];
+    const rows = [...search.querySelectorAll('.gramps-op')];
     const at = rows.indexOf(row);
     let to;
     if (e.key === 'ArrowDown') to = field ? rows[0] : (rows[at + 1] ?? row);
-    else if (e.key === 'ArrowUp' && row) to = rows[at - 1] ?? document.getElementById('gramps-q');
-    else if (e.key === 'Escape' && row) to = document.getElementById('gramps-q');
+    else if (e.key === 'ArrowUp' && row) to = rows[at - 1] ?? input;
+    else if (e.key === 'Escape' && row) to = input;
     if (!to) return;
 
     e.preventDefault();
