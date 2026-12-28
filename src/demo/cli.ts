@@ -18,6 +18,8 @@ import { parseArgs } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { openDb, writeSetting } from '../server/db.js';
 import { index } from '../indexer/indexer.js';
+import { GrampsReader } from '../server/gramps.js';
+import { writeDemoTree } from './tree.js';
 import { DEMO_PROFILE, describeDemo, writeDemoArchive, type DemoLanguage } from './archive.js';
 
 const { values } = parseArgs({
@@ -59,6 +61,14 @@ if (!existsSync(database)) {
   useSavedProfile(db);
   const summary = await index(db, { root: archive, thumbnailDir: thumbnails });
   describeDemo(db, language);
+
+  // Its Gramps tree, brought in the way a person's own is: a copy.
+  const tree = join(home, 'gramps', 'sqlite.db');
+  await mkdir(dirname(tree), { recursive: true });
+  writeDemoTree(tree, language);
+  const { copied_at } = await new GrampsReader(join(home, 'gramps-copy.db')).refresh(tree);
+  writeSetting(db, 'gramps_path', tree);
+  writeSetting(db, 'gramps_copied_at', copied_at);
   db.close();
   console.log(`  ${files} documents written, ${summary.added} indexed.`);
 }

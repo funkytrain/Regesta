@@ -14,6 +14,7 @@ import { MatchIndex, suggestedRole } from './matching.js';
 import { profileEpoch } from '../indexer/profile.js';
 import type { Candidate } from './matching.js';
 import { indexDocument } from './search-index.js';
+import { registerConnections } from './connections.js';
 import { CERTAINTIES, ensurePerson, linkedPeople, linkPerson, RECORD_PEOPLE, takeNamesFromTree } from './people.js';
 import { roles } from '../indexer/filename-parser.js';
 
@@ -246,6 +247,13 @@ export function registerGramps(app: FastifyInstance, ctx: ApiContext): void {
   const olvidarIndice = (): void => {
     indice = null;
   };
+
+  // The same matches as the People screen, linked or not: the map must not say
+  // something else about the same document.
+  registerConnections(app, ctx, () => {
+    const idx = indiceSugerencias();
+    return idx && { tree: idx, pending: () => matchPending(db, idx, { withRecordLinks: true }) };
+  });
 
   /** State of the connection to the Gramps tree. */
   app.get('/api/gramps/status', async () => {

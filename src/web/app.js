@@ -32,6 +32,7 @@ import { nextReview, renderReview, review, showReview } from './review.js';
 import { showPeople } from './people.js';
 import { forgetPortraits, hidePortrait } from './person-hints.js';
 import { showGaps } from './gaps.js';
+import { showMap } from './map.js';
 import { LANGUAGES, formatNumber, language, locale, plural, setLanguage, tr } from './i18n.js';
 import { showPlaces } from './places.js';
 import { showSettings } from './settings.js';
@@ -1293,6 +1294,7 @@ export async function openDocument(id, idx, options = {}) {
       <button type="button" id="record-edit">${tr('Edit')}</button>
       <button type="button" id="record-cite" aria-expanded="false"
               title="${tr('Reference of this document, to paste into a report or Gramps')}">${tr('Cite')}</button>
+      <a class="record-map" href="#/map?at=${encodeURIComponent(`document:${d.id}`)}">${tr('See in the map')}</a>
       <p class="form-status" id="form-status" role="status"></p>
     </div>
     <div id="record-cite-panel" class="cite-panel" hidden></div>
@@ -1501,6 +1503,10 @@ function redrawBehindViewer() {
   } else if (state.section === 'home') {
     const focused = document.activeElement?.id;
     void showHome().then(() => focused && document.getElementById(focused)?.focus());
+  } else if (state.section === 'map') {
+    // Who was linked in the viewer is drawn as linked.
+    const top = main.scrollTop;
+    void showMap().then(() => main.scrollTo({ top }));
   }
 }
 
@@ -3919,7 +3925,7 @@ function moveInList(step) {
  * The address says what is on screen, so that Back, Forward, reloading and
  * bookmarks work. It lives after the '#': the server never sees it.
  */
-const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'gaps', 'duplicates', 'settings'];
+const SECTIONS = ['home', 'search', 'classification', 'review', 'people', 'places', 'map', 'gaps', 'duplicates', 'settings'];
 
 /** Name in the address and field of the state, for each search filter. */
 const URL_FILTERS = [
@@ -3936,6 +3942,7 @@ function urlFor(documentId) {
   }
   if (state.section === 'people' && state.peopleView === 'linked') p.set('view', 'linked');
   if (state.section === 'places' && state.placesView !== 'places') p.set('view', state.placesView);
+  if (state.section === 'map' && state.mapAt) p.set('at', state.mapAt);
   if (documentId) p.set('doc', String(documentId));
   const query = p.toString();
   return `#/${state.section}${query ? `?${query}` : ''}`;
@@ -3968,7 +3975,7 @@ function applyUrl() {
     document.getElementById('q').value = state.query;
     state.peopleView = p.get('view') === 'linked' ? 'linked' : 'queue';
     state.placesView = ['provenances', 'detect'].includes(p.get('view')) ? p.get('view') : 'places';
-    goTo(section, { page: Number(p.get('page')) || 1, fromUrl: true });
+    goTo(section, { page: Number(p.get('page')) || 1, at: p.get('at'), fromUrl: true });
     void renderBrowser();
   }
 
@@ -3983,6 +3990,7 @@ window.addEventListener('popstate', applyUrl);
 export function goTo(section, options = {}) {
   state.section = section;
   state.page = options.page ?? 1;
+  state.mapAt = section === 'map' ? (options.at ?? null) : null;
   // The button that was just pressed keeps the focus, and with it Enter would
   // be taken as pressing that button again instead of deciding on the record
   // the screen is about to show.
@@ -4004,6 +4012,7 @@ export function goTo(section, options = {}) {
     review: showReview,
     people: showPeople,
     places: () => showPlaces(main, state.placesView, () => void renderBrowser()),
+    map: showMap,
     gaps: showGaps,
     duplicates: showDuplicates,
     settings: () => showSettings(main),

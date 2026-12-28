@@ -27,15 +27,16 @@ terminal están siempre en inglés.
 10. [Etiquetas](#etiquetas)
 11. [Revisar las fichas propuestas](#revisar-las-fichas-propuestas)
 12. [Qué falta por encontrar](#qué-falta-por-encontrar)
-13. [Duplicados](#duplicados)
-14. [Lugares y procedencias](#lugares-y-procedencias)
-15. [Gramps](#gramps)
-16. [Añadir documentos nuevos](#añadir-documentos-nuevos)
-17. [Cambiar la carpeta indexada](#cambiar-la-carpeta-indexada)
-18. [Copias de seguridad](#copias-de-seguridad)
-19. [Ajustes](#ajustes)
-20. [Atajos de teclado](#atajos-de-teclado)
-21. [Si algo va mal](#si-algo-va-mal)
+13. [Mapa](#mapa)
+14. [Duplicados](#duplicados)
+15. [Lugares y procedencias](#lugares-y-procedencias)
+16. [Gramps](#gramps)
+17. [Añadir documentos nuevos](#añadir-documentos-nuevos)
+18. [Cambiar la carpeta indexada](#cambiar-la-carpeta-indexada)
+19. [Copias de seguridad](#copias-de-seguridad)
+20. [Ajustes](#ajustes)
+21. [Atajos de teclado](#atajos-de-teclado)
+22. [Si algo va mal](#si-algo-va-mal)
 
 ---
 
@@ -57,7 +58,7 @@ plano, que se leen sin Regesta.
 
 **El recorrido.** **Hacer el recorrido**, en Ajustes (y, antes de la primera lectura, en el aviso de Inicio), recorre las partes principales
 señalando cada una en la pantalla real: la búsqueda, las pantallas, tu carpeta, el cuadro, la
-revisión, el visor, las citas, las personas y Ajustes. Con documentos indexados pasa por tu
+revisión, el visor, las citas, las personas, el mapa y Ajustes. Con documentos indexados pasa por tu
 propio archivo; sin nada indexado enseña solo lo que no los necesita y avisa de que el resto
 llega cuando se haya leído una carpeta. Las flechas avanzan y retroceden, y Esc sale. Antes de
 la primera lectura, Inicio te recuerda comprobar en Ajustes el idioma de tus nombres de archivo.
@@ -513,6 +514,56 @@ enlaces, más útil.
 
 > No se listan los hechos de los últimos 25 años: los archivos aplican plazos
 > de reserva y esas partidas no se pueden pedir todavía.
+
+---
+
+## Mapa
+
+Pestaña **Mapa**. Lo que los documentos conectan. Requiere el árbol de Gramps:
+busca a sus personas en los nombres de tus archivos, en sus fichas y en su texto.
+
+Primero se abre **Dónde mirar**, con lo que quizá merezca tu atención:
+
+- **Aparecen juntos, y el árbol no dice por qué**: personas que coinciden en los
+  mismos documentos más de una vez, algunas sin parentesco cercano en el árbol. Un
+  padrino o un testigo a menudo es familia. Lo que clasifiques como trabajo de
+  investigación, libro o artículo no cuenta: tus notas los juntan porque lo hiciste tú.
+- **Documentos que nombran a tu familia y no están enlazados con nadie.**
+- **Donde el árbol no los sitúa**: alguien a quien se nombra en un documento de un
+  lugar donde el árbol no tiene nada suyo.
+
+Cada línea es un hallazgo: púlsala para verlo dibujado. **Ver en el mapa**, en la ficha
+de un documento, parte de ese documento.
+
+En el mapa, pulsa una persona o un lugar para ponerlo en el centro y ver lo que lo
+rodea, y un documento para abrirlo; el **◎** de la esquina de un documento pone ese en
+el centro. Con Atrás vuelves. Pasa el ratón por una caja o una línea para saber más.
+
+Arrastra el fondo para mover el mapa, o una caja para cambiarla de sitio. **La
+rueda**, un pellizco o los botones de la esquina acercan y alejan; el porcentaje vuelve
+a colocarlo todo. En el mapa de
+una persona, quien no tiene parentesco cercano con ella destaca en color.
+
+La línea continua es lo que enlazaste tú; la discontinua, lo deducido, y la de puntos,
+lo dudoso. Bajo el mapa, **Por comprobar** enseña en qué se apoya cada deducción: di
+con qué papel aparece y enlázalo, o descártalo. En Gramps no se escribe nada.
+
+En el dibujo no cabe todo: en el mapa de una persona, por ejemplo, entran 14 documentos,
+primero los que enlazaste tú y los más seguros. Debajo, **No se dibujan** dice cuántos
+documentos, personas y lugares quedan fuera y, al desplegarlo, cuáles son. **Por
+comprobar** sí los tiene todos, se dibujen o no. **Dibujar todos** los pone en el mapa,
+que entonces se recorre arrastrando; **Dibujar menos** vuelve al resumen.
+
+**¿Qué une a … con…?**, bajo el mapa de una persona, busca la cadena de documentos más
+corta entre ella y otra: alguien que sale en el primero y en el segundo, y así hasta
+llegar. Enseña hasta tres caminos, cada uno por documentos distintos.
+
+Un nombre solo se propone si algo lo respalda: es un nombre completo que nadie más
+lleva en el árbol y las fechas lo permiten, o se nombra al lado a un pariente cercano.
+Uno más corto de lo habitual en tu árbol, como «Juan García», puede ser de cualquiera
+y se deja fuera. Entre varios homónimos
+no se propone a nadie. Un documento que nombra a más de 12 personas se muestra, pero no
+conecta a nadie: estar juntos en un árbol o en un padrón no demuestra nada.
 
 ---
 

@@ -584,6 +584,36 @@ export class GrampsReader {
   }
 
   /**
+   * Each family, by the Gramps ids of its parents and children: who is whose
+   * relative, to tell a tie the tree knows from one it does not.
+   */
+  families(): Array<{ parents: string[]; children: string[] }> {
+    if (!this.open() || !this.hasTable('family') || !this.hasTable('person')) return [];
+    try {
+      const ids = new Map(
+        (this.db!.prepare('SELECT handle, gramps_id FROM person').all() as Array<{
+          handle: string; gramps_id: string;
+        }>).map((p) => [p.handle, p.gramps_id]),
+      );
+      const known = (handles: Array<string | null | undefined>): string[] =>
+        handles.flatMap((h) => (h && ids.has(h) ? [ids.get(h)!] : []));
+      return (this.db!.prepare('SELECT json_data FROM family').all() as Array<{ json_data: unknown }>).map((f) => {
+        const o = readBlob(f.json_data) as {
+          father_handle?: string | null;
+          mother_handle?: string | null;
+          child_ref_list?: Array<{ ref?: string }>;
+        } | null;
+        return {
+          parents: known([o?.father_handle, o?.mother_handle]),
+          children: known((o?.child_ref_list ?? []).map((c) => c?.ref)),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * The places of the tree, with the other names each is known by. They are
    * what the names of folders and files are compared with, to link a
    * document to the place it is about.

@@ -34,6 +34,8 @@ export const state = {
   /** Which of its two lists People and Places are showing. */
   peopleView: 'queue',
   placesView: 'places',
+  /** What the map is drawn around, as 'person:I0001'; null shows where to look. */
+  mapAt: null,
   zoom: 1,
   // Offset of the image within the canvas, in screen pixels.
   desplazado: { x: 0, y: 0 },

@@ -70,6 +70,17 @@ closure periods.
 
 ![Facts in the tree that have no document backing them up](docs/screenshots/missing.png)
 
+**Map.** Starts from a person, a document or a place and draws what is around
+it: which documents name them, who else is in those, and where. It looks for
+the people of your tree inside the texts, so the godfather nobody indexed shows
+up too, and points out what may be worth a look, such as two people who keep
+appearing together with no kinship between them in the tree. What you linked and
+what was deduced are never mixed, and every deduction says why. It also looks
+for the chain of documents that ties one person to another. A crowded map is
+summed up, with the rest listed below it, or drawn whole on request.
+
+![The map around one person: their documents, who else is in them and where](docs/screenshots/map.png)
+
 **Duplicates.** Groups of files with identical content, found by hash, with
 where each copy lives, so you can decide which to keep. Regesta never deletes
 anything by itself.
@@ -148,7 +159,7 @@ Needs Node 22 or newer, or Docker.
 (`-- --lang es` or `-- --lang en`; it follows your system by default). It builds a
 small archive of invented documents under `data/demo/`, with its own database and
 on its own port (8081), and never touches yours. It has a family followed from
-marriage to burial, a duplicate, records waiting to be reviewed and a few fully
+marriage to burial, a small made-up Gramps tree, a duplicate, records waiting to be reviewed and a few fully
 described documents.
 
 ```bash

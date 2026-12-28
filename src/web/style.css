@@ -361,6 +361,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 }
 .record-head .form-status { margin: 0; }
 .record-head button { font-size: .8rem; padding: .25rem .8rem; }
+.record-map { font-size: .8rem; align-self: center; }
 .viewer-record:not(.editing) .edit-only,
 .viewer-record:not(.editing) [data-unlink] { display: none; }
 #record-read[hidden], #record-write[hidden] { display: none; }
@@ -1863,3 +1864,165 @@ body:has(.viewer:not([hidden])) .batch-bar { display: none; }
   }
   .doc-finder { top: 3rem; right: calc(42vw + .6rem); left: .6rem; }
 }
+
+/* ---------- Map ---------- */
+.map-head { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; margin-bottom: .6rem; }
+.map-head h1 { margin: 0; }
+.map-back { padding: .1rem .5rem; font-size: .8rem; margin-bottom: .3rem; }
+.map-page { max-width: 900px; margin-inline: auto; }
+.map-search { position: relative; flex: 0 1 320px; }
+.map-search input {
+  width: 100%; font: inherit; font-size: .9rem; padding: .4rem .7rem; color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.map-found {
+  position: absolute; z-index: 10; inset: 100% 0 auto; max-height: 320px; overflow-y: auto;
+  background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+}
+.map-found button { display: flex; justify-content: space-between; gap: .6rem; width: 100%; text-align: left; border-width: 0 0 1px; }
+.map-found small { color: var(--ink-faint); white-space: nowrap; }
+.map-ask { max-width: 420px; margin-top: 1.2rem; }
+
+.map-findings { margin-top: 2.4rem; }
+.map-findings h2 { margin-bottom: .1rem; font-size: 1.2rem; }
+.map-findings .count { color: var(--ink-faint); font-weight: 400; font-size: .85rem; font-family: "Inter", sans-serif; }
+.map-findings > .search-summary { font-size: .86rem; color: var(--ink-faint); margin-bottom: .6rem; }
+/* A finding is a line of text and not a set of buttons: only the one under
+   the pointer looks like something to press. */
+.map-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 0 1.5rem; align-items: baseline;
+  width: 100%; padding: .55rem .6rem; margin-inline: -.6rem; box-sizing: content-box;
+  text-align: left; border: 0; border-radius: var(--radius); background: none; color: var(--ink);
+}
+.map-row:hover { background: var(--accent-bg); color: var(--ink); }
+.map-row:hover .mr-title { color: var(--accent); }
+.mr-side { font-size: .8rem; color: var(--ink-faint); white-space: nowrap; }
+.mr-about { grid-column: 1; font-size: .84rem; color: var(--ink-soft); }
+.map-more summary { padding: .5rem 0; font-size: .86rem; color: var(--accent); cursor: pointer; }
+.map-more[open] summary { display: none; }
+
+.map-left { max-width: 760px; font-size: .86rem; }
+.map-left summary { color: var(--accent); cursor: pointer; }
+.map-kind { margin-top: .6rem; }
+.map-kind summary { font-weight: 600; }
+.map-left ul { list-style: none; margin: .3rem 0 0; padding: 0; }
+.map-left li { border-top: 1px solid var(--line-soft); }
+.map-kind .count { color: var(--ink-faint); font-weight: 400; }
+.map-check strong { font-weight: 700; color: var(--accent); }
+.map-link {
+  padding: 0; border: 0; background: none; font-weight: 500; text-align: left; color: var(--ink);
+}
+.map-link:hover { color: var(--accent); text-decoration: underline; }
+.map-link.stranger { color: var(--warning); }
+.map-findings ul, .map-path { list-style: none; margin: .4rem 0 0; padding: 0; }
+.map-findings blockquote {
+  margin: .25rem 0; font-family: "Spectral", Georgia, serif; color: var(--ink-soft); overflow-wrap: anywhere;
+}
+.map-check {
+  display: grid; grid-template-columns: 1fr auto; gap: .5rem 2rem; align-items: start;
+  padding: .8rem 0; border-top: 1px solid var(--line-soft);
+}
+.map-why { font-size: .8rem; color: var(--ink-faint); }
+.map-decide { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; font-size: .84rem; }
+.map-decide select, .map-decide button { font: inherit; padding: .3rem .5rem; }
+.map-decide select { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.map-decide .map-no { border-color: transparent; background: none; color: var(--ink-faint); }
+.map-decide .map-no:hover { color: var(--accent); }
+
+/* A chain of documents, from one person to the other. */
+.map-path li { position: relative; padding: 0 0 1rem 1.6rem; border-left: 1px solid var(--line); margin-left: .4rem; }
+.map-path li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.map-path li::before {
+  content: ''; position: absolute; left: -.36rem; top: .45rem; width: .65rem; height: .65rem;
+  border-radius: 50%; background: var(--accent);
+}
+.map-path .mp-doc::before { border-radius: 1px; background: var(--bg); border: 1px solid var(--accent); }
+.map-path .mp-doc.doubtful { border-left-style: dashed; }
+.map-path .mp-person .map-link { font-weight: 600; }
+.map-path .mp-doc .map-link { font-weight: 400; }
+.map-path small { margin-left: .5rem; color: var(--ink-faint); }
+
+/* The drawing where it fits, and the same in words where it does not. */
+.map-around { container-type: inline-size; }
+.cmap-outline { display: none; list-style: none; margin: 1rem 0 0; padding: 0; }
+.cmap-outline li { padding: .7rem 0; border-top: 1px solid var(--line-soft); }
+.cmap-outline small { color: var(--ink-faint); }
+.cmap-outline div { margin-top: .2rem; font-size: .88rem; color: var(--ink-faint); }
+.cmap-outline div .map-link { font-weight: 400; color: var(--ink-soft); }
+.cmap-outline div .map-link.stranger { color: var(--warning); }
+@container (max-width: 780px) {
+  .cmap-view, .map-legend span, .cmap-hint { display: none; }
+  .cmap-outline { display: block; }
+  .map-check { grid-template-columns: 1fr; }
+}
+
+.cmap-view {
+  position: relative; overflow: hidden; margin-top: .4rem; cursor: grab;
+  border: 1px solid var(--line-soft); border-radius: var(--radius);
+  /* Dragging is for the map, also with a finger. */
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.cmap-view.dragging, .cmap-view.dragging * { cursor: grabbing; }
+.cmap { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cmap svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.cmap path { fill: none; }
+/* Wider than the line that is seen, to be able to point at it. */
+.cmap .near { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.cmap .place .near { pointer-events: none; }
+.cmap .ink { stroke: var(--accent); stroke-width: 1.6; transition: opacity .12s; }
+.cmap .deduced .ink { stroke-dasharray: 6 4; }
+.cmap .uncertain .ink { stroke-dasharray: 2 4; stroke: var(--ink-faint); }
+.cmap .place .ink { stroke: var(--line); }
+.cmap.lit g:not(.on) .ink { opacity: .15; }
+.cmap.lit g.on .ink { stroke-width: 2.4; }
+/* Only what it says: a see-through box would let the lines behind it cross it. */
+.cmap.lit .cmap-node:not(.on) { border-color: var(--line-soft); }
+.cmap.lit .cmap-node:not(.on) .cn-main { opacity: .4; }
+.cmap-node {
+  position: absolute; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  transition: opacity .12s;
+}
+.cn-main {
+  display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%;
+  padding: .2rem .7rem; text-align: left; line-height: 1.3; border: 0; background: none; cursor: pointer;
+}
+div.cn-main { cursor: inherit; }
+.cn-main:focus-visible { outline-offset: -3px; }
+.cn-center {
+  position: absolute; right: 0; top: 0; padding: 0 .4rem; border: 0; background: var(--surface);
+  color: var(--ink-faint); line-height: 1.6; opacity: 0;
+}
+.cmap-node:hover .cn-center, .cn-center:focus-visible { opacity: 1; }
+@media (hover: none) { .cn-center { opacity: 1; } }
+.cmap-zoom { position: absolute; right: .5rem; bottom: .5rem; display: flex; font-size: .8rem; }
+.cmap-zoom button { padding: .15rem .6rem; border-radius: 0; margin-left: -1px; min-width: 2rem; }
+
+.map-card { max-width: 340px; font-size: .84rem; pointer-events: none; }
+.map-card img { float: right; width: 84px; max-height: 110px; object-fit: cover; object-position: top; margin: 0 0 .4rem .7rem; }
+.map-card p { margin: .25rem 0; color: var(--ink-soft); }
+.map-card b { font-weight: 500; color: var(--ink-faint); }
+.map-card blockquote { margin: .35rem 0; clear: both; font-family: "Spectral", Georgia, serif; }
+.map-card .sug-facts { margin-top: .4rem; }
+.cmap-node small, .cmap-node span { overflow: hidden; text-overflow: ellipsis; }
+.cmap-node small { font-size: .7rem; color: var(--ink-faint); white-space: nowrap; }
+.cmap-node span {
+  font-size: .8rem; line-height: 1.2; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.cmap-node.person { border-radius: 1.5rem; }
+.cmap-node.person .cn-main { padding-inline: 1rem; }
+.cmap-node.document { border-left: 3px solid var(--accent); }
+.cmap-node.place { border-style: dashed; }
+/* Whom the tree does not explain is what the map is for. */
+.cmap-node.stranger { border-color: var(--warning); background: var(--warning-bg); }
+.cmap-node.stranger small { color: var(--warning); }
+.cmap-node.center { background: var(--accent-bg); border-color: var(--accent); }
+.cmap-node.center span { font-weight: 600; }
+.map-legend { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: .8rem; color: var(--ink-faint); }
+.map-legend span::before {
+  content: ''; display: inline-block; width: 1.8rem; vertical-align: middle; margin-right: .4rem;
+  border-top: 2px solid var(--accent);
+}
+.map-legend .deduced::before { border-top-style: dashed; }
+.map-legend .uncertain::before { border-top: 2px dotted var(--ink-faint); }

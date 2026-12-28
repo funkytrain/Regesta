@@ -22,14 +22,15 @@ machine and **never touches your original files**: it only reads them.
 10. [Tags](#tags)
 11. [Reviewing the suggested records](#reviewing-the-suggested-records)
 12. [What is left to find](#what-is-left-to-find)
-13. [Duplicates](#duplicates)
-14. [Places and provenances](#places-and-provenances)
-15. [Gramps](#gramps)
-16. [Adding new documents](#adding-new-documents)
-17. [Backups](#backups)
-18. [Settings](#settings)
-19. [Keyboard shortcuts](#keyboard-shortcuts)
-20. [If something goes wrong](#if-something-goes-wrong)
+13. [Map](#map)
+14. [Duplicates](#duplicates)
+15. [Places and provenances](#places-and-provenances)
+16. [Gramps](#gramps)
+17. [Adding new documents](#adding-new-documents)
+18. [Backups](#backups)
+19. [Settings](#settings)
+20. [Keyboard shortcuts](#keyboard-shortcuts)
+21. [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -50,7 +51,7 @@ text, readable without this application.
 
 **The tour.** **Take the tour**, in Settings (and, before the first reading, in the reminder on Home), walks through the main parts pointing at
 each one on the real screen: search, the screens, your folder, the scheme, the review, the
-viewer, citations, people and Settings. With documents indexed it goes through your own
+viewer, citations, people, the map and Settings. With documents indexed it goes through your own
 archive; with nothing indexed it shows only what needs no documents and says that the rest
 comes once a folder has been read. Arrow keys move through it, and Esc leaves it. Before
 the first reading, Home reminds you to check the language of your file names in Settings.
@@ -392,6 +393,54 @@ The list goes by place, because a visit is to one archive: open a place to see
 what to look for there, and click a kind of record to list only that kind.
 **Download all as CSV** saves the same list as a spreadsheet to take with you;
 open a place and **Download this place as CSV** saves only that one.
+
+---
+
+## Map
+
+What the documents connect. It needs the Gramps tree: it looks for the people in
+it inside the names of your files, their descriptions and their text.
+
+**Where to look** opens first, with what may deserve your attention:
+
+- **Together, and the tree does not say why**: people who appear in the same
+  documents more than once, some of them with no close kinship in the tree. A
+  godfather or a witness is often family. What you classify as a research paper, a book
+  or an article does not count: your own notes put people together because you did.
+- **Documents that name your family and are linked to nobody.**
+- **Where the tree does not place them**: someone named in a document of a place
+  where the tree has nothing of theirs.
+
+Each line is one finding: click it to see it drawn. **See in the map**, in the record
+of a document, starts from that document instead.
+
+In the map, click a person or a place to put it at the centre and see what is around
+it, and a document to open it; the **◎** in the corner of a document puts that one at
+the centre. Back returns. Point at a box or a line to read more about it.
+
+Drag the background to move the map, or a box to put it elsewhere. **The wheel**,
+a pinch or the buttons in the corner zoom; the percentage puts everything back. In a person's map,
+whoever has no close kinship with them stands out in colour.
+
+A solid line is something you linked; a dashed one was deduced, and a dotted one is
+uncertain. Below the map, **To check** shows what each deduction rests on: say in
+what role they appear and link them, or rule them out. Nothing is written to Gramps.
+
+Not everything fits in the drawing: a person's map, for instance, takes 14 documents,
+those you linked and the surest first. Below it, **Not drawn** says how many documents,
+people and places were left out and, once opened, which. **To check** does have them
+all, drawn or not. **Draw them all** puts them in the map, which you then drag about;
+**Draw fewer** goes back to the summary.
+
+**What ties … to…?**, under a person's map, looks for the shortest chain of documents
+from that person to another: somebody who is in both the first and the second, and so
+on. It shows up to three ways, each through different documents.
+
+A name is only proposed when something backs it: it is a whole name that nobody else
+in the tree bears and the dates allow, or a close relative is named beside it. One
+shorter than names usually are in your tree is anybody's, and is left out. Among several namesakes,
+nobody is proposed. A document that names more than 12 people is shown, but connects
+nobody: being together in a pedigree or a census proves nothing.
 
 ---
 

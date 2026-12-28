@@ -30,7 +30,7 @@ const peopleSwitch = () => `
   </nav>`;
 
 /** Why someone is proposed: a sentence, and what goes in its gaps. */
-function explain([sentence, ...parts]) {
+export function explain([sentence, ...parts]) {
   return tr(sentence, ...parts.map((x) =>
     x.event ? tr(x.event).toLowerCase() : x.why ? explain(x.why) : x));
 }
