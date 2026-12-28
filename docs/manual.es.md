@@ -548,6 +548,12 @@ La línea continua es lo que enlazaste tú; la discontinua, lo deducido, y la de
 lo dudoso. Bajo el mapa, **Por comprobar** enseña en qué se apoya cada deducción: di
 con qué papel aparece y enlázalo, o descártalo. En Gramps no se escribe nada.
 
+En el dibujo no cabe todo: en el mapa de una persona, por ejemplo, entran 14 documentos,
+primero los que enlazaste tú y los más seguros. Debajo, **No se dibujan** dice cuántos
+documentos, personas y lugares quedan fuera y, al desplegarlo, cuáles son. **Por
+comprobar** sí los tiene todos, se dibujen o no. **Dibujar todos** los pone en el mapa,
+que entonces se recorre arrastrando; **Dibujar menos** vuelve al resumen.
+
 **¿Qué une a … con…?**, bajo el mapa de una persona, busca la cadena de documentos más
 corta entre ella y otra: alguien que sale en el primero y en el segundo, y así hasta
 llegar. Enseña hasta tres caminos, cada uno por documentos distintos.

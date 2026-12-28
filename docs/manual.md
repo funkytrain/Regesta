@@ -426,6 +426,12 @@ A solid line is something you linked; a dashed one was deduced, and a dotted one
 uncertain. Below the map, **To check** shows what each deduction rests on: say in
 what role they appear and link them, or rule them out. Nothing is written to Gramps.
 
+Not everything fits in the drawing: a person's map, for instance, takes 14 documents,
+those you linked and the surest first. Below it, **Not drawn** says how many documents,
+people and places were left out and, once opened, which. **To check** does have them
+all, drawn or not. **Draw them all** puts them in the map, which you then drag about;
+**Draw fewer** goes back to the summary.
+
 **What ties … to…?**, under a person's map, looks for the shortest chain of documents
 from that person to another: somebody who is in both the first and the second, and so
 on. It shows up to three ways, each through different documents.

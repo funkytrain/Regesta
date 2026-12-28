@@ -36,6 +36,16 @@ const STUDIES: ReadonlySet<string | null> = new Set(['research', 'book', 'articl
 /** How many are drawn around the centre, and beyond them. */
 const FIRST_RING = 14;
 const SECOND_RING = 16;
+const PLACES = 4;
+
+interface Room {
+  first: number;
+  second: number;
+  places: number;
+}
+const SUMMED_UP: Room = { first: FIRST_RING, second: SECOND_RING, places: PLACES };
+/** Everything, for who asks to see it all and will drag about to do so. */
+const WHOLE: Room = { first: Infinity, second: Infinity, places: Infinity };
 const FINDINGS = 40;
 
 /** What was proposed from the name of each file, as the People screen does. */
@@ -251,18 +261,19 @@ export function registerConnections(app: FastifyInstance, ctx: ApiContext, match
   });
 
   /** What is around a person, a document or a place. */
-  app.get<{ Querystring: { person?: string; document?: string; place?: string } }>(
+  app.get<{ Querystring: { person?: string; document?: string; place?: string; all?: string } }>(
     '/api/map/around',
     async (request, reply) => {
       const c = await connections();
       if (!c) return reply.code(503).send({ error: 'No tree is connected' });
-      const { person, document, place } = request.query;
+      const { person, document, place, all } = request.query;
+      const room = all === '1' ? WHOLE : SUMMED_UP;
       const map = person
-        ? aroundPerson(c.graph, c.tree, person)
+        ? aroundPerson(c.graph, c.tree, person, room)
         : document
-          ? aroundDocument(c.graph, c.tree, Number(document))
+          ? aroundDocument(c.graph, c.tree, Number(document), room)
           : place
-            ? aroundPlace(c.graph, place)
+            ? aroundPlace(c.graph, place, room)
             : null;
       return map ?? reply.code(404).send({ error: 'Nothing to put at the centre' });
     },
@@ -574,12 +585,20 @@ interface MapLine extends Partial<Tie> {
   to: string;
 }
 
+/** Enough of something to name it in a list and go to it. */
+type Brief = Pick<MapNode, 'kind' | 'id' | 'label' | 'type' | 'year' | 'documents'>;
+
+/** Something deduced about the centre, for it to be judged. */
+type Check = Pick<Tie, 'certainty' | 'why' | 'excerpt'> & { node: Brief };
+
 interface AroundMap {
   center: MapNode;
   nodes: MapNode[];
   lines: MapLine[];
-  /** How many were left out of the drawing. */
-  more: number;
+  /** Everything deduced about the centre, drawn or not. */
+  check: Check[];
+  /** What was left out of the drawing. */
+  left: Brief[];
 }
 
 /** As much of an abstract as fits on a card. */
@@ -601,9 +620,21 @@ const placeNode = (g: Graph, name: string, ring: 0 | 1 | 2): MapNode => ({
   documents: g.byPlace.get(plain(name)) ?? 0,
 });
 
+const briefOf = ({ kind, id, label, type, year, documents }: MapNode): Brief =>
+  ({ kind, id, label, type, year, documents });
+
+/** What of `nodes` is not among the `drawn`. */
+const leftOut = (nodes: MapNode[], drawn: MapNode[]): Brief[] => {
+  const keys = new Set(drawn.map((n) => n.key));
+  return nodes.filter((n) => !keys.has(n.key)).map(briefOf);
+};
+
+const checkOf = (ties: Array<[MapNode, Tie]>): Check[] =>
+  ties.flatMap(([node, { certainty, why, excerpt }]) => (why ? [{ node: briefOf(node), certainty, why, excerpt }] : []));
+
 const weight = (t: Tie): number => (t.linked ? 10 : 0) + { certain: 3, probable: 2, uncertain: 1 }[t.certainty];
 
-function aroundPerson(g: Graph, tree: Tree, id: string): AroundMap | null {
+function aroundPerson(g: Graph, tree: Tree, id: string, room: Room): AroundMap | null {
   const name = g.names.get(id) ?? tree.names.get(id);
   if (!name) return null;
   const center: MapNode = { ...personNode(g, id, 0), label: name };
@@ -613,77 +644,102 @@ function aroundPerson(g: Graph, tree: Tree, id: string): AroundMap | null {
       weight(b.people.get(id)!) - weight(a.people.get(id)!) ||
       byYear(a, b),
   );
-  const docs = all.slice(0, FIRST_RING).sort(byYear);
+  const docs = all.slice(0, room.first).sort(byYear);
 
-  const others = new Map<string, Doc[]>();
-  const places = new Map<string, { node: MapNode; docs: Doc[] }>();
-  for (const d of docs) {
-    if (d.crowded) continue;
-    for (const other of d.people.keys()) if (other !== id) others.set(other, [...(others.get(other) ?? []), d]);
-    if (d.place) {
-      const n = placeNode(g, d.place, 2);
-      const p = places.get(n.key) ?? { node: n, docs: [] };
-      places.set(n.key, p);
-      p.docs.push(d);
+  /** Who else is in those documents, and where they are from. */
+  const around = (from: Doc[]) => {
+    const others = new Map<string, Doc[]>();
+    const places = new Map<string, { node: MapNode; docs: Doc[] }>();
+    for (const d of from) {
+      if (d.crowded) continue;
+      for (const other of d.people.keys()) if (other !== id) others.set(other, [...(others.get(other) ?? []), d]);
+      if (d.place) {
+        const n = placeNode(g, d.place, 2);
+        const p = places.get(n.key) ?? { node: n, docs: [] };
+        places.set(n.key, p);
+        p.docs.push(d);
+      }
     }
-  }
-  const ranked = [...others].sort((a, b) => b[1].length - a[1].length);
-  const shownPlaces = [...places.values()].sort((a, b) => b.docs.length - a.docs.length).slice(0, 4);
-  const shown = ranked.slice(0, SECOND_RING - shownPlaces.length);
+    return {
+      people: [...others].sort((a, b) => b[1].length - a[1].length),
+      places: [...places.values()].sort((a, b) => b.docs.length - a.docs.length),
+    };
+  };
+  const near = around(docs);
+  const shownPlaces = near.places.slice(0, room.places);
+  const shown = near.people.slice(0, room.second - shownPlaces.length);
+  const drawn = [
+    ...docs.map((d) => docNode(g, d, 1)),
+    ...shown.map(([other]) => ({ ...personNode(g, other, 2), kin: tree.kin(id, other) })),
+    ...shownPlaces.map((p) => p.node),
+  ];
+  const whole = around(all);
 
   return {
     center,
-    nodes: [
-      ...docs.map((d) => docNode(g, d, 1)),
-      ...shown.map(([other]) => ({ ...personNode(g, other, 2), kin: tree.kin(id, other) })),
-      ...shownPlaces.map((p) => p.node),
-    ],
+    nodes: drawn,
     lines: [
       ...docs.map((d) => ({ from: center.key, to: `d${d.id}`, ...d.people.get(id)! })),
       ...shown.flatMap(([other, theirs]) =>
         theirs.map((d) => ({ from: `d${d.id}`, to: `p${other}`, ...d.people.get(other)! }))),
       ...shownPlaces.flatMap((p) => p.docs.map((d) => ({ from: `d${d.id}`, to: p.node.key }))),
     ],
-    more: all.length - docs.length + ranked.length - shown.length + places.size - shownPlaces.length,
+    check: checkOf(all.map((d) => [docNode(g, d, 1), d.people.get(id)!])),
+    left: leftOut(
+      [
+        ...all.map((d) => docNode(g, d, 1)),
+        ...whole.people.map(([other]) => personNode(g, other, 2)),
+        ...whole.places.map((p) => p.node),
+      ],
+      drawn,
+    ),
   };
 }
 
-function aroundDocument(g: Graph, tree: Tree, id: number): AroundMap | null {
+function aroundDocument(g: Graph, tree: Tree, id: number, room: Room): AroundMap | null {
   const doc = g.docOf.get(id);
   if (!doc) return null;
   const center = docNode(g, doc, 0);
   const all = [...doc.people].sort((a, b) => weight(b[1]) - weight(a[1]));
-  const people = all.slice(0, FIRST_RING);
+  const people = all.slice(0, room.first);
 
-  const others = new Map<Doc, string[]>();
-  for (const [person] of people) {
-    for (const d of g.byPerson.get(person) ?? []) {
-      if (d !== doc && !d.crowded) others.set(d, [...(others.get(d) ?? []), person]);
+  /** The other documents of those people, those that share most first. */
+  const sharing = (from: Array<[string, Tie]>): Array<[Doc, string[]]> => {
+    const others = new Map<Doc, string[]>();
+    for (const [person] of from) {
+      for (const d of g.byPerson.get(person) ?? []) {
+        if (d !== doc && !d.crowded) others.set(d, [...(others.get(d) ?? []), person]);
+      }
     }
-  }
-  const ranked = [...others].sort((a, b) => b[1].length - a[1].length || byYear(a[0], b[0]));
-  const shown = ranked.slice(0, SECOND_RING);
+    return [...others].sort((a, b) => b[1].length - a[1].length || byYear(a[0], b[0]));
+  };
+  const shown = sharing(people).slice(0, room.second);
   const place = doc.place ? placeNode(g, doc.place, 1) : null;
+  const drawn = [
+    ...people.map(([person]) => personNode(g, person, 1)),
+    ...(place ? [place] : []),
+    ...shown.map(([d]) => docNode(g, d, 2)),
+  ];
 
   return {
     center,
-    nodes: [
-      ...people.map(([person]) => personNode(g, person, 1)),
-      ...(place ? [place] : []),
-      ...shown.map(([d]) => docNode(g, d, 2)),
-    ],
+    nodes: drawn,
     lines: [
       ...people.map(([person, tie]) => ({ from: center.key, to: `p${person}`, ...tie })),
       ...(place ? [{ from: center.key, to: place.key }] : []),
       ...shown.flatMap(([d, who]) =>
         who.map((person) => ({ from: `p${person}`, to: `d${d.id}`, ...d.people.get(person)! }))),
     ],
-    more: all.length - people.length + ranked.length - shown.length,
+    check: checkOf(all.map(([person, tie]) => [personNode(g, person, 1), tie])),
+    left: leftOut(
+      [...all.map(([person]) => personNode(g, person, 1)), ...sharing(all).map(([d]) => docNode(g, d, 2))],
+      drawn,
+    ),
   };
 }
 
 /** A place, those most seen in it, and where else each of them is seen. */
-function aroundPlace(g: Graph, name: string): AroundMap | null {
+function aroundPlace(g: Graph, name: string, room: Room): AroundMap | null {
   const key = plain(name);
   const here = [...g.docs.values()].filter((d) => d.place && !d.crowded && plain(d.place) === key);
   if (!key || here.length === 0) return null;
@@ -692,27 +748,36 @@ function aroundPlace(g: Graph, name: string): AroundMap | null {
   const count = new Map<string, number>();
   for (const d of here) for (const id of d.people.keys()) count.set(id, (count.get(id) ?? 0) + 1);
   const ranked = [...count].sort((a, b) => b[1] - a[1]);
-  const people = ranked.slice(0, FIRST_RING).map(([id]) => id);
+  const people = ranked.slice(0, room.first).map(([id]) => id);
 
-  const beyond = new Map<string, { node: MapNode; people: Set<string> }>();
-  for (const id of people) {
-    for (const d of g.byPerson.get(id)!) {
-      if (!d.place || d.crowded || plain(d.place) === key) continue;
-      const n = placeNode(g, d.place, 2);
-      const p = beyond.get(n.key) ?? { node: n, people: new Set() };
-      beyond.set(n.key, p);
-      p.people.add(id);
+  /** Where else those people are seen, the most shared first. */
+  const elsewhere = (from: string[]) => {
+    const beyond = new Map<string, { node: MapNode; people: Set<string> }>();
+    for (const id of from) {
+      for (const d of g.byPerson.get(id)!) {
+        if (!d.place || d.crowded || plain(d.place) === key) continue;
+        const n = placeNode(g, d.place, 2);
+        const p = beyond.get(n.key) ?? { node: n, people: new Set() };
+        beyond.set(n.key, p);
+        p.people.add(id);
+      }
     }
-  }
-  const places = [...beyond.values()].sort((a, b) => b.people.size - a.people.size);
-  const shown = places.slice(0, SECOND_RING);
+    return [...beyond.values()].sort((a, b) => b.people.size - a.people.size);
+  };
+  const shown = elsewhere(people).slice(0, room.second);
+  const everyone = ranked.map(([id]) => id);
+  const drawn = [...people.map((id) => personNode(g, id, 1)), ...shown.map((p) => p.node)];
   return {
     center,
-    nodes: [...people.map((id) => personNode(g, id, 1)), ...shown.map((p) => p.node)],
+    nodes: drawn,
     lines: [
       ...people.map((id) => ({ from: center.key, to: `p${id}` })),
       ...shown.flatMap((p) => [...p.people].map((id) => ({ from: `p${id}`, to: p.node.key }))),
     ],
-    more: ranked.length - people.length + places.length - shown.length,
+    check: [],
+    left: leftOut(
+      [...everyone.map((id) => personNode(g, id, 1)), ...elsewhere(everyone).map((p) => p.node)],
+      drawn,
+    ),
   };
 }

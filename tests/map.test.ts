@@ -124,6 +124,37 @@ for (const language of ['es', 'en'] as DemoLanguage[]) {
       }
     });
 
+    test('what does not fit in the drawing is listed, and still to be checked', async () => {
+      // Twenty more documents naming him than the three of the demo.
+      const add = db.prepare(
+        "INSERT INTO document (path, name, bytes, hash) VALUES (?, ?, 1, ?) RETURNING id",
+      );
+      const note = db.prepare('INSERT INTO entry (document_id, notes) VALUES (?, ?)');
+      const added = Array.from({ length: 20 }, (_, i) => {
+        const { id } = add.get(`extra/${i}`, `extra ${i}`, `extra ${i}`) as { id: number };
+        note.run(id, `${who.gaspar}.`);
+        return id;
+      });
+
+      try {
+        const map = await around(who.gaspar);
+        const keys = new Set(map.nodes.map((n: { key: string }) => n.key));
+        assert.equal(map.nodes.filter((n: { ring: number }) => n.ring === 1).length, 14);
+        const left = map.left.filter((n: { kind: string }) => n.kind === 'document');
+        assert.equal(left.length, 9);
+        assert.ok(left.every((n: { id: string }) => !keys.has(`d${n.id}`)), 'drawn and left out at once');
+        // Deduced, and to be judged, whether drawn or not.
+        assert.equal(map.check.length, 23);
+        // Asked for, all of it is drawn.
+        const full = (await get(`/api/map/around?person=${idOf(who.gaspar)}&all=1`)).body;
+        assert.equal(full.nodes.filter((n: { ring: number }) => n.ring === 1).length, 23);
+        assert.deepEqual(full.left, []);
+      } finally {
+        const remove = db.prepare('DELETE FROM document WHERE id = ?');
+        for (const id of added) remove.run(id);
+      }
+    });
+
     test('what ties two people: the shortest chain, and others', async () => {
       const path = async (a: string, b: string) => get(`/api/map/path?from=${idOf(a)}&to=${idOf(b)}`);
       const { body } = await path(who.gaspar, who.pedro);

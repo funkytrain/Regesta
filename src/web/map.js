@@ -18,12 +18,15 @@ const KIN = {
 
 /** The last one ruled out, to be able to take it back. */
 let ruledOut = null;
+/** The address of the map asked to be drawn whole. Another one is summed up again. */
+let whole = null;
 let drawing = 0;
 
 export async function showMap() {
   const turn = ++drawing;
   const at = state.mapAt;
   hideCard();
+  const all = whole !== null && whole === at;
   main.innerHTML = `<p class="loading">${tr('Looking for connections… The first time, a large archive takes a few seconds.')}</p>`;
 
   const [, kind, id] = /^(\w+):(.*)$/s.exec(at ?? '') ?? [];
@@ -35,6 +38,7 @@ export async function showMap() {
       data = await fetchJson(`/api/map/path?${new URLSearchParams({ from, to: to ?? '' })}`);
     } else if (at) {
       const params = new URLSearchParams(kind ? { [kind]: id } : {});
+      if (all) params.set('all', '1');
       [data, { roles }] = await Promise.all([fetchJson(`/api/map/around?${params}`), fetchJson('/api/roles')]);
     } else {
       data = await fetchJson('/api/map/findings');
@@ -51,13 +55,13 @@ export async function showMap() {
     return;
   }
   if (turn !== drawing || state.section !== 'map') return;
-  main.innerHTML = kind === 'path' ? pathPage(data) : at ? aroundPage(data, roles) : findingsPage(data);
+  main.innerHTML = kind === 'path' ? pathPage(data) : at ? aroundPage(data, roles, all) : findingsPage(data);
 
   const view = main.querySelector('.cmap-view');
   if (!view) return;
   const { center, lines } = data;
   const nodes = [center, ...data.nodes];
-  attachMap(view, { key: at, nodes, lines, sheet: layout(nodes, lines), about: (what) => aboutOf(what, data) });
+  attachMap(view, { key: all ? `${at}&all` : at, nodes, lines, sheet: layout(nodes, lines), about: (what) => aboutOf(what, data) });
 }
 
 /** A box to find someone of the tree. `then` is the address, but for who. */
@@ -220,7 +224,7 @@ function pathPage({ from, to, kin, routes }) {
 
 const styleOf = (l) => (!l.certainty ? 'place' : l.linked ? 'linked' : l.certainty === 'uncertain' ? 'uncertain' : 'deduced');
 
-function aroundPage({ center, nodes, lines, more }, roles) {
+function aroundPage({ center, nodes, lines, check, left }, roles, whole) {
   const all = [center, ...nodes];
   const small = (n) =>
     n.kind === 'document'
@@ -295,16 +299,19 @@ function aroundPage({ center, nodes, lines, more }, roles) {
            ${outline({ center, nodes, lines })}
            <p class="map-legend">
              ${legend.map(([style, label]) => `<span class="${style}">${label}</span>`).join('')}
-             ${more > 0 ? `<em>${plural(more, '{0} more is not drawn.', '{0} more are not drawn.')}</em>` : ''}
              <em class="cmap-hint">${tr('Drag to move · Wheel to zoom')}</em>
-           </p>`
+           </p>
+           ${left.length > 0 || whole
+             ? `<p><button data-map-whole="${whole ? '' : '1'}">${whole ? tr('Draw fewer') : tr('Draw them all')}</button></p>`
+             : ''}
+           ${notDrawn(left)}`
     }
     ${
       center.kind === 'person'
         ? `<div class="map-ask">${searchBox(`path:${center.id}~`, tr('What ties {0} to…?', center.label))}</div>`
         : ''
     }
-    ${toCheck({ center, nodes, lines }, roles)}
+    ${toCheck(center, check, roles)}
     </div>`;
 }
 
@@ -369,10 +376,68 @@ function outline({ center, nodes, lines }) {
     .join('')}</ul>`;
 }
 
+/** What did not fit in the drawing: how many of each, and which. */
+function notDrawn(left) {
+  const kinds = [
+    ['document', tr('Documents'), '{0} document', '{0} documents'],
+    ['person', tr('People'), '{0} person', '{0} people'],
+    ['place', tr('Places'), '{0} place', '{0} places'],
+  ]
+    .map(([kind, title, one, many]) => ({ title, one, many, list: left.filter((x) => x.kind === kind) }))
+    .filter((k) => k.list.length > 0);
+  if (kinds.length === 0) return '';
+
+  // A row each, by name: what is looked for in a long list is found by it.
+  const shownAs = (x) => (x.kind === 'person' ? x.label : calm(x.label));
+  const line = (x) => `<li><button class="map-row" ${
+    x.kind === 'document' ? `data-doc="${esc(x.id)}"` : `data-map-at="${esc(`${x.kind}:${x.id}`)}"`
+  }>
+      <span class="mr-title">${esc(shownAs(x))}</span>
+      <span class="mr-side">${esc(x.kind === 'document'
+        ? [RECORD_TYPES[x.type === 'unknown' ? null : x.type], x.year].filter(Boolean).join(' · ')
+        : plural(x.documents, '{0} document', '{0} documents'))}</span>
+    </button></li>`;
+  const byName = (a, b) => shownAs(a).localeCompare(shownAs(b), locale);
+  return `
+    <details class="map-left">
+      <summary>${tr('Not drawn: {0}.', inWords.format(kinds.map((k) => plural(k.list.length, k.one, k.many))))}</summary>
+      ${kinds.map((k) => `
+        <details class="map-kind">
+          <summary>${k.title} <span class="count">${formatNumber(k.list.length)}</span></summary>
+          <ul>${k.list.sort(byName).map(line).join('')}</ul>
+        </details>`).join('')}
+    </details>`;
+}
+
+/** A text with that name in bold: two or more of its words in a row. */
+function marked(text, name) {
+  const theirs = new Set(fold(name).match(/\p{L}+/gu));
+  const words = [...text.matchAll(/\p{L}[\p{L}\p{M}]*/gu)];
+  const runs = [];
+  let run = [];
+  const close = () => {
+    if (run.length > 1) runs.push([run[0].index, run.at(-1).index + run.at(-1)[0].length]);
+    run = [];
+  };
+  for (const w of words) {
+    const word = fold(w[0]);
+    // 'de', 'la', 'y' may part the words of a name, written or not in the tree.
+    if (theirs.has(word) && word.length > 2) run.push(w);
+    else if (!/^(de|del|la|las|los|y|i)$/.test(word)) close();
+  }
+  close();
+
+  let out = '';
+  let at = 0;
+  for (const [from, to] of runs) {
+    out += `${esc(text.slice(at, from))}<strong>${esc(text.slice(from, to))}</strong>`;
+    at = to;
+  }
+  return out + esc(text.slice(at));
+}
+
 /** What was deduced about the centre: why, and whether it is so. */
-function toCheck({ center, nodes, lines }, roles) {
-  const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const pending = lines.filter((l) => l.from === center.key && l.why);
+function toCheck(center, pending, roles) {
   const back = ruledOut
     ? `<p class="map-undo">${tr('Ruled out: {0}.', esc(ruledOut.name))}
          <button data-map-undo>${tr('Undo')}</button></p>`
@@ -385,13 +450,13 @@ function toCheck({ center, nodes, lines }, roles) {
       ${back}
       <ul>${pending
         .map((l) => {
-          const other = byKey.get(l.to);
+          const other = l.node;
           const [person, doc] = center.kind === 'person' ? [center, other] : [other, center];
           const label = other.kind === 'person' ? other.label : calm(other.label);
           return `<li class="map-check" data-map-person="${esc(person.id)}" data-map-document="${esc(doc.id)}" data-name="${esc(person.label)}">
             <div>
-              <button class="map-link" ${other.kind === 'document' ? `data-doc="${esc(other.id)}" title="${tr('Open the document')}"` : `data-map-at="${esc(`person:${other.id}`)}"`}>${esc(label)}</button>
-              ${l.excerpt ? `<blockquote>${esc(l.excerpt)}</blockquote>` : ''}
+              <button class="map-link" ${other.kind === 'document' ? `data-doc="${esc(other.id)}" title="${tr('Open the document')}"` : `data-map-at="${esc(`person:${other.id}`)}"`}>${other.kind === 'person' ? `<strong>${esc(label)}</strong>` : marked(label, person.label)}</button>
+              ${l.excerpt ? `<blockquote>${marked(l.excerpt, person.label)}</blockquote>` : ''}
               <div class="map-why">${esc(tr(l.certainty))}: ${esc(explain(l.why))}</div>
             </div>
             <div class="map-decide">
@@ -417,7 +482,9 @@ async function decide(button, send) {
   button.disabled = true;
   try {
     await send();
+    const read = main.scrollTop;
     await showMap();
+    main.scrollTop = read;
     void renderBrowser();
   } catch (e) {
     button.disabled = false;
@@ -434,6 +501,16 @@ document.addEventListener('click', (e) => {
     ruledOut = null;
     goTo('map', { at: to.dataset.mapAt });
     main.scrollTo({ top: 0 });
+    return;
+  }
+
+  const more = e.target.closest('[data-map-whole]');
+  if (more) {
+    whole = more.dataset.mapWhole ? state.mapAt : null;
+    const read = main.scrollTop;
+    void showMap().then(() => {
+      main.scrollTop = read;
+    });
     return;
   }
 
