@@ -20,6 +20,8 @@ const KIN = {
 let ruledOut = null;
 /** The address of the map asked to be drawn whole. Another one is summed up again. */
 let whole = null;
+/** Asked for the drawing where it does not fit and the list is shown instead. */
+let drawnAnyway = false;
 let drawing = 0;
 
 export async function showMap() {
@@ -224,6 +226,13 @@ function pathPage({ from, to, kin, routes }) {
 
 const styleOf = (l) => (!l.certainty ? 'place' : l.linked ? 'linked' : l.certainty === 'uncertain' ? 'uncertain' : 'deduced');
 
+const TIES = {
+  linked: tr('Linked by you'),
+  deduced: tr('Deduced'),
+  uncertain: tr('Deduced, uncertain'),
+};
+const seeLabel = () => (drawnAnyway ? tr('See the list') : tr('See the drawing'));
+
 function aroundPage({ center, nodes, lines, check, left }, roles, whole) {
   const all = [center, ...nodes];
   const small = (n) =>
@@ -238,11 +247,7 @@ function aroundPage({ center, nodes, lines, check, left }, roles, whole) {
             : tr('Person');
 
   const styles = new Set(lines.map(styleOf));
-  const legend = [
-    ['linked', tr('Linked by you')],
-    ['deduced', tr('Deduced')],
-    ['uncertain', tr('Deduced, uncertain')],
-  ].filter(([style]) => styles.has(style));
+  const legend = Object.entries(TIES).filter(([style]) => styles.has(style));
 
   const node = (n) => {
     const stranger = center.kind === 'person' && n.kind === 'person' && n.ring === 2 && !n.kin;
@@ -280,7 +285,7 @@ function aroundPage({ center, nodes, lines, check, left }, roles, whole) {
     </div>`;
 
   return `
-    <div class="map-around">
+    <div class="map-around${drawnAnyway ? ' drawn' : ''}">
     <div class="map-head">
       <div>
         <button class="map-back" data-go="map">${tr('← Where to look')}</button>
@@ -295,11 +300,13 @@ function aroundPage({ center, nodes, lines, check, left }, roles, whole) {
     ${
       nodes.length === 0
         ? `<p>${tr('No document names them, as far as is known.')}</p>`
-        : `${drawn}
+        : `<p class="map-see"><button data-map-see>${seeLabel()}</button></p>
+           ${drawn}
            ${outline({ center, nodes, lines })}
            <p class="map-legend">
              ${legend.map(([style, label]) => `<span class="${style}">${label}</span>`).join('')}
              <em class="cmap-hint">${tr('Drag to move · Wheel to zoom')}</em>
+             <em class="cmap-hint touch">${tr('Drag to move · Pinch to zoom')}</em>
            </p>
            ${left.length > 0 || whole
              ? `<p><button data-map-whole="${whole ? '' : '1'}">${whole ? tr('Draw fewer') : tr('Draw them all')}</button></p>`
@@ -355,23 +362,25 @@ function aboutOf(what, { center, nodes, lines }) {
 
 /**
  * The same map in words, for where five columns do not fit: what is next to
- * the centre, and under each, what is beyond it.
+ * the centre, and under each, what is beyond it. Each name is underlined as
+ * its line would be drawn.
  */
 function outline({ center, nodes, lines }) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const link = (n) => {
+  const link = (n, line) => {
     const stranger = center.kind === 'person' && n.kind === 'person' && !n.kin;
-    return `<button class="map-link${stranger ? ' stranger' : ''}" ${
+    const tie = line && TIES[styleOf(line)];
+    return `<button class="map-link${stranger ? ' stranger' : ''}${tie ? ` tie ${styleOf(line)}` : ''}" ${tie ? `title="${esc(tie)}"` : ''} ${
       n.kind === 'document' ? `data-doc="${esc(n.id)}"` : `data-map-at="${esc(`${n.kind}:${n.id}`)}"`
     }>${esc(n.kind === 'person' ? n.label : calm(n.label))}</button>`;
   };
   return `<ul class="cmap-outline">${nodes
     .filter((n) => n.ring === 1)
     .map((n) => {
-      const beyond = lines.filter((l) => l.from === n.key).map((l) => byKey.get(l.to));
-      return `<li>${link(n)}
+      const beyond = lines.filter((l) => l.from === n.key).map((l) => link(byKey.get(l.to), l));
+      return `<li>${link(n, lines.find((l) => l.from === center.key && l.to === n.key))}
         <small>${n.kind === 'document' ? esc(beyondTitle({ ...n, title: n.label })) : ''}</small>
-        ${beyond.length ? `<div>${beyond.map(link).join(', ')}</div>` : ''}</li>`;
+        ${beyond.length ? `<div>${beyond.join(', ')}</div>` : ''}</li>`;
     })
     .join('')}</ul>`;
 }
@@ -502,6 +511,14 @@ document.addEventListener('click', (e) => {
     ruledOut = null;
     goTo('map', { at: to.dataset.mapAt });
     main.scrollTo({ top: 0 });
+    return;
+  }
+
+  const see = e.target.closest('[data-map-see]');
+  if (see) {
+    drawnAnyway = !drawnAnyway;
+    see.closest('.map-around').classList.toggle('drawn', drawnAnyway);
+    see.textContent = seeLabel();
     return;
   }
 

@@ -555,6 +555,12 @@ documentos, personas y lugares quedan fuera y, al desplegarlo, cuáles son. **Po
 comprobar** sí los tiene todos, se dibujen o no. **Dibujar todos** los pone en el mapa,
 que entonces se recorre arrastrando; **Dibujar menos** vuelve al resumen.
 
+En un móvil en vertical el dibujo no cabe, y el mismo mapa sale como lista: lo que está
+junto al centro y, debajo de cada cosa, lo que hay más allá. Los nombres van subrayados
+como se dibujaría su línea: continua, discontinua o de puntos. Gira el móvil para ver el
+dibujo, o pulsa **Ver el dibujo**: se abre alrededor del centro, y arrastras para ver el
+resto. **Ver la lista** vuelve.
+
 **¿Qué une a … con…?**, bajo el mapa de una persona, busca la cadena de documentos más
 corta entre ella y otra: alguien que sale en el primero y en el segundo, y así hasta
 llegar. Enseña hasta tres caminos, cada uno por documentos distintos.

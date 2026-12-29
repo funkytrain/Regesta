@@ -7,6 +7,12 @@ import { BOX, curve } from './map-layout.js';
 
 const SMALLEST = 0.3;
 const LARGEST = 2.5;
+/** Any smaller, the letters cannot be read: it is not shown whole then. */
+const LEAST_WHOLE = 0.58;
+/** How a map that does not fit across is opened, around its centre. */
+const READABLE = 0.8;
+/** What is always left of the page beside the map, for a finger to scroll it. */
+const STRIP = 60;
 /** A press that moves less than this is a click and not a drag. */
 const SLIP = 5;
 const between = (x, low, high) => Math.min(high, Math.max(low, x));
@@ -49,7 +55,7 @@ export function attachMap(view, { key, nodes, lines, sheet, about }) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const original = new Map([...sheet.at].map(([k, b]) => [k, { ...b }]));
 
-  if (kept?.key !== key) kept = { key, x: 0, y: 0, zoom: 1, touched: false, moved: new Map() };
+  if (kept?.key !== key) kept = { key, x: 0, y: 0, zoom: 1, width: 0, height: 0, touched: false, moved: new Map() };
   const now = kept;
   for (const [k, box] of now.moved) if (sheet.at.has(k)) sheet.at.set(k, { ...sheet.at.get(k), ...box });
 
@@ -71,16 +77,30 @@ export function attachMap(view, { key, nodes, lines, sheet, about }) {
     said.textContent = `${Math.round(now.zoom * 100)} %`;
   }
 
-  /** All of it on view, no larger than is comfortable to read. */
+  /**
+   * Gives the map its height, and shows all of it, no larger than is
+   * comfortable to read; or its centre, where all of it would be too small.
+   * Once moved by hand it stays as it was left, around the same middle.
+   */
   function fit() {
     const { clientWidth: width } = view;
     if (!width) return; // told in words: there is no drawing on view
-    const tallest = Math.max(320, window.innerHeight * 0.7);
-    const zoom = Math.min(1.15, width / (sheet.width + 24), tallest / (sheet.height + 24));
-    now.zoom = Math.max(0.5, zoom);
-    view.style.height = `${between(sheet.height * now.zoom + 24, 240, tallest)}px`;
-    now.x = (width - sheet.width * now.zoom) / 2;
-    now.y = (view.clientHeight - sheet.height * now.zoom) / 2;
+    const page = view.closest('main').clientHeight;
+    const tallest = Math.max(160, Math.min(window.innerHeight * 0.7, page - STRIP));
+    const across = width / (sheet.width + 24);
+    const zoom =
+      across < LEAST_WHOLE ? READABLE : Math.max(LEAST_WHOLE, Math.min(1.15, across, tallest / (sheet.height + 24)));
+    view.style.height = `${between(sheet.height * zoom + 24, 240, tallest)}px`;
+    const { clientHeight: height } = view;
+    if (now.touched) {
+      now.x += (width - now.width) / 2;
+      now.y += (height - now.height) / 2;
+    } else {
+      now.zoom = zoom;
+      now.x = (width - sheet.width * zoom) / 2;
+      now.y = (height - sheet.height * zoom) / 2;
+    }
+    Object.assign(now, { width, height });
     paint();
   }
 
@@ -97,16 +117,11 @@ export function attachMap(view, { key, nodes, lines, sheet, about }) {
 
   for (const k of boxes.keys()) put(k);
   draw();
+  fit();
+  // Also when it comes on view, or the phone is turned.
   resizing = new ResizeObserver(() => {
-    if (!now.touched) fit();
+    if (view.clientWidth !== now.width) fit();
   });
-  if (now.touched) {
-    // Its height depends on the window; where it was left does not.
-    const { x, y, zoom } = now;
-    fit();
-    Object.assign(now, { x, y, zoom });
-    paint();
-  } else fit();
   resizing.observe(view.parentElement);
 
   view.addEventListener('click', (e) => {

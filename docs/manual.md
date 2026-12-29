@@ -434,6 +434,12 @@ people and places were left out and, once opened, which. **To check** does have 
 all, drawn or not. **Draw them all** puts them in the map, which you then drag about;
 **Draw fewer** goes back to the summary.
 
+On a phone held upright the drawing does not fit, and the same map comes as a list: what
+is next to the centre and, under each, what is beyond it. Names are underlined as their
+lines would be drawn: solid, dashed or dotted. Turn the phone on its side to see the
+drawing, or press **See the drawing**: it opens around the centre, and you drag it to see
+the rest. **See the list** goes back.
+
 **What ties … to…?**, under a person's map, looks for the shortest chain of documents
 from that person to another: somebody who is in both the first and the second, and so
 on. It shows up to three ways, each through different documents.
