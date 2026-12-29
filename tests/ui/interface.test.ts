@@ -448,3 +448,34 @@ describe('the interface', () => {
     }
   });
 });
+
+test('on a phone, the button that closes a document covers no other', async () => {
+  const context = await app.page.context().browser()!.newContext({
+    viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true, locale: 'en-US',
+  });
+  try {
+    const page = await context.newPage();
+    const { id } = app.db.prepare("SELECT id FROM document WHERE extension = '.pdf'").get() as { id: number };
+    await page.goto(`${app.url}#/search?doc=${id}`);
+    await page.waitForSelector('#viewer-close');
+    for (const [width, height] of [[390, 700], [520, 700], [750, 340]] as const) {
+      await page.setViewportSize({ width, height });
+      const under = await page.evaluate(() => {
+        const close = document.getElementById('viewer-close')!.getBoundingClientRect();
+        return [...document.querySelectorAll<HTMLElement>('.viewer-actions > :not(#viewer-close)')]
+          .filter((el) => el.offsetHeight > 0 && el.getBoundingClientRect().top < close.bottom)
+          .map((el) => el.id);
+      });
+      assert.deepEqual(under, [], `at ${width} px`);
+      // What is opened from the bar starts under it.
+      await page.locator('#viewer-find').tap();
+      assert.ok(await page.evaluate(() => {
+        const [bar, finder] = ['.viewer-bar', '#doc-finder'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+        return finder!.height > 0 && finder!.top >= bar!.bottom;
+      }), `the finder at ${width} px`);
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await context.close();
+  }
+});

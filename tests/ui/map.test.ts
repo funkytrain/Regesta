@@ -220,7 +220,51 @@ test('on a phone, the map is told in words and nothing is wider than the screen'
     const main = document.getElementById('main')!;
     return main.scrollWidth <= main.clientWidth;
   }));
+  // What is certain and what is not, told apart also here.
+  assert.equal(await page.locator('.cmap-outline > li > .map-link.linked[title="Linked by you"]').count(), 1);
+  assert.equal(await page.locator('.cmap-outline > li > .map-link.deduced, .cmap-outline > li > .map-link.uncertain').count(), 1);
+  assert.ok(await page.locator('.map-legend .linked').isVisible());
   await page.click('.cmap-outline div .map-link:has-text("Pedro Soler")');
   await page.waitForSelector('h1:has-text("Pedro Soler")');
+  assert.deepEqual(app.troubles(), []);
+});
+
+test('on a phone, the drawing on request, and on turning it', async () => {
+  const { page } = app;
+  const view = page.locator('.cmap-view');
+  const centred = () => page.waitForFunction(() => {
+    const [a, b] = ['.cmap-view', '.cmap-node.center'].map((s) => document.querySelector(s)!.getBoundingClientRect());
+    return a!.width > 0 && Math.hypot(a!.x + a!.width / 2 - b!.x - b!.width / 2, a!.y + a!.height / 2 - b!.y - b!.height / 2) < 2;
+  });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${app.url}#/map?at=person:I0006`);
+  await page.click('[data-map-see]:has-text("See the drawing")');
+  await page.waitForFunction(() => document.querySelector('[data-map-zoom="fit"]')!.textContent === '80 %');
+  assert.ok(await page.locator('.cmap-outline').isHidden());
+  assert.ok((await view.boundingBox())!.height >= 200);
+  await centred();
+
+  // It stays that way from one map to the next, and the list comes back.
+  await page.goto(`${app.url}#/map?at=person:I0000`);
+  await page.waitForSelector('.cmap-node.center:has-text("Pedro Soler")');
+  assert.ok(await view.isVisible());
+  await page.click('[data-map-see]:has-text("See the list")');
+  assert.ok(await view.isHidden());
+
+  // On its side it is drawn unasked, and leaves room to scroll the page.
+  await page.setViewportSize({ width: 760, height: 340 });
+  await view.waitFor({ state: 'visible' });
+  assert.ok(await page.locator('[data-map-see]').isHidden());
+  await page.waitForFunction(() => {
+    const height = document.querySelector<HTMLElement>('.cmap-view')!.offsetHeight;
+    return height > 100 && height < document.getElementById('main')!.clientHeight - 50;
+  });
+
+  // Moved by hand, the same middle is kept on turning it.
+  await page.click('[data-map-zoom="in"]');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.click('[data-map-see]');
+  await centred();
+  await page.click('[data-map-see]');
   assert.deepEqual(app.troubles(), []);
 });
