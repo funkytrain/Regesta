@@ -328,13 +328,16 @@ parezcan a cómo están las carpetas en el disco.
 | Moverla | Desplegable **Depende de**, al final de la ficha |
 | Colgar documentos | Márcalos en cualquier lista, pulsa **Editar los seleccionados** y elige **Lugar en el cuadro**. Para uno solo, también está al final de su ficha |
 | Ver lo que cuelga | Botón **Ver sus N documentos** |
+| Limpiar las vacías | Botón **Borrar N unidades vacías**, arriba (sale cuando las hay sin documentos ni descripción) |
 
 La ficha sigue **ISAD(G)**: título, nivel, signatura, fechas extremas, volumen,
 productor, alcance y contenido, y —plegados— historia institucional, acceso,
 soporte y conservación.
 
 Una unidad que salió de una carpeta sigue recibiendo los ficheros nuevos de esa
-carpeta, aunque la renombres o la cambies de sitio en el cuadro.
+carpeta, aunque la renombres o la cambies de sitio en el cuadro. Si renombras o
+reorganizas carpetas en el disco, las unidades que salieron de ellas y que no
+hayas tocado en el cuadro desaparecen solas al quedarse vacías.
 
 > **Borrar una unidad no borra ningún documento.** Lo que colgaba de ella,
 > documentos y unidades, sube al nivel de arriba. Te lo dice antes de hacerlo.

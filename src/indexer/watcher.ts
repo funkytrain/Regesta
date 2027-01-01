@@ -18,6 +18,7 @@ import { watch, type FSWatcher } from 'chokidar';
 import { join, relative } from 'node:path';
 import type { DB } from '../server/db.js';
 import { index, indexOne, markMissing, settleChanged } from './indexer.js';
+import { pruneEmptyFolderUnits } from './folder-units.js';
 import { TextReader } from './text-reader.js';
 import { inSkippedFolder } from './filename-parser.js';
 
@@ -188,6 +189,7 @@ export class Watcher {
       // settled while there is more to come. Its turn brings back here.
       if (this.queue.size === 0) await this.settle();
     } while (this.ready.size > 0);
+    if (this.queue.size === 0) pruneEmptyFolderUnits(this.db);
   }
 
   /** Settles the files that changed under the same name. */

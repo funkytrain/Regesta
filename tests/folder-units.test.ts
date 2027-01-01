@@ -91,7 +91,37 @@ describe('the unit of a folder', () => {
     mkdirSync(join(root, 'Court'), { recursive: true });
     writeFileSync(join(root, 'Court/moved.txt'), 'Parish/1.txt');
     await sweep();
-    assert.deepEqual(scheme(), ['Juzgado: 2', 'Parish: 0']);
+    assert.deepEqual(scheme(), ['Juzgado: 2']);
+  });
+
+  test('empty untouched folder branches are pruned when files move out, while edited or missing-file ones stay', async () => {
+    add('Old/Branch/Sub/1.txt');
+    add('Described/2.txt');
+    add('Renamed/3.txt');
+    add('Deleted/4.txt');
+    await sweep();
+
+    db.exec("UPDATE unit SET notes = 'keep me' WHERE title = 'Described'");
+    rename('Renamed', 'Custom title');
+
+    // Move files out of Old/Branch/Sub, Described, and Renamed; delete Deleted/4.txt.
+    rmSync(join(root, 'Old'), { recursive: true, force: true });
+    rmSync(join(root, 'Described'), { recursive: true, force: true });
+    rmSync(join(root, 'Renamed'), { recursive: true, force: true });
+    rmSync(join(root, 'Deleted'), { recursive: true, force: true });
+    mkdirSync(join(root, 'New'), { recursive: true });
+    writeFileSync(join(root, 'New/1.txt'), 'Old/Branch/Sub/1.txt');
+    writeFileSync(join(root, 'New/2.txt'), 'Described/2.txt');
+    writeFileSync(join(root, 'New/3.txt'), 'Renamed/3.txt');
+    await sweep();
+
+    // Old > Branch > Sub vanished completely; Custom title, Described, and Deleted (present = 0) stayed.
+    assert.deepEqual(scheme(), [
+      'Custom title: 0',
+      'Deleted: 1',
+      'Described: 0',
+      'New: 3',
+    ]);
   });
 });
 

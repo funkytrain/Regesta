@@ -300,6 +300,12 @@ export default {
   Item: 'Unidad documental',
   Grouping: 'Agrupación',
   '+ New fonds': '+ Fondo nuevo',
+  'Delete {0} empty unit': 'Borrar {0} unidad vacía',
+  'Delete {0} empty units': 'Borrar {0} unidades vacías',
+  'Delete "{0}" from the scheme?\n\nIt holds no documents and no description.':
+    '¿Borrar «{0}» del cuadro?\n\nNo tiene documentos ni descripción.',
+  'Delete {0} empty units with no description from the scheme?\n\nUnits with documents or ISAD(G) fields filled in are kept.':
+    '¿Borrar del cuadro {0} unidades vacías y sin descripción?\n\nLas que tienen documentos o algún campo ISAD(G) relleno se conservan.',
   'Seeded from your folders, but yours from here on: create the fonds and series your archive really has, and hang the documents off them: tick them in any list, press <strong>Edit selected</strong> and choose their place in the scheme.':
     'Sale de tus carpetas, pero es tuyo a partir de ahí: crea los fondos y series que de verdad tiene tu archivo y cuelga de ellos los documentos. Márcalos en cualquier lista, pulsa <strong>Editar los seleccionados</strong> y elige su lugar en el cuadro.',
   'The scheme is empty. Create a fonds to begin.': 'El cuadro está vacío. Crea un fondo para empezar.',

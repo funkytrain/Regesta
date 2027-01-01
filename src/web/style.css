@@ -1420,6 +1420,9 @@ main {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 1rem; flex-wrap: wrap;
 }
+.scheme-head-actions {
+  display: flex; gap: .5rem; flex-wrap: wrap;
+}
 
 .scheme-two {
   display: grid; grid-template-columns: 1fr 340px; gap: 1.6rem;
