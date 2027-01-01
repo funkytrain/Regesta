@@ -15,7 +15,7 @@ import sharp from 'sharp';
 import type { DB } from '../server/db.js';
 import { inTransaction } from '../server/db.js';
 import { indexDocument } from '../server/search-index.js';
-import { ensureUnitForFolder, findUnitForFolder } from './folder-units.js';
+import { cameFromFolder, ensureUnitForFolder, pruneEmptyFolderUnits } from './folder-units.js';
 import {
   parseName,
   readsAnything,
@@ -303,10 +303,9 @@ function adoptMoved(
     name: string;
     unit_id: number | null;
   };
-  const unitId =
-    before.unit_id === findUnitForFolder(db, pathOnDisk(before.path))
-      ? ensureUnitForFolder(db, f.rel)
-      : before.unit_id;
+  const unitId = cameFromFolder(db, pathOnDisk(before.path), before.unit_id)
+    ? ensureUnitForFolder(db, f.rel)
+    : before.unit_id;
 
   db.prepare(
     `UPDATE document
@@ -794,6 +793,7 @@ export async function index(db: DB, op: IndexOptions): Promise<IndexSummary> {
     for (const d of gone) summary.missing += Number(flag.run(d.id, d.path).changes);
   });
 
+  if (complete) pruneEmptyFolderUnits(db);
   refreshPendingReadings(db);
 
   summary.ms = Date.now() - t0;

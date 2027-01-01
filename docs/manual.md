@@ -265,7 +265,10 @@ choose their **Place in the scheme**. For a single one, it is also at the bottom
 of its record.
 
 A unit that came from a folder goes on receiving the new files of that folder,
-even after you rename it or move it elsewhere in the scheme.
+even after you rename it or move it elsewhere in the scheme. When you move or
+rename folders on disk, folder units you never edited in the scheme are removed
+once empty; for any empty units with no description that remain, **Delete N
+empty units** appears at the top to clear them in one go.
 
 Deleting a unit never deletes documents: whatever hung off it moves up a
 level.

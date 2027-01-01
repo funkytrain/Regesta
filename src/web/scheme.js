@@ -1,6 +1,6 @@
 /** The classification scheme. */
 
-import { formatNumber, tr } from './i18n.js';
+import { formatNumber, plural, tr } from './i18n.js';
 import { esc, fetchJson, noteSaving, wrong } from './common.js';
 import { main, state } from './state.js';
 import { saveLater, saveNow } from './autosave.js';
@@ -47,7 +47,10 @@ export async function showClassification() {
   main.innerHTML = `
     <div class="scheme-head">
       <h1>${tr('Classification scheme')}</h1>
-      <button id="scheme-new-fonds" class="minor-button">${tr('+ New fonds')}</button>
+      <div class="scheme-head-actions">
+        <button id="scheme-clean-empty" class="minor-button" hidden></button>
+        <button id="scheme-new-fonds" class="minor-button">${tr('+ New fonds')}</button>
+      </div>
     </div>
     <p class="search-summary">
       ${tr(`Seeded from your folders, but yours from here on: create the
@@ -65,6 +68,19 @@ export async function showClassification() {
 }
 
 function renderClassificationTree() {
+  const clean = document.getElementById('scheme-clean-empty');
+  if (clean) {
+    const empty = scheme.nodes.filter((n) => n.empty);
+    clean.hidden = empty.length === 0;
+    if (empty.length > 0) {
+      clean.textContent = plural(
+        empty.length,
+        'Delete {0} empty unit',
+        'Delete {0} empty units',
+      );
+    }
+  }
+
   const box = document.getElementById('scheme-tree');
   if (!box) return;
 
@@ -228,16 +244,12 @@ function saveUnitField(id, field, value) {
   };
 
   saveLater(`/api/unit/${id}`, field, value, {
-    saved: () => {
+    saved: async () => {
       note();
-      // The tree shows title, level and reference code: it has to be
-      // refreshed so it does not keep showing the old values while editing.
-      if (!['title', 'level', 'reference_code'].includes(field)) return;
-      const n = scheme.nodes.find((x) => x.id === id);
-      if (n) {
-        n[field] = value || null;
-        if (state.section === 'classification') renderClassificationTree();
-      }
+      // The tree shows title, level and reference code, and any descriptive
+      // field takes the unit out of the empty ones that can be cleaned up.
+      scheme.nodes = await fetchJson('/api/classification').catch(() => scheme.nodes);
+      if (state.section === 'classification') renderClassificationTree();
     },
     failed: note,
   });
@@ -351,6 +363,45 @@ document.addEventListener('click', async (e) => {
 
   if (e.target.closest('#scheme-new-fonds')) {
     askUnitTitle(null);
+    return;
+  }
+
+  if (e.target.closest('#scheme-clean-empty')) {
+    await saveNow();
+    scheme.nodes = await fetchJson('/api/classification');
+    const empty = scheme.nodes.filter((n) => n.empty);
+    if (empty.length === 0) {
+      renderClassificationTree();
+      return;
+    }
+
+    const question =
+      empty.length === 1
+        ? tr(
+            'Delete "{0}" from the scheme?\n\nIt holds no documents and no description.',
+            empty[0].title,
+          )
+        : tr(
+            'Delete {0} empty units with no description from the scheme?\n\nUnits with documents or ISAD(G) fields filled in are kept.',
+            formatNumber(empty.length),
+          );
+    if (!confirm(question)) return;
+
+    try {
+      const r = await fetch('/api/classification/empty', { method: 'DELETE' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(wrong(d) ?? tr('it was not deleted'));
+
+      scheme.nodes = await fetchJson('/api/classification');
+      if (scheme.chosen !== null && !scheme.nodes.some((n) => n.id === scheme.chosen)) {
+        closeSchemeRecord();
+      } else {
+        renderClassificationTree();
+      }
+      void renderBrowser();
+    } catch (err) {
+      alert(tr('Could not remove it: {0}', err.message));
+    }
     return;
   }
 

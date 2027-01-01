@@ -136,6 +136,53 @@ describe('the editable classification scheme', () => {
     const docs = await call('GET', `/api/unit/${fonds}/documents`);
     assert.equal(docs.data.length, 2, 'han subido al fonds');
   });
+
+  test('empty units with no description are cleaned up from the leaves upwards, keeping described ones and missing documents', async () => {
+    const ghostRoot = (await call('POST', '/api/unit', { title: 'Old folder', level: 'fonds' })).data.id;
+    const ghostLeaf = (
+      await call('POST', '/api/unit', { title: 'Old subfolder', level: 'series', parent_id: ghostRoot })
+    ).data.id;
+    const keptParent = (await call('POST', '/api/unit', { title: 'Planned fonds', level: 'fonds' })).data.id;
+    const describedLeaf = (
+      await call('POST', '/api/unit', { title: 'Planned series', level: 'series', parent_id: keptParent })
+    ).data.id;
+    await call('PUT', `/api/unit/${describedLeaf}`, { notes: 'Awaiting scans' });
+
+    // A missing file still pointing at an empty unit must not be lost.
+    const missingDoc = Number(
+      bd
+        .prepare("INSERT INTO document (path, name, bytes, hash, present, unit_id) VALUES ('gone.jpg', 'gone.jpg', 10, 'hg', 0, ?)")
+        .run(ghostLeaf).lastInsertRowid,
+    );
+
+    const before = await call('GET', '/api/classification');
+    const flagged = before.data.filter((n: any) => n.empty).map((n: any) => n.id).sort();
+    assert.deepEqual(flagged, [ghostRoot, ghostLeaf].sort());
+
+    // When no document is present at all (as when a drive is unplugged), nothing is offered as empty.
+    bd.exec('UPDATE document SET present = 0');
+    const offline = await call('GET', '/api/classification');
+    assert.deepEqual(offline.data.filter((n: any) => n.empty), []);
+    assert.equal((await call('DELETE', '/api/classification/empty')).data.deleted, 0);
+    bd.prepare('UPDATE document SET present = 1 WHERE id IN (?, ?)').run(doc1, doc2);
+
+    const cleaned = await call('DELETE', '/api/classification/empty');
+    assert.equal(cleaned.code, 200);
+    assert.equal(cleaned.data.deleted, 2);
+
+    const after = await call('GET', '/api/classification');
+    const ids = after.data.map((n: any) => n.id);
+    assert.ok(!ids.includes(ghostRoot) && !ids.includes(ghostLeaf));
+    assert.ok(ids.includes(keptParent) && ids.includes(describedLeaf));
+
+    const missingAfter = bd.prepare('SELECT unit_id FROM document WHERE id = ?').get(missingDoc) as {
+      unit_id: number | null;
+    };
+    assert.deepEqual({ ...missingAfter }, { unit_id: null });
+    bd.prepare('DELETE FROM document WHERE id = ?').run(missingDoc);
+    bd.prepare('DELETE FROM unit WHERE id = ?').run(describedLeaf);
+    bd.prepare('DELETE FROM unit WHERE id = ?').run(keptParent);
+  });
 });
 
 describe('people vinculadas a una record', () => {

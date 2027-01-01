@@ -12,6 +12,69 @@ import { typeSql, yearSql } from './effective.js';
 export const DOCUMENTS_PER_UNIT =
   'SELECT unit_id, COUNT(*) AS n FROM document WHERE present = 1 GROUP BY unit_id';
 
+const UNDESCRIBED_UNIT = `COALESCE(
+  NULLIF(TRIM(u.reference_code), ''), NULLIF(TRIM(u.start_date), ''),
+  NULLIF(TRIM(u.end_date), ''), NULLIF(TRIM(u.extent), ''),
+  NULLIF(TRIM(u.creator), ''), NULLIF(TRIM(u.admin_history), ''),
+  NULLIF(TRIM(u.scope_content), ''), NULLIF(TRIM(u.access), ''),
+  NULLIF(TRIM(u.medium), ''), NULLIF(TRIM(u.condition), ''),
+  NULLIF(TRIM(u.notes), '')
+) IS NULL`;
+
+/**
+ * Units that hold no present documents and no ISAD(G) description, from the
+ * leaves upwards so that a parent whose children are all empty is included too.
+ *
+ * When the archive has registered documents and none of them is present on disk
+ * (an unplugged drive, a folder switch still sweeping), nothing is treated as
+ * empty: every folder looks empty then, and cleaning up would wipe the scheme.
+ */
+function emptyUnits(db: DB): Array<{ id: number; parent_id: number | null }> {
+  const docs = db
+    .prepare('SELECT COUNT(*) AS total, COALESCE(SUM(present), 0) AS present FROM document')
+    .get() as { total: number; present: number };
+  if (docs.total > 0 && docs.present === 0) return [];
+
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.parent_id, COALESCE(c.n, 0) AS documents,
+              CASE WHEN ${UNDESCRIBED_UNIT} THEN 1 ELSE 0 END AS undescribed
+       FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id`,
+    )
+    .all() as Array<{
+    id: number;
+    parent_id: number | null;
+    documents: number;
+    undescribed: number;
+  }>;
+
+  const remainingChildren = new Map<number, number>();
+  for (const r of rows) {
+    if (r.parent_id !== null) {
+      remainingChildren.set(r.parent_id, (remainingChildren.get(r.parent_id) ?? 0) + 1);
+    }
+  }
+
+  const removed = new Set<number>();
+  const ordered: Array<{ id: number; parent_id: number | null }> = [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const r of rows) {
+      if (removed.has(r.id)) continue;
+      if (r.documents > 0 || !r.undescribed) continue;
+      if ((remainingChildren.get(r.id) ?? 0) > 0) continue;
+      removed.add(r.id);
+      ordered.push({ id: r.id, parent_id: r.parent_id });
+      if (r.parent_id !== null) {
+        remainingChildren.set(r.parent_id, (remainingChildren.get(r.parent_id) ?? 1) - 1);
+      }
+      grew = true;
+    }
+  }
+  return ordered;
+}
+
 /** Path from the root of the scheme to a unit, for the breadcrumbs. */
 export function unitPath(db: DB, id: number): Array<{ id: number; title: string; level: string }> {
   const path_to_root: Array<{ id: number; title: string; level: string }> = [];
@@ -34,7 +97,8 @@ export function unitPath(db: DB, id: number): Array<{ id: number; title: string;
 export function registerScheme(app: FastifyInstance, db: DB): void {
   /** The complete classification scheme. */
   app.get('/api/classification', async () => {
-    return db
+    const empty = new Set(emptyUnits(db).map((u) => u.id));
+    const rows = db
       .prepare(
         `SELECT u.id, u.parent_id, u.level, u.title, u.reference_code, u.position,
                 u.start_date, u.end_date, u.extent, u.creator, u.scope_content,
@@ -42,7 +106,27 @@ export function registerScheme(app: FastifyInstance, db: DB): void {
          FROM unit u LEFT JOIN (${DOCUMENTS_PER_UNIT}) c ON c.unit_id = u.id
          ORDER BY u.parent_id IS NOT NULL, u.position, u.title`,
       )
-      .all();
+      .all() as Array<Record<string, unknown> & { id: number }>;
+    return rows.map((r) => ({ ...r, empty: empty.has(r.id) }));
+  });
+
+  /** Removes every empty unit with no ISAD(G) description, from the leaves upwards. */
+  app.delete('/api/classification/empty', async () => {
+    const empty = emptyUnits(db);
+    if (empty.length === 0) return { deleted: 0 };
+
+    // Missing documents (present = 0) are never deleted: like in single-unit
+    // deletion, their reference moves up to whichever ancestor survives.
+    const moveDocs = db.prepare('UPDATE document SET unit_id = ? WHERE unit_id = ?');
+    const dropUnit = db.prepare('DELETE FROM unit WHERE id = ?');
+    inTransaction(db, () => {
+      for (const u of empty) {
+        moveDocs.run(u.parent_id, u.id);
+        dropUnit.run(u.id);
+      }
+    });
+
+    return { deleted: empty.length };
   });
 
   /** Full ISAD(G) record of a unit, with its path to the root. */

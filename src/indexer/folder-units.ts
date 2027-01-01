@@ -6,16 +6,18 @@
  * copied to its folder created it all over again.
  */
 
-import { sep } from 'node:path';
 import type { DB } from '../server/db.js';
+import { inTransaction } from '../server/db.js';
 
 /** The folders a file is in, from the top: 'A/B/x.jpg' gives 'A' and 'A/B'. */
 function foldersOf(relativePath: string): string[] {
-  const parts = relativePath.split(sep).filter(Boolean).slice(0, -1);
+  const parts = relativePath.split(/[\\/]/).filter(Boolean).slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
 }
 
 const titleOf = (folder: string): string => folder.slice(folder.lastIndexOf('/') + 1);
+const levelOfDepth = (depth: number): string =>
+  depth === 0 ? 'fonds' : depth === 1 ? 'section' : 'series';
 
 /** The unit a folder was turned into, if it still exists. */
 function unitOf(db: DB, folder: string): number | null {
@@ -29,6 +31,15 @@ function unitOf(db: DB, folder: string): number | null {
 export function findUnitForFolder(db: DB, relativePath: string): number | null {
   const folder = foldersOf(relativePath).at(-1);
   return folder === undefined ? null : unitOf(db, folder);
+}
+
+/** Whether a document still carries the unit its folder gave it. */
+export function cameFromFolder(db: DB, relativePath: string, unitId: number | null): boolean {
+  const folder = foldersOf(relativePath).at(-1);
+  // A file inside a subfolder always gets a unit from it: if it has none, the
+  // user took it out of the scheme, even if that folder's unit was later removed.
+  if (folder === undefined) return unitId === null;
+  return unitId !== null && unitId === unitOf(db, folder);
 }
 
 /**
@@ -57,7 +68,7 @@ export function ensureUnitForFolder(db: DB, relativePath: string): number | null
       continue;
     }
 
-    const level = i === 0 ? 'fonds' : i === 1 ? 'section' : 'series';
+    const level = levelOfDepth(i);
     const r: { lastInsertRowid: number | bigint } = db
       .prepare('INSERT INTO unit (parent_id, level, title, position, folder) VALUES (?, ?, ?, ?, ?)')
       .run(parentId, level, title, i, folder);
@@ -65,6 +76,82 @@ export function ensureUnitForFolder(db: DB, relativePath: string): number | null
   }
 
   return parentId;
+}
+
+/**
+ * Removes units that were seeded from folders on disk and now sit empty after
+ * their files were moved elsewhere.
+ *
+ * Nothing the user has touched is removed: not a unit created by hand, renamed,
+ * moved or given another level in the scheme, nor one with any ISAD(G) field
+ * filled in. A unit still referenced by missing documents (such as when a drive
+ * is unplugged) or whose folder on disk still holds present files is kept too.
+ */
+export function pruneEmptyFolderUnits(db: DB): number {
+  const leafQuery = db.prepare(
+    `SELECT u.id, u.parent_id, u.level, u.title, u.folder, p.folder AS parent_folder
+     FROM unit u
+     LEFT JOIN unit p ON p.id = u.parent_id
+     WHERE u.folder IS NOT NULL
+       AND COALESCE(
+             u.reference_code, u.start_date, u.end_date, u.extent,
+             u.creator, u.admin_history, u.scope_content,
+             u.access, u.medium, u.condition, u.notes
+           ) IS NULL
+       AND NOT EXISTS (SELECT 1 FROM document d WHERE d.unit_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM unit c WHERE c.parent_id = u.id)`,
+  );
+
+  type Candidate = {
+    id: number;
+    parent_id: number | null;
+    level: string;
+    title: string;
+    folder: string;
+    parent_folder: string | null;
+  };
+
+  const untouched = (u: Candidate): boolean => {
+    if (u.title !== titleOf(u.folder)) return false;
+    const slash = u.folder.lastIndexOf('/');
+    const depth = slash === -1 ? 0 : u.folder.split('/').length - 1;
+    if (u.level !== levelOfDepth(depth)) return false;
+    return slash === -1
+      ? u.parent_id === null
+      : u.parent_folder === u.folder.slice(0, slash);
+  };
+
+  let activeFolders: Set<string> | null = null;
+  const foldersOnDisk = (): Set<string> => {
+    if (!activeFolders) {
+      activeFolders = new Set<string>();
+      const docs = db
+        .prepare('SELECT path FROM document WHERE present = 1')
+        .all() as Array<{ path: string }>;
+      for (const d of docs) {
+        for (const f of foldersOf(d.path)) activeFolders.add(f);
+      }
+    }
+    return activeFolders;
+  };
+
+  const findLeaves = (): Candidate[] =>
+    (leafQuery.all() as Candidate[]).filter(
+      (u) => untouched(u) && !foldersOnDisk().has(u.folder),
+    );
+
+  let batch = findLeaves();
+  if (batch.length === 0) return 0;
+
+  let removed = 0;
+  inTransaction(db, () => {
+    const drop = db.prepare('DELETE FROM unit WHERE id = ?');
+    while (batch.length > 0) {
+      for (const u of batch) removed += Number(drop.run(u.id).changes);
+      batch = findLeaves();
+    }
+  });
+  return removed;
 }
 
 /**

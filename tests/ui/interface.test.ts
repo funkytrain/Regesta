@@ -447,6 +447,44 @@ describe('the interface', () => {
       app.db.prepare("DELETE FROM setting WHERE key = 'demo'").run();
     }
   });
+
+  test('empty units with no description are removed in one go from the scheme', async () => {
+    app.db.exec(
+      "UPDATE document SET unit_id = (SELECT id FROM unit WHERE title = 'Juzgado') WHERE path LIKE 'Juzgado%'",
+    );
+    const ghost = Number(
+      app.db.prepare("INSERT INTO unit (level, title) VALUES ('fonds', 'Ghost folder')").run().lastInsertRowid,
+    );
+    const ghostChild = Number(
+      app.db
+        .prepare("INSERT INTO unit (parent_id, level, title) VALUES (?, 'series', 'Ghost child')")
+        .run(ghost).lastInsertRowid,
+    );
+    const described = Number(
+      app.db
+        .prepare("INSERT INTO unit (level, title, notes) VALUES ('fonds', 'Planned fonds', 'To scan')")
+        .run().lastInsertRowid,
+    );
+    try {
+      await go('#/classification');
+      await page.waitForSelector('#scheme-clean-empty:not([hidden])');
+      assert.equal(await page.textContent('#scheme-clean-empty'), 'Delete 2 empty units');
+      assert.equal(await page.locator('#br-body [data-unit-exp]:has-text("Ghost folder")').count(), 1);
+
+      page.removeAllListeners('dialog');
+      page.once('dialog', (d) => void d.accept());
+      await page.click('#scheme-clean-empty');
+      await page.waitForSelector('#scheme-clean-empty', { state: 'hidden' });
+      assert.equal(await page.locator('#scheme-tree .node:has-text("Ghost folder")').count(), 0);
+      assert.equal(await page.locator('#scheme-tree .node:has-text("Planned fonds")').count(), 1);
+      await page.waitForFunction(
+        () => !document.getElementById('br-body')?.textContent?.includes('Ghost folder'),
+      );
+    } finally {
+      app.db.prepare('DELETE FROM unit WHERE id = ?').run(ghostChild);
+      app.db.prepare('DELETE FROM unit WHERE id IN (?, ?)').run(ghost, described);
+    }
+  });
 });
 
 test('on a phone, the button that closes a document covers no other', async () => {
